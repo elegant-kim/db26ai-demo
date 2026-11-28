@@ -710,7 +710,9 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
   이 데이터로 고친 것 — ① **가림 누출**: 가림을 켠 응답 전체(리소스 86개를 하나씩 펼친 것 포함)를 훑으니 OCID 가 23건 샜다. 이름에 든 OCID(「IP for NAT gateway: ocid1.natgateway…」)와, Vault·VCN 쪽 OCID 의 고유부 앞 조각(`….ap-seoul-1.<13자>.<고유부>`)이었다 → 이름도 `mask_text`, OCID 는 앞 4조각만 남긴다. 고친 뒤 0건(가림을 끄면 729건이 잡혀 탐지기 자체도 확인).
   ② 「Purpose 없음」 은 화면이 따로 세지 않고 점검 `NO_PURPOSE` 를 따른다(화면 계산 30 대 점검 21 로 어긋났다). ③ 3D 배치: 리소스를 소속 프로젝트 곁에서 시작시키고 힘 계산을 시간(5초)이 아니라 횟수(260회)로 끝낸다 — 느린 화면에서 가운데 한 덩어리로 굳었다. ④ `index.html` 에 `Cache-Control: no-cache`(새 빌드 뒤에도 옛 번들이 뜨던 것).
   실측(실제 86행): 현황 20ms · 전체 펼치기 23ms(54노드·102간선) · VCN 영향 3단계 23개 16ms · 비교 3종 동일(16·8·0행 — 쓰는데 허용이 없는 연결은 지금 0건).
-  운영 반영: VM `.env` 에 `ENV_SCHEMA=OCIENV` · `ENV_MASK=lock`(항상 가림), Mac 은 `ENV_MASK=on` — 사용자 승인("운영 재기동 해줘").
+  운영 반영(사용자 승인 "운영 재기동 해줘"): VM `.env` 에 `ENV_SCHEMA=OCIENV` · `ENV_MASK=lock`(항상 가림) → `/opt/db26ai/deploy.sh`. 운영 안에서 확인 — 출처 둘 다 사용 가능 · 기본은 샘플 · 실제 환경은 `mask=false` 를 요청해도 가려짐 · 전 엔드포인트 누출 0 · 비교 3종 동일(2~3ms) · `Cache-Control: no-cache`.
+  **Mac `.env` 는 손대지 않았다**(승인받은 것은 운영뿐) — 로컬에서 실제 환경을 보려면 `.claude/launch.json` 의 `db26ai-local-real`(프로세스 환경변수) 또는 `.env` 에 `ENV_SCHEMA=OCIENV`.
+  정정: 커밋 `0497808` 메시지의 "테스트 129 → 131" 은 오기다 — 실제는 128 → 129.
 - **앱 계정이 사실상 DBA 다**(같은 확인에서 발견, 과제 19): DEMO26AI 는 `PDB_DBA`·`DWROLE` 등 역할 69개와 `INSERT/UPDATE/DELETE/DROP ANY TABLE` 을 직접 갖고 있어, 읽기 권한만 받은 `OCIENV` 표에 **INSERT 가 된다**(시험 1행, 롤백 확인). "이 앱은 읽기만" 은 코드의 약속일 뿐 DB 가 막아 주지 않는다.
 - 로컬 서버를 띄울 때 `ORA-04036`(PGA 한도) 로 요청 하나가 500 — 기동 때 커넥션 5개가 동시에 ONNX 모델을 올리는 워밍이 운영 인스턴스의 것과 겹친 순간이었다(2 ECPU). 다음 요청부터 정상.
 - 요청서 5단계: 변경 이력 화면 · 자연어 질문(ENV 표 전용 Select AI 프로필 — 표에 한국어 COMMENT 가 있다)(과제 18).
