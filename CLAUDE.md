@@ -15,7 +15,7 @@ Oracle AI Database 26ai 데모 애플리케이션. **7개 탭**으로 구성(202
 | 1 | **NL2SQL(Select AI)** | 자연어 → SQL 생성/실행 (`DBMS_CLOUD_AI`) | `select_ai.py` |
 | 2 | **AI Vector Search** | PDF 업로드, 벡터/키워드/하이브리드 검색, RAG | `vector_search.py` |
 | 3 | **JSON Relational Duality** | Duality View 생성, 관계형↔JSON 비교, CRUD, ETag 동시성 | `duality.py` |
-| 4 | **Property Graph** | SQL/PGQ 그래프, SQL vs PGQ 비교, 패턴 질의 | `graph.py` |
+| 4 | **Property Graph** | **OCI 환경을 그래프로**(2026-11-28 개편) — 현황·목록, 3D 그래프 탐색(노드 클릭 = SQL/PGQ 한 문장), JOIN vs MATCH 비교 | `envgraph.py` |
 | 5 | **개발생산성 향상** | Lock-Free Reservations, Priority Transactions 시뮬레이션 | `productivity.py` |
 | 6 | **기타 부가 기능** | AWR HTML 리포트 업로드 → LLM 성능 분석 | `awr_analyzer_v2.py` |
 | 7 | **Select AI Agent** | `DBMS_CLOUD_AI_AGENT` — 툴·에이전트·태스크·팀 정의, `RUN_TEAM` 대화(Thinking·단계 시간), Agent History | `agent.py` |
@@ -87,7 +87,7 @@ scripts/deploy.sh
 | `app/select_ai.py` | ~700 | Select AI 핵심. **모든 GENERATE 는 `run_select_ai()` 한 곳**(프로필 해석 → 대화 params → 실행 → `AI_QUERY_LOG` 기록, 2026-09-29 PoC 1-A) · 대화 발급/삭제 · 프로필 관리 · raw SQL 실행(`SELECT AI` 는 RAWSQL 로 로그) · 스키마 정보 · Annotation · EXPLAIN PLAN |
 | `app/routes.py` | ~200 | 공통 6개 — health · llm/providers · guide 4(docs·docs/{key}·features·**slides**). 6탭 API 는 전부 `app/routers/<tab>.py` (D8 완료) |
 | `app/slides.py` | ~110 | **장표(PPT/PDF) 카탈로그** (2026-09-29, P5) — `docs/slides/` 의 덱(이미지/PDF 모드)과 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼다. 규칙은 `docs/slides/README.md` |
-| `app/routers/graph.py` | 99 | ④ Property Graph 6개 엔드포인트 (5-1 에서 분리, 경로·응답 불변). 이식된 탭의 라우터는 여기 모인다 |
+| `app/routers/envgraph.py` | ~130 | ④ Property Graph 13개 엔드포인트 `/api/env/*` (2026-11-28, 옛 `/api/graph/*` 대체). 탭마다 라우터는 `app/routers/` 에 모인다 |
 | `app/routers/productivity.py` | 56 | ⑤ 개발생산성 3개 엔드포인트 (5-2 에서 분리) |
 | `app/routers/duality.py` | ~135 | ③ Duality 9개 엔드포인트 (5-3 에서 분리) |
 | `app/routers/awr.py` | ~200 | ⑥ AWR 3개 엔드포인트 + 세션 캐시 (5-4 에서 분리). **분석은 SSE 가 아니라 JSON 1회** |
@@ -103,7 +103,7 @@ scripts/deploy.sh
 | `app/routers/vector.py` | ~640 | ② Vector 22개 엔드포인트 — 업로드(SSE)·검색·문서·테이블·임베딩 설정·ONNX (5-6 에서 분리) |
 | `app/vector_search.py` | ~1,530 | 벡터 검색 전체: PDF 업로드(SSE), 청킹, 임베딩(ONNX/외부API), 검색 4종, RAG, ONNX 모델 관리, 풀 워밍 |
 | `app/duality.py` | ~540 | JSON Relational Duality View 생성/삭제/조회, 관계형↔JSON 비교(**양쪽 PK 정렬 — 같은 행이 마주 봐야 비교다**), 문서 CRUD, ETag 시뮬레이션(**4단계 = DB 의 ORA-42699 거부, 원복은 `_metadata` 없이**) |
-| `app/graph.py` | 315 | SQL/PGQ Property Graph 생성/삭제, SQL vs PGQ 비교 쿼리 3종, 패턴 질의 3종 |
+| `app/envgraph.py` | ~520 | ④ OCI 환경 그래프 — 출처(sample=앱 스키마 / real=`ENV_SCHEMA`) · 서버 가림(OCID·IP·이메일) · 현황/목록 · 펼치기/영향 범위/전체(SQL/PGQ, 실행 문장을 응답에 싣는다) · JOIN vs MATCH 비교 3종(`COMPARE_QUERIES`) · 샘플 그래프 생성/삭제 |
 | `app/productivity.py` | 270 | 26ai 개발생산성 기능 시뮬레이션 — Lock-Free Reservations, Priority Transactions |
 | `app/awr_analyzer_v2.py` | 634 | AWR HTML 파싱(23개 섹션), 8개 섹션 분석 보고서, categoryScores/actionItems, 후속 질문 |
 | `app/llm_client.py` | ~250 | 공통 LLM 클라이언트 — **기본 oci = OCI Generative AI 를 DB 의 Select AI chat 프로필(`OCI_CHAT_PROFILE`, gpt-oss-120b, 리소스 주체)로 부른다 — 앱에 LLM 키가 없다** (2026-11-28 Gemini 대체). OpenAI · Anthropic · xAI 는 키가 있을 때만. 옛 `LLM_PROVIDER=google` 은 oci 로 읽힌다 |
@@ -129,6 +129,7 @@ scripts/deploy.sh
 | `web/src/pages/<tab>/` · `stores/<tab>.ts` · `lib/<tab>.ts` | 이식된 탭마다 이 셋 (graph 5-1 · productivity 5-2). 조립 규칙은 `docs/SESSION_HANDOFF.md` §4-5 — 새 탭은 graph 를 복제해 시작한다 |
 | `web/src/components/demo/RecentQueriesPanel.vue` | 「실행 쿼리 확인」 슬라이드 패널 — 전 탭 공통, `endpoint` prop 만 다르다 |
 | `web/src/pages/*.vue` | 7 페이지 전부 이식 완료(각 `pages/<tab>/` + `stores/<tab>.ts` + `lib/<tab>.ts`). `/` 는 `/nl2sql` 로 리다이렉트 |
+| `web/src/pages/graph/` · `stores/graph.ts` · `lib/graph.ts` · `components/demo/Graph3D.vue` | ④ 서브탭 3: **현황**(`GraphStatus` — 요약 카드·점검 결과·프로젝트→컴파트먼트→리소스 목록) → **그래프 탐색**(`GraphExplore` — 3D, 노드 클릭 → `expand`, 영향 범위, 오른쪽에 방금 실행한 SQL/PGQ) → **SQL/PGQ**(`GraphPgq` — DDL·샘플 그래프 생성/삭제·JOIN vs MATCH). 출처(샘플/실제)·시연 모드는 페이지 공통. `Graph3D` 는 `3d-force-graph`(three.js)를 **이 서브탭에서만 지연 로드**(gzip 약 400KB), 색은 토큰 이름(`--cat-1..8`)으로 받아 푼다. WebGL 이 없으면 오른쪽 패널만으로 같은 탐색. 옛 `?sub=manage/compare/pattern/viz` 는 자동 매핑 |
 | `web/src/pages/vector/` | 서브탭 4 = 시연 순서 (2026-09-09 재편): **환경**(`VectorEnv`) → **적재**(`VectorLoad` — 단계별 실행 SQL·표본 펼침) → **검색·RAG**(`VectorSearch`, 모드 5) → **내부**(`VectorInternals` = 실행계획·테이블·`VectorEmbedding` 관리). 옛 `?sub=docs/store/embedding` 은 자동 매핑 |
 | `web/src/pages/agent/` · `stores/agent.ts` · `lib/agent.ts` | ⑦ 서브탭 3: **정의**(`AgentDefine` — 객체 4종 카드 + 샘플 팀 만들기/삭제 + 실행한 PL/SQL) → **실행**(`AgentRun` — 팀 선택·Multi Turn·새 대화, 답 아래 Thinking/단계별 시간/메타/피드백) → **Agent History**(`AgentHistory` — 필터·표·상세 모달·피드백 편집) |
 | `web/src/pages/nl2sql/` | 서브탭 5 = 시연 순서(2026-10-01 재배치): **환경**(`Nl2sqlEnv` — 프로필→크리덴셜→ACL 사슬 + 실제 호출 테스트) → **스키마·Annotation**(프로필이 보는 테이블) → **질문**(`Nl2sqlAsk` **2단 레이아웃**: 왼쪽 접이식 「실행 설정」 패널(실행 모드 세로 목록 · 프리셋 관리 · 대화 설정 · 도구=정확도 시나리오/프로필 비교, `localStorage['db26ai.nl2sql.panel']`) + 오른쪽 대화·입력줄 2개; 전역 사이드바는 없음) → **피드백·Few-shot** **이력**(`Nl2sqlHistory` — 요약 카드·프로필별 소요·필터·표·상세 모달, PoC 1-C). (`Nl2sqlFewshot` — 파일 업로드·직접 입력·검증·SSE 일괄 등록·등록된 피드백 목록/삭제, PoC 2-A). 프로필 셀렉트는 페이지 헤더 공통. conversation_id 와 토글은 브라우저(localStorage)가 들고 매 요청 보낸다 — 서버 무상태 |
@@ -222,12 +223,16 @@ scripts/deploy.sh
 - `POST /api/duality/etag-simulation` — ETag 낙관적 동시성 제어 시뮬레이션
 - `GET /api/duality/recent-queries` — V$SQL 최근 쿼리
 
-### ④ Property Graph (`app/routers/graph.py`)
-- `POST /api/graph/create` · `POST /api/graph/drop` — Property Graph 생성/삭제
-- `GET /api/graph/queries` — 비교 쿼리 3종 + 패턴 쿼리 3종 목록
-- `POST /api/graph/compare` — 같은 질문을 SQL과 SQL/PGQ로 각각 실행해 결과·시간 비교
-- `POST /api/graph/pattern` — MATCH 패턴 질의 실행
-- `GET /api/graph/recent-queries` — V$SQL 최근 쿼리
+### ④ Property Graph — OCI 환경 (`app/routers/envgraph.py`, 2026-11-28)
+공통 파라미터: `source=sample|real`(기본 sample) · `mask`(생략하면 실제 환경은 가림, 샘플은 안 가림. `ENV_MASK=lock` 이면 실제 환경은 항상 가림). 노드 id = OCID 의 SHA1 앞 12자 또는 `p:<프로젝트 키>`
+- `GET /api/env/meta` — 출처별 사용 가능 여부(실제 환경은 `ENV_SCHEMA` + 읽기 권한이 있어야) · 가림 설정
+- `GET /api/env/overview` — 마지막 수집 · 합계(켜짐 VM/DB · 수작업 · 자동 생성) · 프로젝트별 · 관계 종류별 · 점검 결과 · 지난 수집 대비 변경
+- `GET /api/env/resources` — 리소스 전체(태그 Purpose·AutoStop·ExpiryDate·Owner, 누락, details, 점검 규칙). 필터는 화면에서
+- `GET /api/env/graph/seed` — 시작 화면(프로젝트 노드) · `POST /api/env/graph/expand` {id, include_system, include_compartment} — 이웃 + `sql_executed`·`binds`
+- `POST /api/env/graph/impact` {id, hops 1~3, direction in|out} — 영향 범위(길이 한정 경로 `->{1,N}`, 거리 = `COUNT(e.rel_type)` 의 최소) · `GET /api/env/graph/full` — 전체
+- `GET /api/env/pgq/queries` · `POST /api/env/pgq/compare` {query_index} — JOIN vs SQL/PGQ (응답은 `sql_*`/`pgq_*` 평면 구조)
+- `GET /api/env/pgq/graph` — 그래프 정의(DDL)·존재 여부 · `POST /api/env/pgq/graph/create` · `/drop` — **샘플 그래프만**(정의만 만들고 지운다)
+- `GET /api/env/recent-queries` — V$SQL 최근 쿼리
 
 ### ⑤ 개발생산성 향상 (`app/routers/productivity.py`)
 - `POST /api/productivity/lockfree` — Lock-Free Reservations 시뮬레이션
@@ -329,6 +334,10 @@ EMBEDDING_API_KEY=
 # LLM (AWR 분석, RAG 답변 생성용) — 2026-11-28 부터 OCI Generative AI. 키가 없다(DB 의 리소스 주체)
 LLM_PROVIDER=oci                       # 기본값. 옛 google 은 oci 로 읽힌다. openai·anthropic·xai 는 키가 있을 때만
 OCI_CHAT_PROFILE=OCI_CHAT_PROFILE      # RAG·AWR 이 부르는 DB 의 chat 전용 프로필(object_list 없음 — NL2SQL 셀렉트엔 안 뜬다)
+
+# ④ Property Graph — OCI 환경 (2026-11-28). 샘플 환경은 항상 있고, 아래 둘은 "실제 환경" 용
+ENV_SCHEMA=                            # 수집된 실제 리소스 표의 스키마(예: OCIENV, 읽기 권한만). 비우면 실제 환경 꺼짐
+ENV_MASK=on                            # 실제 환경의 OCID·IP·이메일 가림 — on(기본 가림) · lock(항상) · off
 ```
 
 ## Key Oracle DB Dependencies
@@ -345,8 +354,9 @@ OCI_CHAT_PROFILE=OCI_CHAT_PROFILE      # RAG·AWR 이 부르는 DB 의 chat 전�
 - `CONTAINS(column, query, label)` / `SCORE(label)` — Oracle Text 키워드 검색
 - `DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS()` — DB 기반 텍스트 청킹
 - `DBMS_DATA_MINING.IMPORT_ONNX_MODEL()` / `DBMS_VECTOR.LOAD_ONNX_MODEL()` — ONNX 모델 로드
-- `CREATE PROPERTY GRAPH` / `GRAPH_TABLE(... MATCH ... COLUMNS ...)` — SQL/PGQ (SQL:2023)
+- `CREATE PROPERTY GRAPH` / `GRAPH_TABLE(... MATCH ... COLUMNS ...)` — SQL/PGQ (SQL:2023). 이 DB(23.26)에서 실측으로 되는 것: `MATCH` 안의 bind · 요소 안 조건 `-[e IS relates WHERE …]->` · 길이 한정 경로 `->{1,3}` · 그 경로의 `COUNT(e.col)`(= 단계 수) · 다른 스키마 그래프 `스키마.그래프`(SELECT 권한)
 - `CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW` — Duality View
+- **OCI 환경 표 `ENV_RUN/ENV_PROJECT/ENV_RESOURCE/ENV_RELATION/ENV_CHANGE/ENV_FINDING` + 그래프 `ENV_GRAPH`** (④ 탭, 2026-11-28) — 앱 스키마의 것은 가상 회사 샘플(`scripts/seed_env_sample.py`, 리소스 51·관계 110), 같은 이름의 실제 표는 스키마 `OCIENV`(oci-ksh-infra 가 쓰고 이 앱은 읽기만, 계약 정본 `oci-ksh-infra/sql/07a_ocienv_schema.sql`). 옛 `SALES_GRAPH` 는 삭제
 - Sample schema: **SH** (Sales History) 8 테이블 — **앱 스키마 DEMO26AI 소유**(2026-10-11 이관 때 내장 SH 에서 복사). **유통 시연용 샘플 `POC_STORES/POC_PRODUCTS/POC_DISPLAYS/POC_SALES`**(제과 유통, 합성 6만 행, `sql/seed/retail_demo/`, 프로필 `RETAIL_DEMO_PROFILE`, 2026-09-30 PoC 3-B). ⚠ 같은 스키마에 SH 의 `PRODUCTS`·`SALES` 가 있어 새 테이블은 반드시 접두어를 쓴다.
   **스키마명은 코드·SQL 에 적지 않는다** — DDL·질의는 접두어 없이, 서버는 `SYS_CONTEXT('USERENV','CURRENT_SCHEMA')`, 셋업 SQL 은 `USER`. 2026-10-11 ADMIN → DEMO26AI 이관 때 `admin.` 하드코딩(duality·graph·annotations.ts·profiles.py·시드 SQL)이 전부 깨져 제거했다
 
@@ -378,6 +388,11 @@ E5_BASE 5.2초 / E5_SMALL 1.1초, 2회차부터 20~40ms. 풀이 max=5라 데모 
 
 ### SQL/PGQ: GRAPH_TABLE() 안에서 집계함수 불가
 `COLUMNS` 절에 `COUNT`/`SUM`을 쓰면 `ORA-49011`. 원시 행을 투영하고 **바깥에서 집계**한다.
+
+### 3D 그래프(`Graph3D.vue`)는 라이브러리의 `zoomToFit` 을 쓰지 않는다 (2026-11-28 실측)
+`3d-force-graph` 의 `zoomToFit` 은 화면에 그려진 뒤의 행렬(matrixWorld)로 상자를 잰다. 노드를 막 붙인 직후나 탭이 뒤에 있을 때는 그 행렬이 아직 원점이라
+카메라가 그래프 **안으로** 들어갔다(거리 32, 그래프 반지름 105). → 노드 좌표로 거리를 직접 계산하는 `fitNow()` 를 쓰고, 자리를 잡은 뒤 한 번 더 맞춘다.
+프로젝트 노드는 구 표면에 고정(fx/fy/fz)해 둔다 — 뼈대가 움직이지 않아야 돌려 볼 때 길을 잃지 않는다. 캔버스 클릭 자동 검증은 **먼저 hover** 해야 잡힌다(라이브러리가 pointermove 로 대상 노드를 정한다).
 
 ### Duality View 문서에 `_metadata.etag` 가 실려 있으면 UPDATE 때 DB 가 ETag 를 검사한다
 문서를 읽은 그대로(`_metadata` 포함) 고쳐서 UPDATE 하면 현재 ETag 와 다를 때 `ORA-42699` 로 거부된다 — 이것이 낙관적 잠금이다.
@@ -425,7 +440,7 @@ SPA(`web/`)는 Vite 해시 파일명이라 캐시버스팅 버전이 없다. 로
 AWR 분석은 SSE 가 아니라 분석 후 JSON 1회 — 화면의 진행 표시는 타이머 연출이다(2026-09-05 정정. 그 전까지 이 문단이 코드와 달랐다).
 
 ### API 응답 구조가 엔드포인트마다 다르다 (알려진 부채 D11)
-결과 배열 키가 `data`(execute-sql) / `chunks`(vector/search) / `sql_data`·`pgq_data`(graph/compare) /
+결과 배열 키가 `data`(execute-sql) / `chunks`(vector/search) / `sql_data`·`pgq_data`(env/pgq/compare) /
 `models`(onnx)로 통일돼 있지 않다. **SPA 이식 시 정규화 대상.**
 
 ## Important Conventions
@@ -435,6 +450,7 @@ AWR 분석은 SSE 가 아니라 분석 후 JSON 1회 — 화면의 진행 표시
 - `execute_raw_sql()` — SELECT 문만 허용 (보안). `WITH` CTE도 거부되니 주의
 - 프론트엔드 fetch 120초 타임아웃 = DB call 타임아웃과 일치
 - 프로필 이름에 'RETAIL' 이 들어가면 유통 시연용 세트(`POC_*`), 'SH' 면 SH 세트의 Annotation 을 적용 (`web/src/lib/annotations.ts`, RETAIL 검사가 먼저). **예시 질문은 2026-09-29 부터 DB 의 `AI_PROMPT_PRESET`** 이 정본(프로필 이름 LIKE 패턴 `%SH%`·`%SSB%`·NULL) — 화면에서 추가·수정·삭제. `lib/nl2sql.ts` 의 `EXAMPLE_QUESTIONS` 는 API 실패 시 폴백 + 시드(72번) 원천
+- ④ Property Graph 의 **새 표·관계 종류가 필요하면 직접 바꾸지 않는다** — 계약은 oci-ksh-infra 쪽(`sql/07a_ocienv_schema.sql`)이고 사용자를 통해 요청한다. 샘플(`sql/seed/env_sample/`)은 그 계약을 따라간다. `OCIENV` 에는 쓰지 않고, 화면은 OCID 모양(`ex.` 접두어 등)·`rel_id`·`finding_id` 에 기대지 않는다
 - **딥링크 규약 3층**: `?sub=` 서브탭 · `&run=1` mount 직후 기본 동작 · `&slide=VS-12` 장표 뷰어(꼬리표 또는 `deck:page`). 시연 대본의 링크 하나가 화면+결과+장표를 연다
 - 새 화면의 기본 프로필 우선순위는 `stores/nl2sql.ts` 의 `PREFER` (OCI_SH 우선 — 서버의 `select_ai.DEFAULT_PROFILE_PREFER` 와 같게. 2026-11-28 Gemini → OCI Generative AI, GROQ 는 2026-10-11 제거)
 - AWR 결과 탭과 벡터 검색 세션 탭은 같은 `SessionTabs` 컴포넌트를 쓴다

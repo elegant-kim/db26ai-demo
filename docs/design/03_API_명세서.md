@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **90개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **97개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -29,43 +29,43 @@
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `GET` | `/api/health` | — | DB 연결·스키마·버전·프로필 수·문서/청크/임베딩 수·ONNX 모델·벡터 인덱스 상태를 한 번에 반환한다. | `app/routes.py:23` |
-| `GET` | `/api/llm/providers` | — | 사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) | `app/routes.py:123` |
+| `GET` | `/api/llm/providers` | — | 사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다 | `app/routes.py:123` |
 
 ## ① NL2SQL (Select AI)
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/apply-annotations` | raw JSON | annotation 세트를 DB에 일괄 적용한다. | `app/routers/nl2sql.py:236` |
-| `POST` | `/api/ask` | AskRequest | Select AI 로 자연어 질문을 처리한다 (action 7종: runsql/showsql/narrate/explainsql/showprompt/summarize/chat). | `app/routers/nl2sql.py:130` |
-| `POST` | `/api/conversations` | ConversationRequest | 멀티턴 대화 발급 — DBMS_CLOUD_AI.CREATE_CONVERSATION. 돌려준 conversation_id 를 /api/ask 에 실어 보내면 앞 질문을 이어받는다. | `app/routers/nl2sql.py:166` |
-| `DELETE` | `/api/conversations/{conversation_id}` | — | 대화 삭제 — DBMS_CLOUD_AI.DROP_CONVERSATION(force). 「새 대화」는 이걸 부르지 않는다(이력 뷰에 남기려고); 정리용. | `app/routers/nl2sql.py:179` |
-| `POST` | `/api/execute-sql` | ExecuteSqlRequest | 사용자가 입력한 SQL을 직접 실행. `SELECT AI …` 도 받는다 (profile_name 필요). | `app/routers/nl2sql.py:307` |
-| `POST` | `/api/explain-plan` | ExecuteSqlRequest | SQL에 대한 실행계획을 조회한다. | `app/routers/nl2sql.py:286` |
-| `POST` | `/api/nl2sql/accuracy-scenario` | ScenarioRequest | 같은 질문을 ① annotations/comments 끔 → ② 켬 → ③ ②의 SQL 을 피드백으로 등록 후 다시 — SSE(event: start | step | done | error). | `app/routers/nl2sql.py:604` |
-| `POST` | `/api/nl2sql/compare-profiles` | CompareRequest | 같은 질문을 2~3개 프로필로 순차 실행(showsql + 생성 SQL 실행) — SSE(event: start | step | done | error). 이력에 source=COMPARE. | `app/routers/nl2sql.py:645` |
-| `GET` | `/api/nl2sql/feedback` | — | 등록된 피드백 목록(앱 기록 기준). | `app/routers/nl2sql.py:459` |
-| `POST` | `/api/nl2sql/feedback` | FeedbackRequest | 👍/👎 저장 — DBMS_CLOUD_AI.FEEDBACK(sql_text 오버로드) + AI_FEEDBACK_LOG 를 한 트랜잭션으로. 같은 이력에 다시 저장하면 delete 후 add. | `app/routers/nl2sql.py:471` |
-| `POST` | `/api/nl2sql/feedback/purge` | PurgeRequest | 프로필의 피드백 전체 삭제 — 벡터 인덱스의 질문마다 FEEDBACK(delete) + AI_FEEDBACK_LOG. 되돌릴 수 없다(화면은 확인 모달). | `app/routers/nl2sql.py:590` |
-| `GET` | `/api/nl2sql/feedback/status` | — | 피드백 준비 상태 — 프로필 embedding_model 유무 · `<PROFILE>_FEEDBACK_VECINDEX` 존재 · 인덱스 안 행 수 · 앱 기록 수. 환경 탭 배지. | `app/routers/nl2sql.py:447` |
-| `DELETE` | `/api/nl2sql/feedback/{feedback_id}` | — | 피드백 삭제 — Oracle FEEDBACK(delete) + 앱 행. | `app/routers/nl2sql.py:496` |
-| `POST` | `/api/nl2sql/fewshot/parse` | multipart 파일 | CSV/JSON/XLSX 파싱 → 미리보기 행(question·sql·note, 비어 있으면 error). 등록은 하지 않는다. | `app/routers/nl2sql.py:523` |
-| `POST` | `/api/nl2sql/fewshot/register` | FewshotRows | 일괄 등록 — SSE(event: row | done | error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK positive + AI_FEEDBACK_LOG(FEWSHOT). | `app/routers/nl2sql.py:551` |
-| `GET` | `/api/nl2sql/fewshot/template` | — | 템플릿 CSV 다운로드 — 헤더 question,sql,note (한글 헤더 질문/SQL/설명 도 받는다). | `app/routers/nl2sql.py:516` |
-| `POST` | `/api/nl2sql/fewshot/validate` | FewshotRows | 각 SQL 을 EXPLAIN PLAN 으로 문법·객체 검증(실행 안 함) → valid/error. | `app/routers/nl2sql.py:538` |
-| `GET` | `/api/nl2sql/history` | — | Select AI 호출 이력(AI_QUERY_LOG) 한 쪽 — 최신순, 필터: 질문 LIKE(대소문자 무시)·기간·프로필·액션·상태·피드백(any/none/positive/negative). 최근 피드백 한 건을 조인. | `app/routers/nl2sql.py:334` |
-| `GET` | `/api/nl2sql/history/summary` | — | 이력 요약 — 총 질의·성공률·평균/최대 elapsed·피드백 비율 + 프로필(모델)별·액션별 평균 elapsed. | `app/routers/nl2sql.py:351` |
-| `GET` | `/api/nl2sql/history/{log_id}` | — | 이력 한 건 상세 — 질문·생성 SQL·답변 앞부분·오류 전문 + 그 건의 피드백 목록. | `app/routers/nl2sql.py:363` |
-| `GET` | `/api/nl2sql/presets` | — | 예시 질문 프리셋 — profile 을 주면 NULL(전체) + LIKE 패턴이 맞는 것만. 화면의 「예시 질문 고르기」 소스. | `app/routers/nl2sql.py:384` |
-| `POST` | `/api/nl2sql/presets` | PresetRequest | 프리셋 추가 (제목·질문·action·profile_name 패턴). | `app/routers/nl2sql.py:396` |
-| `DELETE` | `/api/nl2sql/presets/{preset_id}` | — | 프리셋 삭제. | `app/routers/nl2sql.py:430` |
-| `PUT` | `/api/nl2sql/presets/{preset_id}` | PresetRequest | 프리셋 수정. | `app/routers/nl2sql.py:412` |
-| `GET` | `/api/nl2sql/profile-wizard/meta` | — | 「새 프로필 만들기」 폼의 선택지 — 프로바이더·OCI GenAI 리전·엔드포인트 프리셋·크리덴셜(유형 추정)·현재 스키마 테이블. | `app/routers/nl2sql.py:686` |
-| `GET` | `/api/profiles` | — | 등록된 AI 프로필 목록을 조회한다. | `app/routers/nl2sql.py:192` |
-| `POST` | `/api/profiles/create` | ProfileCreateRequest | DBMS_CLOUD_AI.CREATE_PROFILE — 폼을 attributes JSON 으로 만들어 PL/SQL 미리보기(preview_only) 또는 실행. | `app/routers/nl2sql.py:698` |
-| `DELETE` | `/api/profiles/{profile_name}` | — | DBMS_CLOUD_AI.DROP_PROFILE(force) — 화면은 확인 모달. | `app/routers/nl2sql.py:721` |
-| `POST` | `/api/remove-annotations` | raw JSON | annotation을 일괄 제거한다. | `app/routers/nl2sql.py:251` |
-| `POST` | `/api/schema-info` | SetProfileRequest | 프로필에 등록된 테이블의 컬럼 정보를 조회한다. | `app/routers/nl2sql.py:267` |
-| `POST` | `/api/set-profile` | SetProfileRequest | DBMS_CLOUD_AI.SET_PROFILE 실행 | `app/routers/nl2sql.py:212` |
+| `POST` | `/api/apply-annotations` | raw JSON | annotation 세트를 DB에 일괄 적용한다. | `app/routers/nl2sql.py:246` |
+| `POST` | `/api/ask` | AskRequest | Select AI 로 자연어 질문을 처리한다 (action 7종: runsql/showsql/narrate/explainsql/showprompt/summarize/chat). | `app/routers/nl2sql.py:140` |
+| `POST` | `/api/conversations` | ConversationRequest | 멀티턴 대화 발급 — DBMS_CLOUD_AI.CREATE_CONVERSATION. 돌려준 conversation_id 를 /api/ask 에 실어 보내면 앞 질문을 이어받는다. | `app/routers/nl2sql.py:176` |
+| `DELETE` | `/api/conversations/{conversation_id}` | — | 대화 삭제 — DBMS_CLOUD_AI.DROP_CONVERSATION(force). 「새 대화」는 이걸 부르지 않는다(이력 뷰에 남기려고); 정리용. | `app/routers/nl2sql.py:189` |
+| `POST` | `/api/execute-sql` | ExecuteSqlRequest | 사용자가 입력한 SQL을 직접 실행. `SELECT AI …` 도 받는다 (profile_name 필요). | `app/routers/nl2sql.py:317` |
+| `POST` | `/api/explain-plan` | ExecuteSqlRequest | SQL에 대한 실행계획을 조회한다. | `app/routers/nl2sql.py:296` |
+| `POST` | `/api/nl2sql/accuracy-scenario` | ScenarioRequest | 같은 질문을 ① annotations/comments 끔 → ② 켬 → ③ ②의 SQL 을 피드백으로 등록 후 다시 — SSE(event: start | step | done | error). | `app/routers/nl2sql.py:614` |
+| `POST` | `/api/nl2sql/compare-profiles` | CompareRequest | 같은 질문을 2~3개 프로필로 순차 실행(showsql + 생성 SQL 실행) — SSE(event: start | step | done | error). 이력에 source=COMPARE. | `app/routers/nl2sql.py:655` |
+| `GET` | `/api/nl2sql/feedback` | — | 등록된 피드백 목록(앱 기록 기준). | `app/routers/nl2sql.py:469` |
+| `POST` | `/api/nl2sql/feedback` | FeedbackRequest | 👍/👎 저장 — DBMS_CLOUD_AI.FEEDBACK(sql_text 오버로드) + AI_FEEDBACK_LOG 를 한 트랜잭션으로. 같은 이력에 다시 저장하면 delete 후 add. | `app/routers/nl2sql.py:481` |
+| `POST` | `/api/nl2sql/feedback/purge` | PurgeRequest | 프로필의 피드백 전체 삭제 — 벡터 인덱스의 질문마다 FEEDBACK(delete) + AI_FEEDBACK_LOG. 되돌릴 수 없다(화면은 확인 모달). | `app/routers/nl2sql.py:600` |
+| `GET` | `/api/nl2sql/feedback/status` | — | 피드백 준비 상태 — 프로필 embedding_model 유무 · `<PROFILE>_FEEDBACK_VECINDEX` 존재 · 인덱스 안 행 수 · 앱 기록 수. 환경 탭 배지. | `app/routers/nl2sql.py:457` |
+| `DELETE` | `/api/nl2sql/feedback/{feedback_id}` | — | 피드백 삭제 — Oracle FEEDBACK(delete) + 앱 행. | `app/routers/nl2sql.py:506` |
+| `POST` | `/api/nl2sql/fewshot/parse` | multipart 파일 | CSV/JSON/XLSX 파싱 → 미리보기 행(question·sql·note, 비어 있으면 error). 등록은 하지 않는다. | `app/routers/nl2sql.py:533` |
+| `POST` | `/api/nl2sql/fewshot/register` | FewshotRows | 일괄 등록 — SSE(event: row | done | error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK positive + AI_FEEDBACK_LOG(FEWSHOT). | `app/routers/nl2sql.py:561` |
+| `GET` | `/api/nl2sql/fewshot/template` | — | 템플릿 CSV 다운로드 — 헤더 question,sql,note (한글 헤더 질문/SQL/설명 도 받는다). | `app/routers/nl2sql.py:526` |
+| `POST` | `/api/nl2sql/fewshot/validate` | FewshotRows | 각 SQL 을 EXPLAIN PLAN 으로 문법·객체 검증(실행 안 함) → valid/error. | `app/routers/nl2sql.py:548` |
+| `GET` | `/api/nl2sql/history` | — | Select AI 호출 이력(AI_QUERY_LOG) 한 쪽 — 최신순, 필터: 질문 LIKE(대소문자 무시)·기간·프로필·액션·상태·피드백(any/none/positive/negative). 최근 피드백 한 건을 조인. | `app/routers/nl2sql.py:344` |
+| `GET` | `/api/nl2sql/history/summary` | — | 이력 요약 — 총 질의·성공률·평균/최대 elapsed·피드백 비율 + 프로필(모델)별·액션별 평균 elapsed. | `app/routers/nl2sql.py:361` |
+| `GET` | `/api/nl2sql/history/{log_id}` | — | 이력 한 건 상세 — 질문·생성 SQL·답변 앞부분·오류 전문 + 그 건의 피드백 목록. | `app/routers/nl2sql.py:373` |
+| `GET` | `/api/nl2sql/presets` | — | 예시 질문 프리셋 — profile 을 주면 NULL(전체) + LIKE 패턴이 맞는 것만. 화면의 「예시 질문 고르기」 소스. | `app/routers/nl2sql.py:394` |
+| `POST` | `/api/nl2sql/presets` | PresetRequest | 프리셋 추가 (제목·질문·action·profile_name 패턴). | `app/routers/nl2sql.py:406` |
+| `DELETE` | `/api/nl2sql/presets/{preset_id}` | — | 프리셋 삭제. | `app/routers/nl2sql.py:440` |
+| `PUT` | `/api/nl2sql/presets/{preset_id}` | PresetRequest | 프리셋 수정. | `app/routers/nl2sql.py:422` |
+| `GET` | `/api/nl2sql/profile-wizard/meta` | — | 「새 프로필 만들기」 폼의 선택지 — 프로바이더·OCI GenAI 리전·엔드포인트 프리셋·크리덴셜(유형 추정)·현재 스키마 테이블. | `app/routers/nl2sql.py:696` |
+| `GET` | `/api/profiles` | — | 등록된 AI 프로필 목록을 조회한다. | `app/routers/nl2sql.py:202` |
+| `POST` | `/api/profiles/create` | ProfileCreateRequest | DBMS_CLOUD_AI.CREATE_PROFILE — 폼을 attributes JSON 으로 만들어 PL/SQL 미리보기(preview_only) 또는 실행. | `app/routers/nl2sql.py:708` |
+| `DELETE` | `/api/profiles/{profile_name}` | — | DBMS_CLOUD_AI.DROP_PROFILE(force) — 화면은 확인 모달. | `app/routers/nl2sql.py:737` |
+| `POST` | `/api/remove-annotations` | raw JSON | annotation을 일괄 제거한다. | `app/routers/nl2sql.py:261` |
+| `POST` | `/api/schema-info` | SetProfileRequest | 프로필에 등록된 테이블의 컬럼 정보를 조회한다. | `app/routers/nl2sql.py:277` |
+| `POST` | `/api/set-profile` | SetProfileRequest | DBMS_CLOUD_AI.SET_PROFILE 실행 | `app/routers/nl2sql.py:222` |
 
 ## ② AI Vector Search — 검색·문서
 
@@ -118,17 +118,6 @@
 | `GET` | `/api/duality/recent-queries` | — | V$SQL 에서 Duality View 관련 최근 실행 쿼리를 조회한다. | `app/routers/duality.py:142` |
 | `GET` | `/api/duality/views` | — | 현재 존재하는 Duality View 목록을 조회한다. | `app/routers/duality.py:64` |
 
-## ④ Property Graph
-
-| Method | 경로 | 요청 | 설명 | 구현 |
-|---|---|---|---|---|
-| `POST` | `/api/graph/compare` | GraphQueryRequest | 같은 질문을 기존 SQL JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다. | `app/routers/graph.py:61` |
-| `POST` | `/api/graph/create` | — | SH 스키마(CUSTOMERS·PRODUCTS·SALES) 기반 SQL Property Graph 를 생성한다. | `app/routers/graph.py:29` |
-| `POST` | `/api/graph/drop` | — | Property Graph 를 삭제한다. | `app/routers/graph.py:42` |
-| `POST` | `/api/graph/pattern` | GraphQueryRequest | SQL/PGQ MATCH 패턴 질의를 실행한다 (관계 탐색). | `app/routers/graph.py:74` |
-| `GET` | `/api/graph/queries` | — | 비교 쿼리·패턴 쿼리 목록을 반환한다 (정본은 graph.py 의 COMPARE_QUERIES/PATTERN_QUERIES). | `app/routers/graph.py:55` |
-| `GET` | `/api/graph/recent-queries` | — | V$SQL 에서 GRAPH_TABLE 관련 최근 실행 쿼리를 조회한다. | `app/routers/graph.py:87` |
-
 ## ⑤ 개발생산성 향상
 
 | Method | 경로 | 요청 | 설명 | 구현 |
@@ -151,7 +140,7 @@
 |---|---|---|---|---|
 | `GET` | `/api/agent/definitions` | — | 팀·에이전트·태스크·툴 목록 + 속성 JSON (USER_AI_AGENT_* 뷰). 샘플 이름은 demo 로 같이 준다. | `app/routers/agent.py:38` |
 | `DELETE` | `/api/agent/demo-team` | — | 샘플 팀·태스크·에이전트·툴 삭제(프로필은 남긴다). | `app/routers/agent.py:62` |
-| `POST` | `/api/agent/demo-team` | DemoTeamRequest | 샘플 팀 생성 — provider=google 네이티브 프로필(없으면 base 프로필에서 복사 생성) → SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시. | `app/routers/agent.py:50` |
+| `POST` | `/api/agent/demo-team` | DemoTeamRequest | 샘플 팀 생성 — 고른 프로필(기본 OCI_SH_PROFILE)로 SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시. | `app/routers/agent.py:50` |
 | `GET` | `/api/agent/history` | — | Agent History — USER_AI_AGENT_TEAM_HISTORY ⋈ AI_QUERY_LOG(exec_id) ⋈ 최근 피드백. 필터 질문 LIKE·기간·팀·상태. | `app/routers/agent.py:93` |
 | `GET` | `/api/agent/history/{exec_id}` | — | 실행 한 건 — 팀 행 + 태스크 단계 + 툴 호출 + 앱 로그(답·SQL) + 피드백. | `app/routers/agent.py:105` |
 | `POST` | `/api/agent/run` | RunRequest | DBMS_CLOUD_AI_AGENT.RUN_TEAM — 답 + team_exec_id + 단계(태스크)·툴 호출(Thinking) + AI_QUERY_LOG(source RUN_TEAM). conversation_id 로 멀티턴. | `app/routers/agent.py:75` |
@@ -160,16 +149,29 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/guide/docs` | — | 앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서). | `app/routes.py:154` |
-| `GET` | `/api/guide/docs/{key}` | — | 단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만). | `app/routes.py:164` |
-| `GET` | `/api/guide/features` | — | 기능 지도 — 6탭 전 기능 카탈로그 (정본: app/feature_registry.py). | `app/routes.py:178` |
-| `GET` | `/api/guide/slides` | — | 장표 카탈로그 — 덱 목록(이미지/PDF 모드 · 꼬리표→쪽) + 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼 것. 정본: docs/slides/ · app/slides.py. | `app/routes.py:189` |
+| `GET` | `/api/guide/docs` | — | 앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서). | `app/routes.py:153` |
+| `GET` | `/api/guide/docs/{key}` | — | 단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만). | `app/routes.py:163` |
+| `GET` | `/api/guide/features` | — | 기능 지도 — 6탭 전 기능 카탈로그 (정본: app/feature_registry.py). | `app/routes.py:177` |
+| `GET` | `/api/guide/slides` | — | 장표 카탈로그 — 덱 목록(이미지/PDF 모드 · 꼬리표→쪽) + 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼 것. 정본: docs/slides/ · app/slides.py. | `app/routes.py:188` |
 
 ## 기타
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/env-info` | EnvInfoRequest | Select AI 환경 3종을 조회한다 — profile(프로필 속성) · acl(네트워크 ACL) · credential(크리덴셜). | `app/routers/nl2sql.py:113` |
+| `GET` | `/api/env/meta` | — | 출처(샘플/실제) 사용 가능 여부와 가림 설정. | `app/routers/envgraph.py:57` |
+| `GET` | `/api/env/overview` | — | 현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경. | `app/routers/envgraph.py:63` |
+| `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:69` |
+| `GET` | `/api/env/graph/seed` | — | 그래프 시작 화면 — 프로젝트 노드. | `app/routers/envgraph.py:75` |
+| `POST` | `/api/env/graph/expand` | NodeRequest | 노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ). | `app/routers/envgraph.py:81` |
+| `POST` | `/api/env/graph/impact` | ImpactRequest | 영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지. | `app/routers/envgraph.py:87` |
+| `GET` | `/api/env/graph/full` | — | 전체 펼치기. | `app/routers/envgraph.py:93` |
+| `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:99` |
+| `POST` | `/api/env/pgq/compare` | CompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다. | `app/routers/envgraph.py:105` |
+| `GET` | `/api/env/pgq/graph` | — | 그래프 정의(DDL)와 존재 여부. | `app/routers/envgraph.py:111` |
+| `POST` | `/api/env/pgq/graph/create` | — | 샘플 그래프 생성 — 앱 스키마의 것만. | `app/routers/envgraph.py:117` |
+| `POST` | `/api/env/pgq/graph/drop` | — | 샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로). | `app/routers/envgraph.py:123` |
+| `GET` | `/api/env/recent-queries` | — | V$SQL 에서 ENV_GRAPH 관련 최근 실행 쿼리. | `app/routers/envgraph.py:129` |
+| `POST` | `/api/env-info` | EnvInfoRequest | Select AI 환경 3종을 조회한다 — profile(프로필 속성) · acl(네트워크 ACL) · credential(크리덴셜). | `app/routers/nl2sql.py:123` |
 | `GET` | `/api/vector/hybrid-index` | — | Hybrid Vector Index(26ai) 상태 — 있는가, 내부에 몇 청크가 임베딩돼 있는가, 옛 CONTEXT 인덱스가 남았는가. | `app/routers/vector.py:204` |
 | `GET` | `/api/vector/hybrid-index/internals` | — | Hybrid Vector Index 안 들여다보기 — 내부 테이블 목록·행 수, 상위 토큰 15($I), 조각 표본 5($VR). 없으면 exists=false. | `app/routers/vector.py:220` |
 | `POST` | `/api/vector/hybrid-index/create` | HybridIndexRequest | Hybrid Vector Index 생성(옛 Oracle Text 인덱스 대체). 청크 수 × ~200ms — 180청크 약 50초. | `app/routers/vector.py:233` |
@@ -274,16 +276,31 @@
     profile_name: str = ''
 ```
 
-### `GraphQueryRequest`
-
-```python
-    query_index: int = 0
-```
-
 ### `HybridIndexRequest`
 
 ```python
     force: bool = False
+```
+
+### `ImpactRequest`
+
+```python
+    source: str = 'sample'
+    id: str (필수)
+    mask: bool | None = None
+    hops: int = 2
+    direction: str = 'in'
+    include_system: bool = False
+```
+
+### `NodeRequest`
+
+```python
+    source: str = 'sample'
+    id: str (필수)
+    mask: bool | None = None
+    include_system: bool = False
+    include_compartment: bool = False
 ```
 
 ### `PresetRequest`

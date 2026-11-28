@@ -172,7 +172,7 @@ web/
 | `/nl2sql` | Nl2sql | `?sub=env\|schema\|ask\|fewshot\|history` | 기본 진입 = env. 순서 2026-10-01 재배치(환경→스키마→질문→피드백·Few-shot→이력). `?profile=` 은 페이지 헤더 셀렉트, `?sub=env&run=1` 실제 호출 테스트, `?sub=ask&q=…&action=…&run=1` 질문 자동 전송. 질문 탭은 2단(왼쪽 접이식 실행 설정 패널) |
 | `/vector` | Vector | `?sub=env\|load\|search\|internals` | 기본 진입 = env (2026-09-09). 옛 `docs→load`, `store/embedding→internals` 로 자동 매핑 |
 | `/duality` | Duality | `?sub=views\|compare\|crud\|etag` | |
-| `/graph` | Graph | `?sub=manage\|compare\|pattern\|viz` | |
+| `/graph` | Graph | `?sub=status\|explore\|pgq` | 2026-11-28 개편 — 옛 `manage\|compare`→`pgq`, `pattern\|viz`→`explore` 로 자동 매핑 |
 | `/productivity` | Productivity | `?sub=lockfree\|priority` | |
 | `/awr` | Awr | | 세션탭은 스토어 |
 | `/manual` | Manual | `?sub=features\|guide\|status\|slides&doc=user-guide` | 기능 레지스트리 `path` 가 여기로 승격. `slides` = 장표 덱 목록·앵커 표 (2026-09-29) |

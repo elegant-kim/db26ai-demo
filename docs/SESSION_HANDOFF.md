@@ -1,7 +1,7 @@
 # db26ai-demo — 세션 핸드오프
 
 > **목적:** 새 대화창에서, 또는 몇 달 뒤에 다시 열었을 때 **끊김 없이 이어가기 위한 인수인계.**
-> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 이어서 **SSH 키 복구(직렬 콘솔) + 운영 배포 — 4-39**: 운영도 OCI 로 동작. 마지막으로 **Gemini 잔재 삭제 — 4-40**(프로필 2·크리덴셜·ACE·`.env` 의 Google 키·잔재 빈 표). 열린 것: 누출된 Google 키 폐기(과제 13, 사용자) · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
+> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 이어서 **SSH 키 복구(직렬 콘솔) + 운영 배포 — 4-39**: 운영도 OCI 로 동작. 마지막으로 **Gemini 잔재 삭제 — 4-40**(프로필 2·크리덴셜·ACE·`.env` 의 Google 키·잔재 빈 표). 그리고 **④ Property Graph 를 OCI 환경 그래프로 전면 개편 — 4-41**(현황 · 3D 그래프 탐색 · SQL/PGQ, 샘플 환경). 열린 것: 실제 환경 `OCIENV` 전환(과제 17 — 데이터 쪽 SQL 실행 대기) · 변경 이력·자연어 질문 화면(과제 18) · 누출된 Google 키 폐기(과제 13, 사용자) · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
 > **함께 읽기:** `CLAUDE.md`(자동 로드) · `docs/개발노하우.md`(자동 로드) · `docs/ROADMAP.md`(작업 계획)
 >
 > **이 파일이 존재하는 이유:** 2026-04에 멈춘 이 프로젝트를 2026-09에 다시 열었을 때,
@@ -57,7 +57,7 @@ tail -f db26ai.log
 | **임베딩 설정** | `database` / `MULTILINGUAL_E5_BASE` |
 | **인덱스** | `DOC_CHUNKS_HNSW_IDX`(VECTOR, 768차원 고정) · `DOC_CHUNKS_TEXT_IDX`(Oracle Text, WORLD_LEXER, SYNC ON COMMIT) |
 | **LLM** | oci / `OCI_CHAT_PROFILE`(gpt-oss-120b) — RAG 답변·AWR 분석을 DB 의 Select AI chat 으로(앱에 키 없음, 2026-11-28). 실측: RAG 수 초, AWR 실제 보고서 25초 |
-| **Property Graph** | `SALES_GRAPH` 생성됨 (customers·products 정점, sales 간선) |
+| **Property Graph** | `ENV_GRAPH`(앱 스키마 = 샘플 환경: 리소스 51 · 관계 110 · 점검 16, `scripts/seed_env_sample.py`). 옛 `SALES_GRAPH` 는 2026-11-28 삭제. 실제 환경 `OCIENV.ENV_GRAPH` 는 아직 없다(oci-ksh-infra 07-1 대기) |
 | **keepalive** | 주 1회 월 09:00 ADB 핑 (OCI Always Free 회수 방지) |
 | **저장소** | `elegant-kim/db26ai-demo` — **GitHub 공개(PUBLIC)** ⚠ |
 | **프론트** | `web/` Vue 3 SPA 단일 서빙(2026-09-05). 레거시 templates/static 없음. `/` → `/nl2sql` |
@@ -684,6 +684,28 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 **Mac 기본 체크아웃** `~/Dev/db26ai-demo` 는 af0929a 에 머물러 있었다(이날 커밋은 전부 워크트리에서 `HEAD:main` 으로 push). 그 코드는 `LLM_PROVIDER=oci` 를 모른다(제공자 표에 google 만) → fast-forward 했다.
 **남은 것**: 누출된 Google 키 **폐기**(AI Studio, 사용자 — 과제 13). 앱·DB·`.env` 어디에도 이제 그 키가 없다.
 
+## 4-41. ④ Property Graph 전면 개편 — OCI 환경을 그래프로 (2026-11-28, Fable 5.2) — 사용자 요청
+
+**왜**: 옛 화면은 SH 의 고객→제품 "구매" 한 종류 간선(정점 2종)이라 JOIN 으로도 똑같이 풀렸다 — 그래프가 필요한 데이터가 아니었다. 사용자가 "구색 맞추기" 로 보고 전면 교체를 정했다.
+대체 데이터는 oci-ksh-infra 의 요청서(`docs/handoff/db26ai-demo_OCI환경화면_요청.md`, 계약 `sql/07a_ocienv_schema.sql`) — 리소스·관계 10종·점검·변경 이력. 요청서는 "8번째 탭" 을 제안했지만 **④ 탭에 통합**했다(사용자 결정).
+
+**설계 결정**
+- **데이터 두 벌, 화면 하나**: 샘플 환경(앱 스키마의 같은 이름 표 — 가상 회사, 공개 저장소라 실제 이름을 쓰지 않는다) + 실제 환경(`ENV_SCHEMA=OCIENV`, 읽기만). 요청서의 "탭 켜고 끄기" = `ENV_SCHEMA` 유무, "시연 모드" = `ENV_MASK`(on/lock/off, 서버에서 가린다).
+- **노드 id = OCID 의 SHA1 앞 12자**: 가려도 펼치기가 되고, 수집 때마다 바뀌는 `rel_id`·`finding_id` 에 안 기댄다.
+- **3D 탐색**(`3d-force-graph` 1.80.3 · three 0.187.0 고정, 서브탭에서만 지연 로드 gzip 약 400KB): 프로젝트 노드를 구 표면에 고정 → 노드 클릭 = `expand` = SQL/PGQ 한 문장 → 오른쪽 패널에 그 문장과 이웃 표. 영향 범위 = 길이 한정 경로 `->{1,N}` + `COUNT(e.rel_type)` 로 단계.
+- 옛 것 삭제: `app/graph.py` · `routers/graph.py`(`/api/graph/*`) · 서브탭 4개 · `SALES_GRAPH`. 옛 `?sub=` 은 새 서브탭으로 매핑.
+
+**실측**(샘플): 펼치기 20~40ms · 영향 범위 3단계 40~50ms · 전체 25ms · 비교 3종 JOIN/PGQ 결과 동일(15·8·1행). 3번 「쓰는데 접속 허용이 없는 연결」 이 심어 둔 `shop-vm-web-01` 한 건만 찾는다(서브넷 허용 배치 VM 제외).
+실제 환경 경로는 같은 표를 스키마 이름으로 불러 검증(`ENV_SCHEMA=<앱 스키마>`): 접두어 붙은 질의 · lock 모드에서 `mask=false` 요청이 무시됨.
+화면은 브라우저에서 직접: 현황 → [그래프] → 3D 에서 `corp-adb-main` 펼침 → 영향 범위 7개 강조 → 캔버스 노드 클릭(lab-stack) → SQL/PGQ `?run=1` "두 결과가 동일합니다".
+
+**막힌 것과 푼 것**(개발노하우 3.2·3.4): `zoomToFit` 이 카메라를 그래프 안으로 넣음 → 좌표로 직접 계산 · 자동 클릭은 hover 먼저 · `seed_retail_demo` 의 SQL 분할기가 주석 아래 문장을 버림(이 시드는 자체 분할기).
+
+**남은 것**
+- **실제 환경**: 이 DB 에 `OCIENV` 가 아직 없다(`SELECT COUNT(*) FROM ocienv.env_resource` → ORA-00942, 11/28 확인). 데이터 쪽이 07a 를 ADMIN 으로 실행하면 `.env`(Mac·VM)에 `ENV_SCHEMA=OCIENV` 한 줄 → 재기동 → 화면에 「실제 환경」. 실제 `tags` JSON 모양(`defined`/`freeform` 키)은 예시 행에 없어 추정 — 첫 수집 뒤 확인(과제 17).
+- 요청서 5단계: 변경 이력 화면 · 자연어 질문(ENV 표 전용 Select AI 프로필 — 표에 한국어 COMMENT 가 있다)(과제 18).
+- 헤드리스 캡처(`design/captures`)는 아직 안 찍었다 — WebGL 이 헤드리스에서 도는지부터 확인 필요.
+
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
 `app/presets.py` + `GET/POST/PUT/DELETE /api/nl2sql/presets` · `sql/setup/72_poc_prompt_preset_seed.sql`(옛 하드코딩 27건 → `%SH%` 14 · `%SSB%` 10 · NULL 3, 표가 비어 있을 때만).
@@ -776,6 +798,8 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | 14 | **아침 헬스 적체** — DB 자동 정지(평일 19~09시·주말) 동안 열린 탭의 `/api/health` 가 풀 대기열에 무한정 쌓였다가 09시에 FIFO 로 풀리며 몇 시간 막힌다(11/2 주말치 약 1.7만 건, 평일 밤치 약 3천 건은 1시간 안팎에 풀림 — 10/13·10/20·10/21·10/30·11/2·11/4·11/24). 원인: `app/database.py` 풀이 getmode 기본 WAIT(대기 상한 없음)이고 `pool.call_timeout` 은 AsyncConnectionPool 에 없는 속성이라 효과가 없다. 재발 방지 = 풀 TIMEDWAIT + wait_timeout · health 를 커넥션 하나에 단일 비행 · 프론트는 응답 대기 중이면 폴링 건너뛰고 health 재시도 안 함. 배포는 과제 12 뒤. 그동안은 콘솔 Reboot | 4-37 |
 | ~~15~~ | ~~이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제~~ **해소(4-40)** — PURGE 없이 DROP(휴지통) | 4-37 |
 | ~~16~~ | **해소(4-40, 2026-11-28)** — 프로필 2·크리덴셜·ACE·`.env` 의 Google 키(Mac·VM, VM 은 `EMBEDDING_API_*` 도) 삭제, 운영 기본은 OCI_SH_PROFILE. 원문: **Gemini 잔재 삭제** — 프로필 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`, 크리덴셜 `GEMINI_CRED`(누출된 키가 들어 있다), ACE `generativelanguage.googleapis.com`(ADMIN), `.env` 의 `GOOGLE_*`(Mac·VM). 운영 VM 이 옛 코드인 동안은 운영의 기본 프로필이 GEMINI_SH 라, 지우면 운영 NL2SQL 기본이 다른 프로필로 바뀐다 — 사용자 확인 대기 | 4-38 |
+| 17 | **④ 실제 환경(`OCIENV`) 전환** — 데이터 쪽(oci-ksh-infra 07-1)이 스키마·그래프·읽기 권한을 만든 뒤 `.env` 에 `ENV_SCHEMA=OCIENV`. 그때 확인할 것: 15행 조회 · 그래프 질의 · `tags` JSON 모양 · 컴파트먼트 노드/`IN_COMPARTMENT` 숨김 · 시연 모드 기본값(운영은 `ENV_MASK=lock` 권장) | 4-41 |
+| 18 | ④ 변경 이력 서브탭(`ENV_CHANGE`) · 자연어 질문(ENV 표 전용 Select AI 프로필) — 요청서 5단계. 수집 자동화(데이터 쪽 4단계)로 이력이 쌓인 뒤가 자연스럽다 | 4-41 |
 
 ## 7. 새 세션 첫 단계 권장
 
