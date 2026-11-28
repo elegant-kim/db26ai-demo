@@ -107,6 +107,7 @@ scripts/deploy.sh
 | `app/productivity.py` | 270 | 26ai 개발생산성 기능 시뮬레이션 — Lock-Free Reservations, Priority Transactions |
 | `app/awr_analyzer_v2.py` | 634 | AWR HTML 파싱(23개 섹션), 8개 섹션 분석 보고서, categoryScores/actionItems, 후속 질문 |
 | `app/llm_client.py` | ~200 | 공통 LLM 클라이언트 — Google Gemini(기본) · OpenAI · Anthropic · xAI 표. OpenAI 호환 API. **Groq 는 2026-10-11 제거** |
+| `app/redact.py` | ~60 | **시크릿 가리기** (2026-11-28) — `redact()` + JSON·SSE·text 응답 미들웨어(main.py). provider=google 오류문의 `?key=<API 키>` 가 화면·이력으로 새던 것 |
 | `app/scheduler.py` | 83 | APScheduler — ADB Keepalive 주간 핑 (OCI Always Free 회수 방지) |
 
 > `app/awr_analyzer.py`(구버전)는 2026-09-04 삭제됨. V2가 유일한 정본.
@@ -403,6 +404,11 @@ Oracle LOB 값은 `await _lob_to_str(val)` 변환 필수. `hasattr(row[0], 'read
 ### DDL과 bind variable
 `ALTER TABLE ... ANNOTATIONS` 등 DDL은 bind variable 사용 불가.
 문자열 포맷팅 + `replace("'", "''")` 이스케이프.
+
+### provider=google 오류문에는 API 키가 실린다 — 응답·이력은 자동으로 가려진다 (2026-11-28)
+네이티브 Gemini 프로필(Agent·`GEMINI_SH_NATIVE`)이 실패하면 DBMS_CLOUD_AI 오류문에 `…:generateContent?key=<키>` 가 그대로 온다.
+`app/redact.py` 미들웨어가 JSON·SSE·text 응답을, `_insert_query_log` 가 AI_QUERY_LOG 를 가린다. **`logger` 로 Oracle 오류를 찍을 때만 `redact(str(e))` 를 직접 거친다.**
+Oracle 이 쓰는 Agent 히스토리(`USER_AI_AGENT_TASK_HISTORY`)는 앱이 못 고친다 — `DROP_TEAM(force)` 로만 지워진다.
 
 ### `except: pass` 금지
 이 저장소에서 이 패턴이 만든 버그가 2026-09-04 하루에 **4건** 확인됐다

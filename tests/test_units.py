@@ -3,7 +3,54 @@ from __future__ import annotations
 
 import pytest
 
+from app.redact import RedactSecretsMiddleware, redact
 from app.vector_search import _ctx_stem, _vec_to_str, to_contains_query
+
+
+class TestRedact:
+    """2026-11-28 — provider=google 오류문의 `?key=<API 키>` 가 화면·DB 로 새던 것.
+    가짜 키는 실행 중에 만든다(소스에 키 모양을 적으면 시크릿 스캐너가 잡는다)."""
+
+    FAKE = "AIza" + "x" * 35
+
+    def test_URL_쿼리의_키와_키_모양을_가린다(self):
+        msg = f"ORA-20402: Request failed with status HTTP 402 - https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?key={self.FAKE} / Error"
+        out = redact(msg)
+        assert self.FAKE not in out and "generateContent?key=***" in out and "HTTP 402" in out
+        assert redact(f"키 {self.FAKE} 끝") == "키 *** 끝"
+
+    def test_평범한_문장과_비문자열은_그대로(self):
+        url = "bearer://generativelanguage.googleapis.com/v1beta/openai/v1/chat/completions"
+        assert redact(url) == url
+        assert redact(None) is None and redact(123) == 123 and redact("") == ""
+
+    def test_미들웨어가_JSON_SSE_를_가리고_HTML_은_둔다(self):
+        from fastapi import FastAPI
+        from fastapi.responses import JSONResponse, Response, StreamingResponse
+        from fastapi.testclient import TestClient
+
+        fake = self.FAKE
+        app = FastAPI()
+        app.add_middleware(RedactSecretsMiddleware)
+
+        @app.get("/j")
+        def j():
+            return JSONResponse({"success": False, "error": f"generateContent?key={fake}"})
+
+        @app.get("/s")
+        def s():
+            return StreamingResponse(iter([f'event: error\ndata: {{"error": "?key={fake}"}}\n\n', "event: done\ndata: {}\n\n"]), media_type="text/event-stream")
+
+        @app.get("/h")
+        def h():
+            return Response(content=f"<p>{fake}</p>", media_type="text/html")
+
+        c = TestClient(app)
+        r = c.get("/j")
+        assert r.json()["error"] == "generateContent?key=***" and int(r.headers["content-length"]) == len(r.content)
+        s_text = c.get("/s").text
+        assert fake not in s_text and "?key=***" in s_text and "event: done" in s_text
+        assert fake in c.get("/h").text, "HTML·정적 파일은 건드리지 않는다"
 
 
 class TestToContainsQuery:

@@ -5,6 +5,8 @@ import time
 
 import oracledb
 
+from app.redact import redact
+
 logger = logging.getLogger(__name__)
 
 
@@ -120,7 +122,7 @@ async def _insert_query_log(conn, **f) -> int | None:
             vals = {c: f.get(c) for c in _LOG_COLS}
             for k in ("response_text", "error_msg"):
                 if vals[k] is not None:
-                    vals[k] = str(vals[k])[:4000]
+                    vals[k] = redact(str(vals[k]))[:4000]   # provider=google 오류문의 `?key=` (app/redact.py)
             await cur.execute(f"INSERT INTO ai_query_log ({cols}) VALUES ({binds}) RETURNING id INTO :out", {**vals, "out": out})
             await conn.commit()
             v = out.getvalue()

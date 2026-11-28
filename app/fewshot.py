@@ -14,6 +14,7 @@ import time
 import uuid
 
 from app.feedback import _ensure_mapped, statement_for
+from app.redact import redact
 from app.select_ai import _insert_query_log, profile_model
 
 logger = logging.getLogger(__name__)
@@ -147,7 +148,7 @@ async def register_rows(pool, profile_name: str, rows: list[dict], on_progress) 
                     await conn.rollback()
                     failed += 1
                     res.update({"ok": False, "error": str(e).splitlines()[0][:300], "elapsed_ms": int((time.time() - t0) * 1000)})
-                    logger.warning("[fewshot] 등록 실패 row=%s: %s", r.get("row"), e)
+                    logger.warning("[fewshot] 등록 실패 row=%s: %s", r.get("row"), redact(str(e)))
                 await _insert_query_log(conn, source="FEWSHOT", profile_name=profile_name, action="showsql", question=q,
                                         generated_sql=sql if res.get("ok") else None, status="SUCCEEDED" if res.get("ok") else "FAILED",
                                         error_msg=res.get("error"), elapsed_ms=res["elapsed_ms"], model=model)

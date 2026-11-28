@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.database import close_pool, get_pool, init_pool
+from app.redact import RedactSecretsMiddleware
 from app.routers import agent as agent_router
 from app.routers import awr as awr_router
 from app.routers import duality as duality_router
@@ -20,6 +21,8 @@ from app.scheduler import init_scheduler, shutdown_scheduler
 from app.vector_search import init_vector_tables, warm_embedding_pool
 
 app = FastAPI(title="Oracle AI Database 26ai 데모")
+# 오류문에 실린 API 키(provider=google 의 `?key=`)를 응답에서 가린다 — 2026-11-28 실측 누출, app/redact.py
+app.add_middleware(RedactSecretsMiddleware)
 
 # ── 프론트 서빙 (Phase 6-1, 2026-09-05 — 레거시 3파일 삭제, SPA 단일 서빙) ──
 #   /api/*   → 라우터 (아래 include_router — 가장 먼저 매칭)
