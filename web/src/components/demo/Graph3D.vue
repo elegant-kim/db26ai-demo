@@ -7,7 +7,7 @@
  */
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 
-export interface G3Node { id: string; label: string; colorVar: string; size: number; emphasis?: boolean }
+export interface G3Node { id: string; label: string; colorVar: string; size: number; emphasis?: boolean; homeId?: string }   // homeId: 처음 놓일 자리의 기준 노드(소속 프로젝트)
 export interface G3Link { source: string; target: string; colorVar: string; label?: string; faint?: boolean }
 
 const props = withDefaults(defineProps<{
@@ -49,7 +49,7 @@ function buildData() {
   const keep = new Set(props.nodes.map((n) => n.id))
   for (const id of [...objs.keys()]) if (!keep.has(id)) objs.delete(id)
   if (!objs.size) pinned = 0
-  const nodes = props.nodes.map((n) => {
+  const nodes = [...props.nodes].sort((a, b) => Number(!!b.emphasis) - Number(!!a.emphasis)).map((n) => {
     let o = objs.get(n.id)
     if (!o) {
       o = { id: n.id }
@@ -58,9 +58,14 @@ function buildData() {
         const i = pinned++, N = Math.max(8, props.nodes.filter((x) => x.emphasis).length), R = 105
         const y = 1 - (2 * (i % N) + 1) / N, rad = Math.sqrt(1 - y * y), th = (i % N) * Math.PI * (3 - Math.sqrt(5))
         o.fx = o.x = R * rad * Math.cos(th); o.fy = o.y = R * y; o.fz = o.z = R * rad * Math.sin(th)
-      } else if (anchor && anchor.x !== undefined) {      // 부모 둘레의 작은 구 위에서 시작 → 힘 계산이 밀어내며 "펼쳐진다"
-        const a = Math.random() * Math.PI * 2, b = Math.acos(2 * Math.random() - 1), r = 14
-        o.x = anchor.x + r * Math.sin(b) * Math.cos(a); o.y = anchor.y + r * Math.sin(b) * Math.sin(a); o.z = anchor.z + r * Math.cos(b)
+      } else {
+        // 누른 노드(anchor) 둘레, 없으면 소속 프로젝트(home) 둘레의 작은 구 위에서 시작 → 힘 계산이 밀어내며 "펼쳐진다".
+        // 원점에서 시작하게 두면 전체 펼치기 때 리소스가 가운데 한 덩어리로 남는다(2026-11-28 실측, 실제 데이터 55노드)
+        const from = anchor && anchor.x !== undefined ? anchor : (n.homeId ? objs.get(n.homeId) : null)
+        if (from && from.x !== undefined) {
+          const a = Math.random() * Math.PI * 2, b = Math.acos(2 * Math.random() - 1), r = anchor === from ? 14 : 30
+          o.x = from.x + r * Math.sin(b) * Math.cos(a); o.y = from.y + r * Math.sin(b) * Math.sin(a); o.z = from.z + r * Math.cos(b)
+        }
       }
       objs.set(n.id, o)
     }
@@ -161,7 +166,9 @@ onMounted(async () => {
       .linkDirectionalParticles((l: any) => (linkLit(l) && !l.faint ? 2 : 0))
       .linkDirectionalParticleWidth(1.6)
       .linkDirectionalParticleSpeed(0.008)
-      .cooldownTime(5000)
+      .warmupTicks(30)
+      .cooldownTicks(260)
+      .cooldownTime(60000)
       .onNodeClick((n: any) => { emit('nodeClick', n.id) })
       .onBackgroundClick(() => emit('backgroundClick'))
     graph.d3Force('link')?.distance((l: any) => (l.faint ? 58 : 36))

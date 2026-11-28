@@ -706,6 +706,11 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
   앱 계정으로 확인: `ocienv.env_resource` 15행 · 받은 권한 SELECT 7건 · 현황/목록/펼치기(36ms)/영향 범위/전체/비교 3종 모두 `OCIENV.env_graph` 로 동작. 화면은 로컬 서버에 프로세스 환경변수(`ENV_SCHEMA=OCIENV`, `.claude/launch.json` 의 `db26ai-local-real`)로만 켜서 확인 — 「실제 환경」 버튼, 가림 기본 켜짐.
   **`.env`(Mac·VM)에는 아직 안 넣었다** — `.env` 수정·운영 재기동은 사용자 승인 대기(과제 17). 넣을 값: `ENV_SCHEMA=OCIENV`, 운영은 `ENV_MASK=lock` 권장.
   예시 행에는 `tags`·`details` 가 전부 NULL 이라 목록의 「Purpose 없음」 이 14/15 로 뜬다(첫 수집 뒤 정상화). 실제 `tags` JSON 모양(`defined`/`freeform` 키)은 여전히 추정.
+- **실제 데이터 반영**(같은 날 밤, 데이터 쪽 07-2 — 회차 1·2): 리소스 86(28종) · 관계 159(그중 `IN_COMPARTMENT` 85) · 점검 64 · 자동 생성 30 · 변경 0. 예시 행은 지워졌다.
+  이 데이터로 고친 것 — ① **가림 누출**: 가림을 켠 응답 전체(리소스 86개를 하나씩 펼친 것 포함)를 훑으니 OCID 가 23건 샜다. 이름에 든 OCID(「IP for NAT gateway: ocid1.natgateway…」)와, Vault·VCN 쪽 OCID 의 고유부 앞 조각(`….ap-seoul-1.<13자>.<고유부>`)이었다 → 이름도 `mask_text`, OCID 는 앞 4조각만 남긴다. 고친 뒤 0건(가림을 끄면 729건이 잡혀 탐지기 자체도 확인).
+  ② 「Purpose 없음」 은 화면이 따로 세지 않고 점검 `NO_PURPOSE` 를 따른다(화면 계산 30 대 점검 21 로 어긋났다). ③ 3D 배치: 리소스를 소속 프로젝트 곁에서 시작시키고 힘 계산을 시간(5초)이 아니라 횟수(260회)로 끝낸다 — 느린 화면에서 가운데 한 덩어리로 굳었다. ④ `index.html` 에 `Cache-Control: no-cache`(새 빌드 뒤에도 옛 번들이 뜨던 것).
+  실측(실제 86행): 현황 20ms · 전체 펼치기 23ms(54노드·102간선) · VCN 영향 3단계 23개 16ms · 비교 3종 동일(16·8·0행 — 쓰는데 허용이 없는 연결은 지금 0건).
+  운영 반영: VM `.env` 에 `ENV_SCHEMA=OCIENV` · `ENV_MASK=lock`(항상 가림), Mac 은 `ENV_MASK=on` — 사용자 승인("운영 재기동 해줘").
 - **앱 계정이 사실상 DBA 다**(같은 확인에서 발견, 과제 19): DEMO26AI 는 `PDB_DBA`·`DWROLE` 등 역할 69개와 `INSERT/UPDATE/DELETE/DROP ANY TABLE` 을 직접 갖고 있어, 읽기 권한만 받은 `OCIENV` 표에 **INSERT 가 된다**(시험 1행, 롤백 확인). "이 앱은 읽기만" 은 코드의 약속일 뿐 DB 가 막아 주지 않는다.
 - 로컬 서버를 띄울 때 `ORA-04036`(PGA 한도) 로 요청 하나가 500 — 기동 때 커넥션 5개가 동시에 ONNX 모델을 올리는 워밍이 운영 인스턴스의 것과 겹친 순간이었다(2 ECPU). 다음 요청부터 정상.
 - 요청서 5단계: 변경 이력 화면 · 자연어 질문(ENV 표 전용 Select AI 프로필 — 표에 한국어 COMMENT 가 있다)(과제 18).
@@ -803,7 +808,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | 14 | **아침 헬스 적체** — DB 자동 정지(평일 19~09시·주말) 동안 열린 탭의 `/api/health` 가 풀 대기열에 무한정 쌓였다가 09시에 FIFO 로 풀리며 몇 시간 막힌다(11/2 주말치 약 1.7만 건, 평일 밤치 약 3천 건은 1시간 안팎에 풀림 — 10/13·10/20·10/21·10/30·11/2·11/4·11/24). 원인: `app/database.py` 풀이 getmode 기본 WAIT(대기 상한 없음)이고 `pool.call_timeout` 은 AsyncConnectionPool 에 없는 속성이라 효과가 없다. 재발 방지 = 풀 TIMEDWAIT + wait_timeout · health 를 커넥션 하나에 단일 비행 · 프론트는 응답 대기 중이면 폴링 건너뛰고 health 재시도 안 함. 배포는 과제 12 뒤. 그동안은 콘솔 Reboot | 4-37 |
 | ~~15~~ | ~~이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제~~ **해소(4-40)** — PURGE 없이 DROP(휴지통) | 4-37 |
 | ~~16~~ | **해소(4-40, 2026-11-28)** — 프로필 2·크리덴셜·ACE·`.env` 의 Google 키(Mac·VM, VM 은 `EMBEDDING_API_*` 도) 삭제, 운영 기본은 OCI_SH_PROFILE. 원문: **Gemini 잔재 삭제** — 프로필 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`, 크리덴셜 `GEMINI_CRED`(누출된 키가 들어 있다), ACE `generativelanguage.googleapis.com`(ADMIN), `.env` 의 `GOOGLE_*`(Mac·VM). 운영 VM 이 옛 코드인 동안은 운영의 기본 프로필이 GEMINI_SH 라, 지우면 운영 NL2SQL 기본이 다른 프로필로 바뀐다 — 사용자 확인 대기 | 4-38 |
-| 17 | **④ 실제 환경(`OCIENV`) 전환** — 스키마·그래프·권한은 2026-11-28 생성 완료(4-41). 남은 것은 **`.env`(Mac·VM)에 `ENV_SCHEMA=OCIENV` + 운영 재기동 — 사용자 승인 대기**. 그때 확인할 것: 15행 조회 · 그래프 질의 · `tags` JSON 모양 · 컴파트먼트 노드/`IN_COMPARTMENT` 숨김 · 시연 모드 기본값(운영은 `ENV_MASK=lock` 권장) | 4-41 |
+| ~~17~~ | **해소(4-41, 2026-11-28)** — 스키마 생성 → 실제 데이터 86행 → `.env`(VM `ENV_MASK=lock`, Mac `on`) → 운영 재기동. 원문: **④ 실제 환경(`OCIENV`) 전환**. 그때 확인할 것: 15행 조회 · 그래프 질의 · `tags` JSON 모양 · 컴파트먼트 노드/`IN_COMPARTMENT` 숨김 · 시연 모드 기본값(운영은 `ENV_MASK=lock` 권장) | 4-41 |
 | 18 | ④ 변경 이력 서브탭(`ENV_CHANGE`) · 자연어 질문(ENV 표 전용 Select AI 프로필) — 요청서 5단계. 수집 자동화(데이터 쪽 4단계)로 이력이 쌓인 뒤가 자연스럽다 | 4-41 |
 | 19 | **앱 계정 DEMO26AI 의 권한이 과하다** — `PDB_DBA` 등 역할 69개 + `… ANY TABLE` 직접 권한. 인터넷에 열린 앱의 접속 계정이 다른 스키마(`OCIENV` 포함)를 쓰고 지울 수 있다. 줄이려면 ADMIN 작업(oci-ksh-infra 쪽 계정 정의)이고, 앱이 실제로 쓰는 것(`DBMS_CLOUD_AI*`·`V$SQL`·`DBMS_VECTOR*`·`CTX_DDL`·그래프·Duality DDL)을 먼저 추려야 한다 | 4-41 |
 

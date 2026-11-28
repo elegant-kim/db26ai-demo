@@ -392,7 +392,7 @@ E5_BASE 5.2초 / E5_SMALL 1.1초, 2회차부터 20~40ms. 풀이 max=5라 데모 
 ### 3D 그래프(`Graph3D.vue`)는 라이브러리의 `zoomToFit` 을 쓰지 않는다 (2026-11-28 실측)
 `3d-force-graph` 의 `zoomToFit` 은 화면에 그려진 뒤의 행렬(matrixWorld)로 상자를 잰다. 노드를 막 붙인 직후나 탭이 뒤에 있을 때는 그 행렬이 아직 원점이라
 카메라가 그래프 **안으로** 들어갔다(거리 32, 그래프 반지름 105). → 노드 좌표로 거리를 직접 계산하는 `fitNow()` 를 쓰고, 자리를 잡은 뒤 한 번 더 맞춘다.
-프로젝트 노드는 구 표면에 고정(fx/fy/fz)해 둔다 — 뼈대가 움직이지 않아야 돌려 볼 때 길을 잃지 않는다. 캔버스 클릭 자동 검증은 **먼저 hover** 해야 잡힌다(라이브러리가 pointermove 로 대상 노드를 정한다).
+프로젝트 노드는 구 표면에 고정(fx/fy/fz)해 두고 리소스는 소속 프로젝트 곁에서 시작시킨다 — 뼈대가 움직이지 않아야 돌려 볼 때 길을 잃지 않는다. 힘 계산은 시간이 아니라 횟수(`cooldownTicks`)로 끝낸다. 캔버스 클릭 자동 검증은 **먼저 hover** 해야 잡힌다(라이브러리가 pointermove 로 대상 노드를 정한다).
 
 ### Duality View 문서에 `_metadata.etag` 가 실려 있으면 UPDATE 때 DB 가 ETag 를 검사한다
 문서를 읽은 그대로(`_metadata` 포함) 고쳐서 UPDATE 하면 현재 ETag 와 다를 때 `ORA-42699` 로 거부된다 — 이것이 낙관적 잠금이다.
@@ -451,6 +451,7 @@ AWR 분석은 SSE 가 아니라 분석 후 JSON 1회 — 화면의 진행 표시
 - 프론트엔드 fetch 120초 타임아웃 = DB call 타임아웃과 일치
 - 프로필 이름에 'RETAIL' 이 들어가면 유통 시연용 세트(`POC_*`), 'SH' 면 SH 세트의 Annotation 을 적용 (`web/src/lib/annotations.ts`, RETAIL 검사가 먼저). **예시 질문은 2026-09-29 부터 DB 의 `AI_PROMPT_PRESET`** 이 정본(프로필 이름 LIKE 패턴 `%SH%`·`%SSB%`·NULL) — 화면에서 추가·수정·삭제. `lib/nl2sql.ts` 의 `EXAMPLE_QUESTIONS` 는 API 실패 시 폴백 + 시드(72번) 원천
 - ④ Property Graph 의 **새 표·관계 종류가 필요하면 직접 바꾸지 않는다** — 계약은 oci-ksh-infra 쪽(`sql/07a_ocienv_schema.sql`)이고 사용자를 통해 요청한다. 샘플(`sql/seed/env_sample/`)은 그 계약을 따라간다. `OCIENV` 에는 쓰지 않고, 화면은 OCID 모양(`ex.` 접두어 등)·`rel_id`·`finding_id` 에 기대지 않는다
+- ④ 의 **가림은 응답 전체로 검증한다** — 리소스 이름에도 OCID 가 들어 있다. 가림 관련 코드를 고치면 실제 환경(`source=real`)의 모든 엔드포인트 응답을 OCID·IP·이메일 정규식으로 훑어 0건인지 본다(개발노하우 3.4)
 - **딥링크 규약 3층**: `?sub=` 서브탭 · `&run=1` mount 직후 기본 동작 · `&slide=VS-12` 장표 뷰어(꼬리표 또는 `deck:page`). 시연 대본의 링크 하나가 화면+결과+장표를 연다
 - 새 화면의 기본 프로필 우선순위는 `stores/nl2sql.ts` 의 `PREFER` (OCI_SH 우선 — 서버의 `select_ai.DEFAULT_PROFILE_PREFER` 와 같게. 2026-11-28 Gemini → OCI Generative AI, GROQ 는 2026-10-11 제거)
 - AWR 결과 탭과 벡터 검색 세션 탭은 같은 `SessionTabs` 컴포넌트를 쓴다

@@ -246,6 +246,8 @@ class TestEnvGraph:
         real = "ocid1.instance.oc1.ap-seoul-1.anuwgljrabcdefghijklmnopqrstuvwxyz0123456789wxyz"
         assert mask_ocid(real) == "ocid1.instance.oc1.ap-seoul-1.••••wxyz"
         assert mask_ocid("ex.vm.shopweb") == "ex.vm.••••" and mask_ocid("plain") == "••••" and mask_ocid(None) is None
+        vault = "ocid1.vault.oc1.ap-seoul-1.gzsab3cdaaaa2.abuwgljrabcdefghijklmnopqrstuvwxyz0123456789wxyz"      # 고유부 앞에 조각이 하나 더 있는 모양
+        assert mask_ocid(vault) == "ocid1.vault.oc1.ap-seoul-1.••••wxyz"
 
     def test_글_속의_OCID_IP_이메일을_가린다(self):
         from app.envgraph import mask_any
@@ -253,6 +255,15 @@ class TestEnvGraph:
                       "list": ["ocid1.vcn.oc1.ap-seoul-1.amaaaaaaabcdefghijklmnop", {"x": "198.51.100.7"}]})
         assert d["ip"] == "203.x.x.x" and d["cidr"] == "10.x.x.x/24" and d["note"] == "문의 •••@•••" and d["n"] == 3
         assert "amaaaaaa" not in d["list"][0] and d["list"][0].startswith("ocid1.vcn.oc1.ap-seoul-1.••••") and d["list"][1]["x"] == "198.x.x.x"
+
+    def test_이름에_든_OCID_도_가린다(self):
+        """실제 데이터에서 발견(2026-11-28): NAT 게이트웨이의 공인 IP·DNS 리졸버는 이름이 곧 다른 리소스의 OCID 다."""
+        from app.envgraph import _resource_node
+        row = {"OCID": "ocid1.publicip.oc1.ap-seoul-1.amaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaq", "RESOURCE_TYPE": "PublicIp",
+               "DISPLAY_NAME": "ocid1.natgateway.oc1.ap-seoul-1.aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffffgggggggghhhh", "MANAGED_BY": "system", "IS_RUNNING": False}
+        masked, plain = _resource_node(row, True), _resource_node(row, False)
+        assert masked["name"] == "ocid1.natgateway.oc1.ap-seoul-1.••••hhhh" and "aaaaaaaabbbb" not in masked["ocid"]
+        assert plain["name"] == row["DISPLAY_NAME"] and masked["id"] == plain["id"]
 
     def test_노드_id_는_가림과_무관하게_같다(self):
         from app.envgraph import _NODE_ID, node_id

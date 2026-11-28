@@ -115,7 +115,9 @@ async def spa(path: str):
         cand = (DIST / path).resolve()
         if cand.is_file() and str(cand).startswith(str(DIST.resolve()) + "/"):
             return FileResponse(cand)
-    return FileResponse(index)
+    # 셸(index.html)은 매번 서버에 확인하게 한다 — Cache-Control 이 없으면 브라우저가 Last-Modified 로 어림잡아 캐시해서
+    # 배포 직후에도 옛 index(옛 해시의 번들)를 쓴다(2026-11-28 실측: 새로 빌드했는데 화면은 옛 번들). 해시 붙은 /assets 는 그대로 캐시된다.
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 if __name__ == "__main__":

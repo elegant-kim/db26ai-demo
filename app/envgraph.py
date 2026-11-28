@@ -117,13 +117,19 @@ _RE_IPV4 = re.compile(r"\b(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 
 
 def mask_ocid(s: str | None) -> str | None:
-    """OCID 는 종류·리전까지만 남기고 고유부를 가린다(끝 4자는 구분용)."""
+    """OCID 는 종류·영역·리전까지만 남기고 나머지를 가린다(끝 4자는 구분용).
+
+    `ocid1.<종류>.<영역>.<리전>.<고유부>` 가 기본이지만 Vault·키·VCN 쪽은 고유부 앞에 조각이 하나 더 있다
+    (`….ap-seoul-1.<13자>.<고유부>`) — 그 조각도 식별자라 같이 가린다(2026-11-28 실제 데이터로 확인, 처음엔 새고 있었다).
+    """
     if not s:
         return s
     if "." not in s:
         return "••••"
-    head, tail = s.rsplit(".", 1)
-    return f"{head}.••••{tail[-4:] if len(tail) > 8 else ''}"
+    parts = s.split(".")
+    tail = parts[-1]
+    head = parts[:4] if parts[0] == "ocid1" and len(parts) >= 5 else parts[:-1]
+    return f"{'.'.join(head)}.••••{tail[-4:] if len(tail) > 8 else ''}"
 
 
 def mask_text(s):
@@ -213,10 +219,12 @@ def _resource_node(row: dict, mask: bool) -> dict:
     """표·그래프 어느 쪽에서 온 행이든 같은 모양의 노드로."""
     r = {k.lower(): v for k, v in row.items()}
     ocid = r["ocid"]
+    name = r.get("display_name") or "(이름 없음)"
     return {
         "id": node_id(ocid), "kind": "resource",
         "ocid": mask_ocid(ocid) if mask else ocid,
-        "name": r.get("display_name") or "(이름 없음)", "type": r.get("resource_type"),
+        # 이름에 OCID·IP 가 들어 있는 리소스가 있다(NAT 게이트웨이의 공인 IP, DNS 리졸버 — 2026-11-28 실제 데이터 3건)
+        "name": mask_text(name) if mask else name, "type": r.get("resource_type"),
         "compartment": r.get("compartment"), "state": r.get("lifecycle_state"),
         "project": r.get("project_key"), "managed_by": r.get("managed_by"), "managed_kind": managed_kind(r.get("managed_by")),
         "running": bool(r.get("is_running")),
@@ -286,7 +294,7 @@ ORDER BY CASE f.severity WHEN 'WARN' THEN 0 ELSE 1 END, f.rule_key, r.display_na
                       "running": p["RUNNING"], "unmanaged": p["UNMANAGED"]} for p in projects],
         "findings": {"total": len(findings), "warn": sum(1 for f in findings if f["SEVERITY"] == "WARN"), "by_rule": by_rule,
                      "items": [{"rule_key": f["RULE_KEY"], "severity": f["SEVERITY"], "message": m(f["MESSAGE"]), "node_id": node_id(f["OCID"]),
-                                "name": f["DISPLAY_NAME"], "type": f["RESOURCE_TYPE"], "project": f["PROJECT_KEY"]} for f in findings]},
+                                "name": m(f["DISPLAY_NAME"]), "type": f["RESOURCE_TYPE"], "project": f["PROJECT_KEY"]} for f in findings]},
         "changes": {c["CHANGE_TYPE"]: c["N"] for c in changes},
         "sql_executed": sql_projects, "elapsed_ms": elapsed,
     }
@@ -310,13 +318,15 @@ FETCH FIRST 3000 ROWS ONLY"""
     for r in rows:
         n = _resource_node(r, mask)
         tg = pick_tags(r["TAGS"])
-        skip_tags = n["managed_kind"] == "system"      # 자동 생성 리소스는 태그를 달 수 없는 것이 많다 — 누락으로 세지 않는다
+        fnd = by_ocid.get(r["OCID"], [])
         n.update({
             "project_name": r["PROJECT_NAME"], "created": r["TIME_CREATED"],
             "tags": {"purpose": tg["Purpose"], "auto_stop": tg["AutoStop"], "expiry": tg["ExpiryDate"], "owner": mask_text(tg["Owner"]) if mask else tg["Owner"]},
-            "missing_tags": [] if skip_tags else [k for k in ("Purpose",) if not tg[k]],
+            # 누락 판정은 수집 쪽 점검(NO_PURPOSE)을 따른다 — 태그를 달 수 없는 종류(자동 생성 등)를 아는 것은 그쪽이고,
+            # 화면이 따로 세면 「점검 결과」 의 건수와 어긋난다(실제 데이터: 화면 계산 30 대 점검 21)
+            "missing_tags": ["Purpose"] if any(f["rule_key"] == "NO_PURPOSE" for f in fnd) else [],
             "details": mask_any(r["DETAILS"]) if mask else r["DETAILS"],
-            "findings": by_ocid.get(r["OCID"], []),
+            "findings": fnd,
         })
         items.append(n)
     return {"source": source, "masked": mask, "items": items, "count": len(items), "sql_executed": sql, "elapsed_ms": elapsed}

@@ -182,7 +182,8 @@ class TestPropertyGraph:
         assert r["count"] == o["totals"]["resources"]
         vm = next(i for i in r["items"] if i["name"] == "shop-vm-web-01" and i["type"] == "Instance")
         assert vm["tags"]["purpose"] == "shop-app" and vm["managed_kind"] == "terraform" and vm["running"] is True
-        assert any(i["missing_tags"] for i in r["items"]), "Purpose 누락 리소스가 하나도 안 잡혔다"
+        missing = sum(1 for i in r["items"] if i["missing_tags"])
+        assert missing == o["findings"]["by_rule"].get("NO_PURPOSE", 0) > 0, "「Purpose 없음」 은 점검 결과(NO_PURPOSE)와 같은 건수여야 한다"
 
     def test_펼치기는_실행한_PGQ_를_돌려준다(self, client, sample):
         seed = client.get("/api/env/graph/seed").json()

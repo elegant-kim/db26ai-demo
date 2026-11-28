@@ -44,6 +44,7 @@ const colorVar = (n: EnvNode) => projectColorVar(g.projectKeys, n.project)
 const g3nodes = computed<G3Node[]>(() => g.nodeList.map((n) => ({
   id: n.id, label: n.kind === 'project' ? `${n.name}${n.count ? ` (${n.count})` : ''}` : n.name,
   colorVar: colorVar(n), size: n.kind === 'project' ? 9 : (BIG.has(n.type ?? '') ? 3 : 1.2), emphasis: n.kind === 'project',
+  homeId: n.kind === 'resource' ? `p:${n.project}` : undefined,
 })))
 const g3links = computed<G3Link[]>(() => g.edges.map((e) => ({
   source: e.source, target: e.target, colorVar: REL_COLOR[e.type] ?? '--cat-7', faint: e.kind === 'belongs_to',
