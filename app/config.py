@@ -36,5 +36,11 @@ class Settings:
     XAI_API_KEY: str = os.getenv("XAI_API_KEY", "")
     XAI_MODEL: str = os.getenv("XAI_MODEL", "grok-3")
 
+    # ④ Property Graph — OCI 환경 화면 (2026-11-28). 샘플 환경(앱 스키마의 ENV_* 표)은 항상 있다.
+    # ENV_SCHEMA: 실제 환경 표가 있는 스키마(예: OCIENV). 비우면 실제 환경이 꺼진다 — 고객 시연용 서버는 비워 둔다.
+    # ENV_MASK:   실제 환경의 OCID·IP·이메일 가림 — on(기본 가림, 화면에서 풀 수 있다) · lock(항상 가림) · off
+    ENV_SCHEMA: str = os.getenv("ENV_SCHEMA", "")
+    ENV_MASK: str = os.getenv("ENV_MASK", "on")
+
 
 settings = Settings()

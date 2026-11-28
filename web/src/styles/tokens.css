@@ -26,6 +26,18 @@
   --accent-warm-soft: rgba(255, 149, 0, 0.12);
   --accent-info-soft: rgba(10, 132, 255, 0.12);
 
+  /* 범주 색 8종 — 그래프(프로젝트·관계 종류)처럼 "서로 다르기만 하면 되는" 구분에 쓴다. WebGL 이 읽으므로 hex 로만. */
+  --cat-1: #C74634;
+  --cat-2: #0a84ff;
+  --cat-3: #00a082;
+  --cat-4: #ff9500;
+  --cat-5: #7c5cff;
+  --cat-6: #d6336c;
+  --cat-7: #5c6b7f;
+  --cat-8: #8a9a2b;
+  --graph-bg: #f3f6fb;
+  --graph-dim: #c9d1dc;
+
   --radius-card: 8px;
   --radius-control: 6px;
   --radius-pill: 999px;
@@ -87,6 +99,17 @@
   --accent-negative-soft: rgba(255, 91, 80, 0.15);
   --accent-warm-soft: rgba(255, 170, 51, 0.15);
   --accent-info-soft: rgba(76, 165, 255, 0.15);
+
+  --cat-1: #E0644F;
+  --cat-2: #4ca5ff;
+  --cat-3: #2fd3b0;
+  --cat-4: #ffaa33;
+  --cat-5: #a08bff;
+  --cat-6: #ff6b9d;
+  --cat-7: #9aa7bd;
+  --cat-8: #c3d455;
+  --graph-bg: #0b1020;
+  --graph-dim: #2c3550;
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-elevated: 0 4px 12px rgba(0, 0, 0, 0.4);

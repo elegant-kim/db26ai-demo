@@ -12,7 +12,7 @@ from app.redact import RedactSecretsMiddleware
 from app.routers import agent as agent_router
 from app.routers import awr as awr_router
 from app.routers import duality as duality_router
-from app.routers import graph as graph_router
+from app.routers import envgraph as envgraph_router
 from app.routers import nl2sql as nl2sql_router
 from app.routers import productivity as productivity_router
 from app.routers import vector as vector_router
@@ -41,7 +41,7 @@ SLIDES = BASE_DIR / "docs" / "slides"
 app.mount("/slides", StaticFiles(directory=str(SLIDES), check_dir=False), name="slides")
 
 app.include_router(api_router)
-app.include_router(graph_router.router)   # 탭을 이식할 때마다 하나씩 늘어난다 (설계서 05 §7)
+app.include_router(envgraph_router.router)   # ④ Property Graph = OCI 환경 그래프 (2026-11-28, 옛 /api/graph 대체)
 app.include_router(productivity_router.router)
 app.include_router(duality_router.router)
 app.include_router(awr_router.router)

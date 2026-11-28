@@ -237,3 +237,55 @@ class TestProfileWizard:
         assert credential_kind("OPENAI_CRED", "OPENAI") == "api_key"
         assert validate_name("MY_PROFILE") is None and validate_name("1bad") and validate_name("has space")
 
+
+class TestEnvGraph:
+    """④ Property Graph(OCI 환경) — 가림·출처·태그 해석. DB 없이 돈다."""
+
+    def test_OCID_는_고유부만_가린다(self):
+        from app.envgraph import mask_ocid
+        real = "ocid1.instance.oc1.ap-seoul-1.anuwgljrabcdefghijklmnopqrstuvwxyz0123456789wxyz"
+        assert mask_ocid(real) == "ocid1.instance.oc1.ap-seoul-1.••••wxyz"
+        assert mask_ocid("ex.vm.shopweb") == "ex.vm.••••" and mask_ocid("plain") == "••••" and mask_ocid(None) is None
+
+    def test_글_속의_OCID_IP_이메일을_가린다(self):
+        from app.envgraph import mask_any
+        d = mask_any({"ip": "203.0.113.10", "cidr": "10.0.1.0/24", "note": "문의 ops@example.com", "n": 3,
+                      "list": ["ocid1.vcn.oc1.ap-seoul-1.amaaaaaaabcdefghijklmnop", {"x": "198.51.100.7"}]})
+        assert d["ip"] == "203.x.x.x" and d["cidr"] == "10.x.x.x/24" and d["note"] == "문의 •••@•••" and d["n"] == 3
+        assert "amaaaaaa" not in d["list"][0] and d["list"][0].startswith("ocid1.vcn.oc1.ap-seoul-1.••••") and d["list"][1]["x"] == "198.x.x.x"
+
+    def test_노드_id_는_가림과_무관하게_같다(self):
+        from app.envgraph import _NODE_ID, node_id
+        assert node_id("ex.adb.main") == "56ddc2dc665b" and _NODE_ID.match(node_id("ocid1.x"))      # DB 의 STANDARD_HASH(ocid,'SHA1') 앞 12자와 같은 값
+
+    def test_태그는_네임스페이스_이름에_기대지_않는다(self):
+        from app.envgraph import pick_tags
+        t = pick_tags({"defined": {"coe_ksh": {"Purpose": "demo", "AutoStop": "true"}, "Oracle-Tags": {"CreatedBy": "x"}}, "freeform": {"ExpiryDate": "2026-12-31"}})
+        assert t == {"Purpose": "demo", "AutoStop": "true", "ExpiryDate": "2026-12-31", "Owner": None}
+        assert pick_tags(None)["Purpose"] is None and pick_tags({"defined_tags": {"ns": {"Owner": "a@b.c"}}})["Owner"] == "a@b.c"
+
+    def test_출처와_가림_설정(self, monkeypatch):
+        from app import envgraph as eg
+        monkeypatch.setattr(eg.settings, "ENV_SCHEMA", "", raising=False)
+        assert eg.prefix("sample") == ""
+        with pytest.raises(eg.EnvError):
+            eg.prefix("real")
+        with pytest.raises(eg.EnvError):
+            eg.prefix("other")
+        monkeypatch.setattr(eg.settings, "ENV_SCHEMA", "OCIENV", raising=False)
+        assert eg.prefix("real") == "OCIENV."
+        monkeypatch.setattr(eg.settings, "ENV_SCHEMA", "x; DROP TABLE t", raising=False)      # 식별자가 아니면 꺼진 것으로 본다
+        with pytest.raises(eg.EnvError):
+            eg.prefix("real")
+        for mode, req, want in (("on", None, True), ("on", False, False), ("lock", False, True), ("off", None, False), ("off", True, True)):
+            monkeypatch.setattr(eg.settings, "ENV_MASK", mode, raising=False)
+            assert eg.effective_mask("real", req) is want, (mode, req)
+        monkeypatch.setattr(eg.settings, "ENV_MASK", "lock", raising=False)
+        assert eg.effective_mask("sample", None) is False and eg.effective_mask("sample", True) is True      # 샘플은 가짜 값 — 잠금 대상이 아니다
+
+    def test_비교_질문은_양쪽에_같은_접두어_자리가_있다(self):
+        from app.envgraph import COMPARE_QUERIES
+        for q in COMPARE_QUERIES:
+            assert "{T}env_graph" in q["pgq"] and "{T}env_relation" in q["sql"] and "GRAPH_TABLE" not in q["sql"]
+            assert "ORDER BY" in q["sql"] and "ORDER BY" in q["pgq"], "정렬이 없으면 다른 행이 뜬다"
+

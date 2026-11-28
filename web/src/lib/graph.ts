@@ -1,28 +1,86 @@
+/**
+ * ④ Property Graph — OCI 환경을 그래프로 (2026-11-28, 옛 SALES_GRAPH 화면 대체). API 는 /api/env/{...}, 정본은 app/envgraph.py.
+ * 노드 id 는 서버가 주는 해시(리소스) 또는 `p:<프로젝트 키>` — OCID 를 가려도 펼치기가 된다.
+ */
 import { api } from './api'
 import { fromColumnsData, fromGraphSide, type Rows } from './normalize'
 
-export interface QueryDef { label: string; index: number }
-export interface GraphQueries { compare: QueryDef[]; pattern: QueryDef[] }
+export type EnvSource = 'sample' | 'real'
+export interface EnvSourceInfo { id: EnvSource; label: string; available: boolean; note: string; desc: string; configured?: boolean }
+export interface EnvMeta {
+  sources: EnvSourceInfo[]; default_source: EnvSource
+  mask: { mode: 'lock' | 'on' | 'off'; locked: boolean; real_default: boolean }
+  hidden_rel: string; max_hops: number
+}
+
+export interface EnvTags { purpose: string | null; auto_stop: string | null; expiry: string | null; owner: string | null }
+export interface EnvFindingRef { rule_key: string; severity: 'INFO' | 'WARN'; message?: string }
+export interface EnvNode {
+  id: string; kind: 'project' | 'resource'; name: string; type: string | null; project: string
+  ocid?: string | null; compartment?: string | null; state?: string | null
+  managed_by?: string | null; managed_kind?: 'terraform' | 'orm' | 'manual' | 'system'; running?: boolean
+  count?: number | null; hops?: number
+  created?: string | null; tags?: EnvTags; details?: Record<string, unknown> | null; findings?: EnvFindingRef[]
+  project_name?: string; missing_tags?: string[]
+}
+export interface EnvEdge { source: string; target: string; type: string; kind: 'relates' | 'belongs_to'; rel_source?: string | null; note?: string | null }
+export interface EnvNeighbor { direction: 'OUT' | 'IN'; rel_type: string; rel_source: string | null; note: string | null; id: string; name: string; type: string | null; project: string; running: boolean }
+export interface EnvQuery { sql_executed: string; binds?: Record<string, string>; elapsed_ms: number }
+
+export interface EnvOverview extends EnvQuery {
+  source: EnvSource; masked: boolean
+  run: { run_id: number; collected_at: string; scope_root: string; resource_count: number | null; note: string | null; runs: number } | null
+  totals: { resources: number; running: number; running_vm: number; running_db: number; unmanaged: number; auto_created: number; types: number }
+  relations: { total: number; by_type: { rel_type: string; count: number }[] }
+  projects: { project_key: string; name: string; description: string | null; resources: number; running: number; unmanaged: number }[]
+  findings: { total: number; warn: number; by_rule: Record<string, number>; items: { rule_key: string; severity: 'INFO' | 'WARN'; message: string; node_id: string; name: string; type: string; project: string }[] }
+  changes: Partial<Record<'CREATED' | 'UPDATED' | 'DELETED', number>>
+}
+export interface EnvResources extends EnvQuery { source: EnvSource; masked: boolean; items: EnvNode[]; count: number }
+export interface EnvGraphData extends EnvQuery { nodes: EnvNode[]; edges: EnvEdge[] }
+export interface EnvExpand extends EnvGraphData { center: EnvNode; neighbors?: EnvNeighbor[]; masked: boolean }
+export interface EnvImpact extends EnvGraphData { center: EnvNode; origin: EnvNode[]; hops: number; direction: 'in' | 'out' }
+
+export interface PgqQueryDef { index: number; label: string; why: string }
+export interface PgqCompare { label: string; why: string; sql: Rows; pgq: Rows }
+export interface PgqGraphDef { exists: boolean; error: string | null; writable: boolean; ddl: string; note: string | null }
 export interface ActionResult { success: boolean; message?: string; error?: string; sql_executed?: string }
 
-export interface CompareResult {
-  label: string
-  sql: Rows       // 기존 SQL (JOIN)
-  pgq: Rows       // SQL/PGQ
+const q = (source: EnvSource, mask: boolean | null, extra: Record<string, unknown> = {}) => ({ params: { source, ...(mask === null ? {} : { mask }), ...extra } })
+
+export const getEnvMeta = () => api.get<EnvMeta>('/api/env/meta').then((r) => r.data)
+export const getEnvOverview = (s: EnvSource, mask: boolean | null) => api.get<EnvOverview>('/api/env/overview', q(s, mask)).then((r) => r.data)
+export const getEnvResources = (s: EnvSource, mask: boolean | null) => api.get<EnvResources>('/api/env/resources', q(s, mask)).then((r) => r.data)
+export const getGraphSeed = (s: EnvSource) => api.get<EnvGraphData>('/api/env/graph/seed', { params: { source: s } }).then((r) => r.data)
+export const getGraphFull = (s: EnvSource, mask: boolean | null, o: { include_system: boolean; include_compartment: boolean }) =>
+  api.get<EnvGraphData>('/api/env/graph/full', q(s, mask, o)).then((r) => r.data)
+export const expandNode = (s: EnvSource, id: string, mask: boolean | null, o: { include_system: boolean; include_compartment: boolean }) =>
+  api.post<EnvExpand>('/api/env/graph/expand', { source: s, id, mask, ...o }).then((r) => r.data)
+export const impactOf = (s: EnvSource, id: string, mask: boolean | null, o: { hops: number; direction: 'in' | 'out'; include_system: boolean }) =>
+  api.post<EnvImpact>('/api/env/graph/impact', { source: s, id, mask, ...o }).then((r) => r.data)
+
+export const getPgqQueries = () => api.get<{ compare: PgqQueryDef[] }>('/api/env/pgq/queries').then((r) => r.data.compare)
+export async function comparePgq(s: EnvSource, index: number, mask: boolean | null): Promise<PgqCompare> {
+  const { data } = await api.post('/api/env/pgq/compare', { source: s, query_index: index, mask })
+  return { label: data.label, why: data.why, sql: fromGraphSide(data, 'sql'), pgq: fromGraphSide(data, 'pgq') }
 }
+export const getGraphDef = (s: EnvSource) => api.get<PgqGraphDef>('/api/env/pgq/graph', { params: { source: s } }).then((r) => r.data)
+export const createSampleGraph = () => api.post<ActionResult>('/api/env/pgq/graph/create').then((r) => r.data)
+export const dropSampleGraph = () => api.post<ActionResult>('/api/env/pgq/graph/drop').then((r) => r.data)
+export const envRecentQueries = () => api.get('/api/env/recent-queries').then((r) => fromColumnsData(r.data))
 
-export const getGraphQueries = () => api.get<GraphQueries & { success: boolean }>('/api/graph/queries').then((r) => r.data)
-export const createGraph = () => api.post<ActionResult>('/api/graph/create').then((r) => r.data)
-export const dropGraph = () => api.post<ActionResult>('/api/graph/drop').then((r) => r.data)
-
-export async function compareGraph(index: number): Promise<CompareResult> {
-  const { data } = await api.post('/api/graph/compare', { query_index: index })
-  return { label: data.label, sql: fromGraphSide(data, 'sql'), pgq: fromGraphSide(data, 'pgq') }
+// ── 표시 규칙 (화면 세 곳이 같이 쓴다) ──
+export const REL_LABEL: Record<string, string> = {
+  IN_VCN: 'VCN 에 속함', IN_SUBNET: '서브넷에 있음', PROTECTED_BY: '보호받음', ATTACHED_TO: '붙어 있음', ACL_ALLOWS: '접속 허용',
+  MANAGED_BY: '스택이 관리', IN_VAULT: 'Vault 에 있음', GRANTS_ACCESS: '접근 허용', USES: '사용', IN_COMPARTMENT: '컴파트먼트에 속함', BELONGS_TO: '프로젝트 소속',
 }
-
-export async function runPattern(index: number): Promise<Rows> {
-  const { data } = await api.post('/api/graph/pattern', { query_index: index })
-  return fromColumnsData(data)
+export const RULE_LABEL: Record<string, string> = {
+  DRIFT: '코드와 다름', UNMANAGED: '코드 밖', CROSS_PROJECT: '다른 프로젝트 설정', NO_PURPOSE: 'Purpose 없음', EXPIRED: '기한 지남', RUNNING_COST: '가동 비용',
 }
-
-export const graphRecentQueries = () => api.get('/api/graph/recent-queries').then((r) => fromColumnsData(r.data))
+export const MANAGED_LABEL: Record<string, string> = { terraform: 'Terraform', orm: 'RM 스택', manual: '수작업', system: '자동 생성' }
+export const MANAGED_TONE: Record<string, 'positive' | 'info' | 'warm' | 'default'> = { terraform: 'positive', orm: 'info', manual: 'warm', system: 'default' }
+/** 프로젝트 → 범주 색 토큰. 순서는 처음 본 순서라 화면 세 곳에서 같은 색이 된다 */
+export function projectColorVar(keys: string[], key: string): string {
+  const i = keys.indexOf(key)
+  return `--cat-${((i < 0 ? keys.length : i) % 8) + 1}`
+}

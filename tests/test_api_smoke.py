@@ -69,7 +69,8 @@ class TestTabsReachable:
         "/api/vector/embedding-config",
         "/api/vector/index-info",
         "/api/duality/views",             # ③ Duality
-        "/api/graph/queries",             # ④ Property Graph
+        "/api/env/meta",                  # ④ Property Graph (OCI 환경 그래프)
+        "/api/env/pgq/queries",
         "/api/productivity/recent-queries",  # ⑤ 개발생산성
         "/api/llm/providers",             # ⑥ AWR 이 쓰는 LLM 목록
     ])
@@ -143,25 +144,87 @@ class TestVectorSearch:
 
 
 class TestPropertyGraph:
-    def test_SQL_과_PGQ_가_같은_결과를_낸다(self, client):
-        """회귀 가드 (c4aa907): 이 탭의 존재 이유가 '두 방식이 같은 결과를 낸다'인데,
-        하나는 ORA-49011 로 0행이었고 다른 하나는 정렬이 없어 서로 다른 10행을 보여줬다."""
-        n = len((client.get("/api/graph/queries").json() or {}).get("compare") or [])
-        assert n > 0, "비교 쿼리 목록이 비었다"
-        for i in range(n):
-            d = client.post("/api/graph/compare", json={"query_index": i}).json()
-            assert not d.get("pgq_error"), f"[{i}] PGQ 오류: {d.get('pgq_error')}"
-            assert not d.get("sql_error"), f"[{i}] SQL 오류: {d.get('sql_error')}"
+    """④ Property Graph — OCI 환경을 그래프로 (2026-11-28 개편). 샘플 환경(scripts/seed_env_sample.py)이 있어야 한다."""
+
+    @pytest.fixture
+    def sample(self, client):
+        m = client.get("/api/env/meta").json()
+        s = next(x for x in m["sources"] if x["id"] == "sample")
+        if not s["available"]:
+            pytest.skip(f"샘플 환경이 없다 — scripts/seed_env_sample.py ({s['note']})")
+        return m
+
+    def test_JOIN_과_PGQ_가_같은_결과를_낸다(self, client, sample):
+        """이 탭의 주장이 '두 방식이 같은 결과를 낸다' 다 — 한쪽이 오류이거나 정렬이 달라 다른 행이 뜨면 비교가 아니다(c4aa907 의 교훈)."""
+        qs = client.get("/api/env/pgq/queries").json()["compare"]
+        assert len(qs) >= 3
+        for q in qs:
+            d = client.post("/api/env/pgq/compare", json={"query_index": q["index"]}).json()
+            assert not d.get("pgq_error"), f"[{q['index']}] PGQ 오류: {d.get('pgq_error')}"
+            assert not d.get("sql_error"), f"[{q['index']}] SQL 오류: {d.get('sql_error')}"
             sql = [list(map(str, r.values())) for r in (d.get("sql_data") or [])]
             pgq = [list(map(str, r.values())) for r in (d.get("pgq_data") or [])]
-            assert sql, f"[{i}] SQL 결과 0행"
-            assert sql == pgq, f"[{i}] '{d.get('label')}' — SQL 과 PGQ 결과가 다르다"
+            assert sql, f"[{q['index']}] SQL 결과 0행"
+            assert sql == pgq, f"[{q['index']}] '{d.get('label')}' — SQL 과 PGQ 결과가 다르다"
 
-    def test_패턴_질의가_동작한다(self, client):
-        n = len((client.get("/api/graph/queries").json() or {}).get("pattern") or [])
-        for i in range(n):
-            d = client.post("/api/graph/pattern", json={"query_index": i}).json()
-            assert not d.get("error"), f"[{i}] {d.get('error')}"
+    def test_쓰는데_허용이_없는_연결을_찾는다(self, client, sample):
+        """샘플에 심어 둔 사고 — shop-vm-web-01 은 DB 를 쓰는데 접속 허용 목록에 없다. 서브넷으로 허용된 배치 VM 은 나오면 안 된다."""
+        d = client.post("/api/env/pgq/compare", json={"query_index": 2}).json()
+        apps = [r["APP"] for r in d["pgq_data"]]
+        assert apps == ["shop-vm-web-01"], apps
+
+    def test_현황과_목록(self, client, sample):
+        o = client.get("/api/env/overview").json()
+        assert o["success"] and o["run"] and o["totals"]["resources"] > 0, o
+        assert o["totals"]["running"] >= o["totals"]["running_vm"] + o["totals"]["running_db"] > 0
+        assert o["findings"]["total"] == len(o["findings"]["items"]) and o["findings"]["warn"] > 0
+        r = client.get("/api/env/resources").json()
+        assert r["count"] == o["totals"]["resources"]
+        vm = next(i for i in r["items"] if i["name"] == "shop-vm-web-01" and i["type"] == "Instance")
+        assert vm["tags"]["purpose"] == "shop-app" and vm["managed_kind"] == "terraform" and vm["running"] is True
+        assert any(i["missing_tags"] for i in r["items"]), "Purpose 누락 리소스가 하나도 안 잡혔다"
+
+    def test_펼치기는_실행한_PGQ_를_돌려준다(self, client, sample):
+        seed = client.get("/api/env/graph/seed").json()
+        assert seed["nodes"] and all(n["kind"] == "project" for n in seed["nodes"])
+        p = client.post("/api/env/graph/expand", json={"id": "p:ai-lab"}).json()
+        assert p["success"] and len(p["nodes"]) == len(p["edges"]) > 0 and "GRAPH_TABLE" in p["sql_executed"]
+        assert all(n["type"] != "Compartment" and n["managed_kind"] != "system" for n in p["nodes"]), "숨기기로 한 노드가 나왔다"
+        adb = next(i["id"] for i in client.get("/api/env/resources").json()["items"] if i["name"] == "corp-adb-main")
+        d = client.post("/api/env/graph/expand", json={"id": adb}).json()
+        rels = {(n["direction"], n["rel_type"], n["name"]) for n in d["neighbors"]}
+        assert ("IN", "USES", "shop-vm-web-01") in rels and ("OUT", "ACL_ALLOWS", "lab-agent-vm") in rels, rels
+        assert not any(t == "IN_COMPARTMENT" for _, t, _ in rels), "IN_COMPARTMENT 는 기본으로 숨긴다(계약 07-1)"
+        assert d["binds"] == {"ocid": "ex.adb.main"} and d["center"]["findings"]
+        withc = client.post("/api/env/graph/expand", json={"id": adb, "include_compartment": True}).json()
+        assert any(n["rel_type"] == "IN_COMPARTMENT" for n in withc["neighbors"])
+
+    def test_영향_범위는_단계가_늘면_넓어진다(self, client, sample):
+        vcn = next(i["id"] for i in client.get("/api/env/resources").json()["items"] if i["name"] == "corp-vcn-main" and i["type"] == "Vcn")
+        sizes = []
+        for hops in (1, 2, 3):
+            d = client.post("/api/env/graph/impact", json={"id": vcn, "hops": hops, "direction": "in"}).json()
+            assert d["success"] and all(1 <= n["hops"] <= hops for n in d["nodes"]), d.get("error")
+            sizes.append(len(d["nodes"]))
+        assert sizes[0] < sizes[1] <= sizes[2], sizes
+        names = {n["name"]: n["hops"] for n in d["nodes"]}
+        assert names.get("corp-sn-pub-web") == 1 and names.get("shop-vm-web-01") == 2, names      # 서브넷은 1단계, 그 서브넷의 VM 은 2단계
+        proj = client.post("/api/env/graph/impact", json={"id": "p:ai-lab", "hops": 2}).json()
+        assert {n["name"] for n in proj["nodes"]} >= {"corp-adb-main", "shop-vm-web-01"} and all(n["project"] != "ai-lab" for n in proj["nodes"])
+
+    def test_가림은_서버에서_한다(self, client, sample):
+        r = client.get("/api/env/resources", params={"mask": "true"}).json()
+        vm = next(i for i in r["items"] if i["name"] == "shop-vm-web-01" and i["type"] == "Instance")
+        assert r["masked"] and "••••" in vm["ocid"] and vm["details"]["public_ip"] == "203.x.x.x" and "@" in vm["tags"]["owner"] and "example" not in vm["tags"]["owner"]
+        plain = next(i for i in client.get("/api/env/resources").json()["items"] if i["id"] == vm["id"])
+        assert plain["ocid"] == "ex.vm.shopweb", "가려도 노드 id 는 같아야 펼치기가 된다"
+
+    def test_잘못된_입력은_400(self, client, sample):
+        assert client.post("/api/env/graph/expand", json={"id": "x' OR '1'='1"}).status_code == 400
+        assert client.get("/api/env/overview", params={"source": "nope"}).status_code == 400
+        real = next(x for x in sample["sources"] if x["id"] == "real")
+        if not real.get("configured"):
+            assert client.get("/api/env/overview", params={"source": "real"}).status_code == 400, "ENV_SCHEMA 가 비었는데 실제 환경이 열렸다"
 
 
 class TestProductivity:

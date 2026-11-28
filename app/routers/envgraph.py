@@ -1,0 +1,131 @@
+"""④ Property Graph 라우터 — /api/env/* (2026-11-28, 옛 /api/graph/* 를 대체).
+
+OCI 환경(표 6개 + 그래프 ENV_GRAPH)을 읽는다. 출처는 `source=sample|real`, 가림은 `mask`. 정본은 app/envgraph.py.
+"""
+import logging
+
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from app import envgraph as eg
+from app.database import get_pool
+from app.redact import redact
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/env", tags=["env"])
+
+
+class NodeRequest(BaseModel):
+    source: str = "sample"
+    id: str
+    mask: bool | None = None
+    include_system: bool = False
+    include_compartment: bool = False
+
+
+class ImpactRequest(BaseModel):
+    source: str = "sample"
+    id: str
+    mask: bool | None = None
+    hops: int = 2
+    direction: str = "in"
+    include_system: bool = False
+
+
+class CompareRequest(BaseModel):
+    source: str = "sample"
+    query_index: int = 0
+    mask: bool | None = None
+
+
+async def _run(fn, *args, **kwargs):
+    """공통 처리 — DB 없음 503, 화면에 보여 줄 오류 400, 그 밖은 500(로그에는 가려서 남긴다)."""
+    pool = await get_pool()
+    if pool is None:
+        return JSONResponse(status_code=503, content={"success": False, "error": "DB 연결 없음"})
+    try:
+        return {"success": True, **await fn(pool, *args, **kwargs)}
+    except eg.EnvError as e:
+        return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
+    except Exception as e:
+        logger.warning("env API 실패(%s): %s", getattr(fn, "__name__", "?"), redact(str(e)).splitlines()[0])
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+
+
+@router.get("/meta")
+async def env_meta():
+    """출처(샘플/실제) 사용 가능 여부와 가림 설정."""
+    return await _run(eg.meta)
+
+
+@router.get("/overview")
+async def env_overview(source: str = "sample", mask: bool | None = None):
+    """현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경."""
+    return await _run(eg.overview, source, eg.effective_mask(source, mask))
+
+
+@router.get("/resources")
+async def env_resources(source: str = "sample", mask: bool | None = None):
+    """리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서."""
+    return await _run(eg.resources, source, eg.effective_mask(source, mask))
+
+
+@router.get("/graph/seed")
+async def env_graph_seed(source: str = "sample"):
+    """그래프 시작 화면 — 프로젝트 노드."""
+    return await _run(eg.graph_seed, source)
+
+
+@router.post("/graph/expand")
+async def env_graph_expand(req: NodeRequest):
+    """노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ)."""
+    return await _run(eg.graph_expand, req.source, req.id, eg.effective_mask(req.source, req.mask), req.include_system, req.include_compartment)
+
+
+@router.post("/graph/impact")
+async def env_graph_impact(req: ImpactRequest):
+    """영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지."""
+    return await _run(eg.graph_impact, req.source, req.id, eg.effective_mask(req.source, req.mask), req.hops, req.direction, req.include_system)
+
+
+@router.get("/graph/full")
+async def env_graph_full(source: str = "sample", mask: bool | None = None, include_system: bool = False, include_compartment: bool = False):
+    """전체 펼치기."""
+    return await _run(eg.graph_full, source, eg.effective_mask(source, mask), include_system, include_compartment)
+
+
+@router.get("/pgq/queries")
+async def env_pgq_queries():
+    """JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES)."""
+    return {"success": True, "compare": eg.compare_queries()}
+
+
+@router.post("/pgq/compare")
+async def env_pgq_compare(req: CompareRequest):
+    """같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다."""
+    return await _run(eg.compare, req.source, req.query_index, eg.effective_mask(req.source, req.mask))
+
+
+@router.get("/pgq/graph")
+async def env_pgq_graph(source: str = "sample"):
+    """그래프 정의(DDL)와 존재 여부."""
+    return await _run(eg.graph_definition, source)
+
+
+@router.post("/pgq/graph/create")
+async def env_pgq_graph_create():
+    """샘플 그래프 생성 — 앱 스키마의 것만."""
+    return await _run(eg.sample_graph, "create")
+
+
+@router.post("/pgq/graph/drop")
+async def env_pgq_graph_drop():
+    """샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로)."""
+    return await _run(eg.sample_graph, "drop")
+
+
+@router.get("/recent-queries")
+async def env_recent():
+    """V$SQL 에서 ENV_GRAPH 관련 최근 실행 쿼리."""
+    return await _run(eg.recent_sql)

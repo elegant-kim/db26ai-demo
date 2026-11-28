@@ -1,0 +1,201 @@
+<script setup lang="ts">
+/**
+ * 3D 그래프 — 마우스로 돌려 보고, 노드를 누르면 부모가 이웃을 붙여 준다(펼치기는 부모의 일, 이 컴포넌트는 그리기만).
+ * three.js 기반 `3d-force-graph` 를 **이 컴포넌트가 처음 뜰 때만** 내려받는다(다른 화면의 번들에 안 들어간다).
+ * 색은 토큰 이름(`--cat-1` …)으로 받아 여기서 실제 값으로 푼다 — WebGL 은 CSS 변수를 모른다. 테마가 바뀌면 다시 읽는다.
+ * WebGL 이 없으면 `unsupported` 를 알리고 아무것도 그리지 않는다(부모가 표로 대신한다).
+ */
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+
+export interface G3Node { id: string; label: string; colorVar: string; size: number; emphasis?: boolean }
+export interface G3Link { source: string; target: string; colorVar: string; label?: string; faint?: boolean }
+
+const props = withDefaults(defineProps<{
+  nodes: G3Node[]
+  links: G3Link[]
+  selectedId?: string | null
+  highlight?: Set<string> | null      // 있으면 이 노드들만 색을 유지하고 나머지는 흐리게
+  anchorId?: string | null            // 새 노드가 이 노드 둘레에서 펼쳐진다
+  autoRotate?: boolean
+  height?: number
+}>(), { selectedId: null, highlight: null, anchorId: null, autoRotate: true, height: 620 })
+const emit = defineEmits<{ nodeClick: [string]; backgroundClick: []; unsupported: [string]; ready: []; grab: [] }>()
+
+const el = ref<HTMLDivElement | null>(null)
+const loading = ref(true)
+let graph: any = null
+let SpriteText: any = null
+const objs = new Map<string, any>()      // d3 가 좌표를 써넣는 노드 객체 — 다시 그릴 때 같은 객체를 넘겨야 자리가 유지된다
+let ro: ResizeObserver | null = null
+let mo: MutationObserver | null = null
+let colors: Record<string, string> = {}
+let pinned = 0
+
+function cssVar(name: string): string {
+  if (!colors[name]) colors[name] = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888888'
+  return colors[name]
+}
+function webglOk(): boolean {
+  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')) } catch { return false }
+}
+
+const dimmed = (id: string) => !!props.highlight && !props.highlight.has(id)
+const endId = (v: any): string => (typeof v === 'object' && v ? v.id : v)
+const touchesSelected = (l: any) => !!props.selectedId && (endId(l.source) === props.selectedId || endId(l.target) === props.selectedId)
+const linkLit = (l: any) => (props.highlight ? props.highlight.has(endId(l.source)) && props.highlight.has(endId(l.target)) : touchesSelected(l))
+
+function buildData() {
+  const anchor = props.anchorId ? objs.get(props.anchorId) : null
+  const keep = new Set(props.nodes.map((n) => n.id))
+  for (const id of [...objs.keys()]) if (!keep.has(id)) objs.delete(id)
+  if (!objs.size) pinned = 0
+  const nodes = props.nodes.map((n) => {
+    let o = objs.get(n.id)
+    if (!o) {
+      o = { id: n.id }
+      if (n.emphasis) {
+        // 뼈대 노드(프로젝트)는 구 표면에 고르게 박아 둔다 — 지구본의 대륙처럼 자리가 변하지 않아야 돌려 볼 때 길을 잃지 않는다
+        const i = pinned++, N = Math.max(8, props.nodes.filter((x) => x.emphasis).length), R = 105
+        const y = 1 - (2 * (i % N) + 1) / N, rad = Math.sqrt(1 - y * y), th = (i % N) * Math.PI * (3 - Math.sqrt(5))
+        o.fx = o.x = R * rad * Math.cos(th); o.fy = o.y = R * y; o.fz = o.z = R * rad * Math.sin(th)
+      } else if (anchor && anchor.x !== undefined) {      // 부모 둘레의 작은 구 위에서 시작 → 힘 계산이 밀어내며 "펼쳐진다"
+        const a = Math.random() * Math.PI * 2, b = Math.acos(2 * Math.random() - 1), r = 14
+        o.x = anchor.x + r * Math.sin(b) * Math.cos(a); o.y = anchor.y + r * Math.sin(b) * Math.sin(a); o.z = anchor.z + r * Math.cos(b)
+      }
+      objs.set(n.id, o)
+    }
+    Object.assign(o, { label: n.label, colorVar: n.colorVar, size: n.size, emphasis: !!n.emphasis })
+    return o
+  })
+  const links = props.links.filter((l) => keep.has(l.source) && keep.has(l.target)).map((l) => ({ ...l }))
+  return { nodes, links }
+}
+
+function restyle() {
+  if (!graph) return
+  graph.nodeColor(graph.nodeColor()).nodeThreeObject(graph.nodeThreeObject())
+    .linkColor(graph.linkColor()).linkWidth(graph.linkWidth()).linkDirectionalParticles(graph.linkDirectionalParticles())
+}
+function retheme() {
+  colors = {}
+  if (!graph) return
+  graph.backgroundColor(cssVar('--graph-bg'))
+  restyle()
+}
+function resize() {
+  if (graph && el.value) graph.width(el.value.clientWidth).height(props.height)
+}
+function setRotate(on: boolean) {
+  const c = graph?.controls?.()
+  if (c) { c.autoRotate = on; c.autoRotateSpeed = 0.7 }
+}
+/** 고른 노드를 화면 가운데로 — 지구본을 돌려 그 지점을 정면에 놓듯 카메라를 그 노드 바깥쪽으로 옮긴다 */
+function flyTo(id: string, ms = 900) {
+  const n = objs.get(id)
+  if (!graph || !n || n.x === undefined) return
+  const d = Math.hypot(n.x, n.y, n.z)
+  const dist = 150
+  const pos = d < 1 ? { x: 0, y: 0, z: dist } : { x: n.x * (1 + dist / d), y: n.y * (1 + dist / d), z: n.z * (1 + dist / d) }
+  graph.cameraPosition(pos, { x: n.x, y: n.y, z: n.z }, ms)
+}
+let pendingFit = false
+/** 지금 좌표 기준으로 전체가 보이는 거리로 카메라를 물린다(보는 방향은 유지, 중심은 원점).
+ *  라이브러리의 zoomToFit 은 쓰지 않는다 — 그쪽은 화면에 그려진 뒤의 행렬(matrixWorld)로 상자를 재는데,
+ *  노드를 막 붙인 직후나 탭이 뒤에 있을 때는 그 행렬이 아직 원점이라 카메라가 그래프 안으로 들어갔다(2026-11-28 실측: 거리 32, 그래프 반지름 105). */
+function fitNow(ms: number) {
+  if (!graph) return
+  const ns = (graph.graphData().nodes as any[]).filter((n) => Number.isFinite(n.x))
+  if (!ns.length) return
+  const reach = Math.max(...ns.map((n) => Math.hypot(n.x, n.y, n.z))) + 30
+  const cam = graph.camera()
+  const half = (cam.fov * Math.PI) / 360
+  const dist = (reach / Math.sin(Math.min(half, Math.atan(Math.tan(half) * cam.aspect)))) * 1.05
+  const c = graph.cameraPosition()
+  const d = Math.hypot(c.x, c.y, c.z) || 1
+  graph.cameraPosition({ x: (c.x / d) * dist, y: (c.y / d) * dist, z: (c.z / d) * dist }, { x: 0, y: 0, z: 0 }, ms)
+}
+/** 전체가 보이게 — 힘 계산이 노드를 밀어내는 중이라 한 번으로는 모자라다. 지금 한 번, 자리를 잡은 뒤 한 번 더.
+ *  그래프가 아직 안 떴으면(라이브러리를 내려받는 중) 뜬 뒤로 미룬다. */
+function fit(ms = 700) {
+  if (!graph) { pendingFit = true; return }
+  fitNow(ms)
+  setTimeout(() => fitNow(ms), 1800)
+}
+defineExpose({ flyTo, fit })
+
+onMounted(async () => {
+  if (!el.value) return
+  if (!webglOk()) { loading.value = false; emit('unsupported', '이 브라우저에서는 WebGL 을 쓸 수 없습니다.'); return }
+  try {
+    const [{ default: ForceGraph3D }, st] = await Promise.all([import('3d-force-graph'), import('three-spritetext')])
+    SpriteText = st.default
+    if (!el.value) return
+    graph = new ForceGraph3D(el.value, { controlType: 'orbit' })
+      .backgroundColor(cssVar('--graph-bg'))
+      .showNavInfo(false)
+      .width(el.value.clientWidth).height(props.height)
+      .nodeRelSize(4)
+      .nodeVal((n: any) => n.size)
+      .nodeColor((n: any) => cssVar(dimmed(n.id) ? '--graph-dim' : n.colorVar))
+      .nodeOpacity(0.92)
+      .nodeLabel(() => '')
+      // 이름표 — 항상 보이게 구 아래에 붙인다(마우스를 올려야만 보이면 돌려 보는 맛이 없다)
+      .nodeThreeObject((n: any) => {
+        const t = new SpriteText(n.label.length > 26 ? `${n.label.slice(0, 25)}…` : n.label)
+        const sel = n.id === props.selectedId
+        t.color = cssVar(dimmed(n.id) ? '--text-muted' : (sel ? '--accent-primary' : '--text-primary'))
+        t.textHeight = n.emphasis ? 5.5 : (sel ? 4.5 : 3.4)
+        t.fontWeight = n.emphasis || sel ? '600' : '400'
+        t.fontFace = getComputedStyle(document.body).fontFamily
+        const r = Math.cbrt(n.size) * 4
+        t.position.set(0, -(r + (n.emphasis ? 5 : 3.5)), 0)
+        return t
+      })
+      .nodeThreeObjectExtend(true)
+      .linkColor((l: any) => cssVar(props.highlight && !linkLit(l) ? '--graph-dim' : l.colorVar))
+      .linkWidth((l: any) => (linkLit(l) ? 1.4 : (l.faint ? 0.25 : 0.6)))
+      .linkOpacity(0.55)
+      .linkLabel((l: any) => l.label ?? '')
+      .linkDirectionalArrowLength((l: any) => (l.faint ? 0 : 3.2))
+      .linkDirectionalArrowRelPos(1)
+      .linkDirectionalParticles((l: any) => (linkLit(l) && !l.faint ? 2 : 0))
+      .linkDirectionalParticleWidth(1.6)
+      .linkDirectionalParticleSpeed(0.008)
+      .cooldownTime(5000)
+      .onNodeClick((n: any) => { emit('nodeClick', n.id) })
+      .onBackgroundClick(() => emit('backgroundClick'))
+    graph.d3Force('link')?.distance((l: any) => (l.faint ? 58 : 36))
+    graph.d3Force('charge')?.strength(-110)
+    graph.graphData(buildData())
+    graph.cameraPosition({ x: 0, y: 40, z: 300 })
+    ;(el.value as any).__graph = graph      // 점검용 손잡이(브라우저 콘솔·자동 검증에서 카메라·좌표를 읽는다)
+    setRotate(props.autoRotate)
+    // 사용자가 잡아 돌리기 시작하면 자동 회전을 멈춘다 — "돌리다가 멈추고 누른다"
+    el.value.addEventListener('pointerdown', () => emit('grab'))
+    ro = new ResizeObserver(resize); ro.observe(el.value)
+    mo = new MutationObserver(retheme); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    loading.value = false
+    if (pendingFit) { pendingFit = false; setTimeout(() => fit(), 1500) }
+    emit('ready')
+  } catch (e) {
+    loading.value = false
+    emit('unsupported', `3D 그래프를 불러오지 못했습니다 — ${e instanceof Error ? e.message : String(e)}`)
+  }
+})
+
+watch(() => [props.nodes, props.links], () => { if (graph) graph.graphData(buildData()) })
+watch(() => [props.selectedId, props.highlight], restyle)
+watch(() => props.autoRotate, (v) => setRotate(v))
+watch(() => props.height, resize)
+
+onDeactivated(() => graph?.pauseAnimation())
+onActivated(() => { graph?.resumeAnimation(); resize() })
+onBeforeUnmount(() => { ro?.disconnect(); mo?.disconnect(); graph?._destructor?.(); graph = null; objs.clear() })
+</script>
+
+<template>
+  <div class="relative rounded-md overflow-hidden" :style="{ height: `${height}px`, background: 'var(--graph-bg)', border: '1px solid var(--border-default)' }">
+    <div ref="el" class="absolute inset-0" style="cursor: grab;"></div>
+    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-sm" style="color: var(--text-muted);">3D 그래프를 준비하는 중…</div>
+  </div>
+</template>
