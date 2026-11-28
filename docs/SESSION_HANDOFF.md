@@ -1,7 +1,7 @@
 # db26ai-demo — 세션 핸드오프
 
 > **목적:** 새 대화창에서, 또는 몇 달 뒤에 다시 열었을 때 **끊김 없이 이어가기 위한 인수인계.**
-> **최종 갱신:** 2026-10-11 (**DB 를 회사 ADB kshatp01 / 스키마 DEMO26AI 로, 운영을 OCI VM 으로 — 4-35.** ADMIN 하드코딩 제거 + **Groq 제거(4-36)** 완료. 다음: 보류했던 Vector P6·P7·④ Select AI RAG 논의, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
+> **최종 갱신:** 2026-11-28 (**이관 잔재로 깨져 있던 Few-shot·피드백 등록과 Agent 실행 복구 + API 키 누출 차단 — 4-37.** 열린 것: **Gemini 선불 크레딧 소진으로 LLM 기능 전부 정지(과제 13)** · **VM SSH 키 분실로 운영 배포 불가(과제 12)** · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
 > **함께 읽기:** `CLAUDE.md`(자동 로드) · `docs/개발노하우.md`(자동 로드) · `docs/ROADMAP.md`(작업 계획)
 >
 > **이 파일이 존재하는 이유:** 2026-04에 멈춘 이 프로젝트를 2026-09에 다시 열었을 때,
@@ -51,12 +51,12 @@ tail -f db26ai.log
 | **운영 서버** | OCI VM `ksh-vm-demo-01` — https://193-122-126-219.sslip.io (systemd `db26ai` + Caddy). Mac 은 개발 전용 |
 | **Wallet** | Mac `~/Dev/Wallets/Wallet_kshatp01` · VM `/opt/db26ai/wallet` |
 | **SH 샘플** | SALES 918,843 · CUSTOMERS 55,500 · COSTS 82,112 · TIMES 1,826 · PROMOTIONS 503 · PRODUCTS 72 · COUNTRIES 23 · CHANNELS 5 |
-| **Select AI 프로필** | 2개 (GEMINI_SH / RETAIL_DEMO, owner=DEMO26AI) — GROQ_SH 는 2026-10-11 제거(4-36). 화면 기본은 GEMINI. GEMINI_SH_NATIVE 는 이관 때 재생성 안 함(Agent 탭이 필요 시 만든다) |
+| **Select AI 프로필** | 3개 (GEMINI_SH / RETAIL_DEMO / GEMINI_SH_NATIVE, owner=DEMO26AI, model gemini-3.8-flash) — GROQ_SH 는 2026-10-11 제거(4-36). 화면 기본은 GEMINI. GEMINI_SH_NATIVE 는 Agent 용 provider=google(10/28 「샘플 팀 만들기」가 재생성) |
 | **Vector Store** | 문서 2개(`SQL작성가이드.pdf` 79청크 · `현대Card개인회원약관.pdf` 101청크) · 청크 180 · **임베딩 180/180 (768차원)** |
 | **ONNX 모델** | `MULTILINGUAL_E5_BASE`(768, 사용 중) · `MULTILINGUAL_E5_SMALL`(384) |
 | **임베딩 설정** | `database` / `MULTILINGUAL_E5_BASE` |
 | **인덱스** | `DOC_CHUNKS_HNSW_IDX`(VECTOR, 768차원 고정) · `DOC_CHUNKS_TEXT_IDX`(Oracle Text, WORLD_LEXER, SYNC ON COMMIT) |
-| **LLM** | google / gemini-2.5-flash (RAG 답변·AWR 분석용) |
+| **LLM** | google / gemini-3.8-flash (RAG 답변·AWR 분석용) — **2026-11-28 선불 크레딧 소진(HTTP 402)으로 정지, 과제 13** |
 | **Property Graph** | `SALES_GRAPH` 생성됨 (customers·products 정점, sales 간선) |
 | **keepalive** | 주 1회 월 09:00 ADB 핑 (OCI Always Free 회수 방지) |
 | **저장소** | `elegant-kim/db26ai-demo` — **GitHub 공개(PUBLIC)** ⚠ |
@@ -634,6 +634,22 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - `.env`(Mac·VM) 의 GROQ_API_KEY·GROQ_MODEL 삭제. `/api/llm/providers` 는 google 만. health profile_count 2.
 - 눈에 띈 것: `user_credentials` 에 이관용 `MIGRATION_CRED`·`MIG_CRED` 가 남아 있다 — 이관 완료 후 지우는 게 infra 문서(03) 의 교훈. 사용자 판단.
 
+## 4-37. 이관 잔재 정리 — Few-shot·피드백·Agent 복구 + API 키 누출 차단 (2026-11-28, Opus 5.5)
+
+**증상**: 10/11 이관 뒤 Select AI 호출은 10/28 테스트 한 번뿐인데, FEWSHOT 은 `ORA-00955`, RUN_TEAM 은 `ORA-40834` 로 매번 실패했다(성공 0). 10/28~11/28 은 호출 자체가 없었다.
+**원인** — Data Pump 가 패키지의 부속 객체만 옮겼다(개발노하우 3.4). 잔재는 전부 `created` 가 10/11 17:35~17:40(이관 시각)이다.
+- 피드백: `GEMINI_SH_PROFILE_FEEDBACK_VECINDEX$VECTAB`(0행) + 벡터 인덱스 + IVF 표는 있는데 `user_cloud_vector_indexes` 가 비어 FEEDBACK 이 표를 다시 만들려다 이름 충돌.
+- Agent: 스케줄러 프로그램 `DEMO_NL2SQL_TEAM_SEQUENTIAL_PROGRAM`·잡 `DEMO_NL2SQL_TEAM_TASK_0` 때문에 `CREATE_TEAM` 이 ORA-27477 → 속성 없는 팀 행만 남아 RUN_TEAM 이 JSON 파싱 오류. 「샘플 팀 만들기」는 성공처럼 보였다.
+
+**DB 정리**(코드 변경 없음, 같은 DB 라 운영에도 이미 적용): 잡·프로그램 DROP → `DROP_TEAM(force)` → 앱과 같은 PL/SQL(`demo_team_plsql`)로 다시 만들어 팀 속성 `agents`·`process` 저장 확인. 피드백 벡터 인덱스 DROP, 빈 VECTAB 은 지우지 않고 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB` 로 이름만 바꿨다(삭제는 사용자 확인 대기, 과제 15).
+재시험: 두 기능 모두 이관 오류는 사라지고 LLM 호출까지 간다 — 거기서 아래 402 로 멈춘다. **피드백이 벡터 인덱스를 새로 만드는 끝 단계는 LLM 이 살아나야 확인된다.**
+
+**새로 드러난 것**
+1. **Gemini HTTP 402 — 선불 크레딧 소진**: LLM 기능 전부 정지. 통합 포함 전체 테스트 110 중 101 통과, 실패 9 는 전부 402(LLM 을 부르는 것). 수습은 AI Studio 결제(사용자, 과제 13).
+2. **API 키 누출(보안)**: provider=google 오류문의 `?key=<키>` 가 AI_QUERY_LOG(id 102)·Agent 태스크 히스토리·`/api/agent/run` 응답에 평문. 조치 — 로그 행 가림(UPDATE), 히스토리는 `DROP_TEAM(force)` 로 삭제, **`app/redact.py`**(JSON·SSE·text 응답 미들웨어 + `_insert_query_log` + fewshot 경고 로그) + 단위 테스트 3. 실제 402 상태에서 run·history 상세·ask(GEMINI_SH_NATIVE)·이력 응답과 DB 행 모두 `key=***` 확인, Agent 화면 정상 표시. **키가 대화 기록에도 찍혔으므로 교체 권장** — `.env` 의 `GOOGLE_API_KEY` 와 `GEMINI_CRED` 가 같은 키다.
+
+**운영 반영 안 됨**: 코드(`app/redact.py`)는 push 만 됐다 — VM SSH 키가 없어 배포 불가(과제 12).
+
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
 `app/presets.py` + `GET/POST/PUT/DELETE /api/nl2sql/presets` · `sql/setup/72_poc_prompt_preset_seed.sql`(옛 하드코딩 27건 → `%SH%` 14 · `%SSB%` 10 · NULL 3, 표가 비어 있을 때만).
@@ -721,6 +737,10 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 
 | ~~10~~ | ~~Groq 프로바이더 제거~~ **해소** — 2026-10-11 승인 후 실행(4-36). 원문: 소스: `app/llm_client.py` groq 항목 · `app/config.py` GROQ_* · `app/profiles.py` 프로바이더 힌트/엔드포인트 표 · `app/feature_registry.py` 문구 · `stores/nl2sql.ts` PREFER · `.env.example` · `sql/setup/51·53` · `tests` TestCompareProfiles · 가이드 01·04. DB: `DROP_PROFILE GROQ_SH_PROFILE` · `DROP_CREDENTIAL GROQ_CRED` · `api.groq.com` ACL | 4-35 |
 | 11 | **VM 시크릿 위치** — `.env`·Wallet 이 `/opt/db26ai/app`(git clone 폴더) 안에 평문. 1단계 저장소 밖 + systemd `EnvironmentFile`, 2단계 OCI Vault + Instance Principal(이미 Vault 에 DEMO26AI 암호가 있다), 3단계 IAM 토큰 인증으로 DB 암호 자체를 없애기 | 4-35 |
+| 12 | **VM SSH 키 분실 → 운영 배포·재기동·로그 불가** — 옛 Mac 포맷(10/27)과 함께 `ksh_oci_rsa` 개인키가 사라졌고 Cloud Shell 에도 사본이 없다. 11/2 새 키 `~/.ssh/ksh_oci_rsa` 를 만들었으나 Bastion 은 테넌시 한도 초과로 못 만들어 미등록(11/28 에도 `Permission denied`). 복구 길: 직렬 콘솔(Console connection → Launch Cloud Shell connection → 재부팅해 GRUB 에서 `init=/bin/bash` → `load_policy -i` · `mount -o remount,rw /` · `~opc/.ssh/authorized_keys` 에 공개키 추가 → `reboot -f`). 뒤이어 infra `terraform.tfvars` 의 `ssh_public_key` 도 새 키로(먼저 `ignore_changes` 에 `metadata["ssh_authorized_keys"]`) | 4-37 |
+| 13 | **Gemini 선불 크레딧 소진(HTTP 402) → LLM 기능 전부 정지** — AI Studio 에서 그 프로젝트 결제·충전 + **키 교체**(4-37 누출): `.env` 의 `GOOGLE_API_KEY`(Mac·VM) 와 `DBMS_CLOUD.UPDATE_CREDENTIAL('GEMINI_CRED', …)` 둘 다. 시크릿 영역이라 사용자 판단 | 4-37 |
+| 14 | **아침 헬스 적체** — DB 자동 정지(평일 19~09시·주말) 동안 열린 탭의 `/api/health` 가 풀 대기열에 무한정 쌓였다가 09시에 FIFO 로 풀리며 몇 시간 막힌다(11/2 주말치 약 1.7만 건, 평일 밤치 약 3천 건은 1시간 안팎에 풀림 — 10/13·10/20·10/21·10/30·11/2·11/4·11/24). 원인: `app/database.py` 풀이 getmode 기본 WAIT(대기 상한 없음)이고 `pool.call_timeout` 은 AsyncConnectionPool 에 없는 속성이라 효과가 없다. 재발 방지 = 풀 TIMEDWAIT + wait_timeout · health 를 커넥션 하나에 단일 비행 · 프론트는 응답 대기 중이면 폴링 건너뛰고 health 재시도 안 함. 배포는 과제 12 뒤. 그동안은 콘솔 Reboot | 4-37 |
+| 15 | 이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제 — 사용자 확인 대기 | 4-37 |
 
 ## 7. 새 세션 첫 단계 권장
 
