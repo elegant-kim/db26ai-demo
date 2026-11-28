@@ -1,7 +1,7 @@
 # db26ai-demo — 세션 핸드오프
 
 > **목적:** 새 대화창에서, 또는 몇 달 뒤에 다시 열었을 때 **끊김 없이 이어가기 위한 인수인계.**
-> **최종 갱신:** 2026-11-28 (**이관 잔재로 깨져 있던 Few-shot·피드백 등록과 Agent 실행 복구 + API 키 누출 차단 — 4-37.** 열린 것: **Gemini 선불 크레딧 소진으로 LLM 기능 전부 정지(과제 13)** · **VM SSH 키 분실로 운영 배포 불가(과제 12)** · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
+> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 열린 것: **VM SSH 키 분실로 운영 배포 불가(과제 12)** — 운영 VM 은 아직 옛 코드(Gemini)라 RAG·AWR 이 402 로 실패 · Gemini 잔재 삭제·키 폐기(과제 13·16) · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
 > **함께 읽기:** `CLAUDE.md`(자동 로드) · `docs/개발노하우.md`(자동 로드) · `docs/ROADMAP.md`(작업 계획)
 >
 > **이 파일이 존재하는 이유:** 2026-04에 멈춘 이 프로젝트를 2026-09에 다시 열었을 때,
@@ -51,12 +51,12 @@ tail -f db26ai.log
 | **운영 서버** | OCI VM `ksh-vm-demo-01` — https://193-122-126-219.sslip.io (systemd `db26ai` + Caddy). Mac 은 개발 전용 |
 | **Wallet** | Mac `~/Dev/Wallets/Wallet_kshatp01` · VM `/opt/db26ai/wallet` |
 | **SH 샘플** | SALES 918,843 · CUSTOMERS 55,500 · COSTS 82,112 · TIMES 1,826 · PROMOTIONS 503 · PRODUCTS 72 · COUNTRIES 23 · CHANNELS 5 |
-| **Select AI 프로필** | 3개 (GEMINI_SH / RETAIL_DEMO / GEMINI_SH_NATIVE, owner=DEMO26AI, model gemini-3.8-flash) — GROQ_SH 는 2026-10-11 제거(4-36). 화면 기본은 GEMINI. GEMINI_SH_NATIVE 는 Agent 용 provider=google(10/28 「샘플 팀 만들기」가 재생성) |
+| **Select AI 프로필** | OCI Generative AI(provider=oci, OCI$RESOURCE_PRINCIPAL, ap-osaka-1) — `OCI_SH_PROFILE`(Llama 3.3 70B, 기본) · `OCI_SH_GPTOSS`(gpt-oss-120b) · `OCI_SH_COHERE`(Command A) · `RETAIL_DEMO_PROFILE`(Llama) · `OCI_CHAT_PROFILE`(앱 chat, gpt-oss-120b, max_tokens 16000). 임베딩 cohere.embed-v4.0. 옛 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`·`GEMINI_CRED` 는 삭제 확인 대기(과제 16) |
 | **Vector Store** | 문서 2개(`SQL작성가이드.pdf` 79청크 · `현대Card개인회원약관.pdf` 101청크) · 청크 180 · **임베딩 180/180 (768차원)** |
 | **ONNX 모델** | `MULTILINGUAL_E5_BASE`(768, 사용 중) · `MULTILINGUAL_E5_SMALL`(384) |
 | **임베딩 설정** | `database` / `MULTILINGUAL_E5_BASE` |
 | **인덱스** | `DOC_CHUNKS_HNSW_IDX`(VECTOR, 768차원 고정) · `DOC_CHUNKS_TEXT_IDX`(Oracle Text, WORLD_LEXER, SYNC ON COMMIT) |
-| **LLM** | google / gemini-3.8-flash (RAG 답변·AWR 분석용) — **2026-11-28 선불 크레딧 소진(HTTP 402)으로 정지, 과제 13** |
+| **LLM** | oci / `OCI_CHAT_PROFILE`(gpt-oss-120b) — RAG 답변·AWR 분석을 DB 의 Select AI chat 으로(앱에 키 없음, 2026-11-28). 실측: RAG 수 초, AWR 실제 보고서 25초 |
 | **Property Graph** | `SALES_GRAPH` 생성됨 (customers·products 정점, sales 간선) |
 | **keepalive** | 주 1회 월 09:00 ADB 핑 (OCI Always Free 회수 방지) |
 | **저장소** | `elegant-kim/db26ai-demo` — **GitHub 공개(PUBLIC)** ⚠ |
@@ -650,6 +650,20 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 
 **운영 반영 안 됨**: 코드(`app/redact.py`)는 push 만 됐다 — VM SSH 키가 없어 배포 불가(과제 12).
 
+## 4-38. LLM 을 Gemini → OCI Generative AI 로 전부 대체 (2026-11-28, Opus 5.5) — 사용자 요청
+
+**길**: 같은 DB 의 PAF 실습 스키마 SAILAB 이 이미 `provider: oci` + `OCI$RESOURCE_PRINCIPAL` + `ap-osaka-1` 프로필을 쓰고 있었다(OCI 쪽 동적 그룹 paf-adb-dg · 정책 paf-lab-policy, 구획 ksh_ai_comp). 앱 스키마에 필요한 건 ADMIN 의 한 줄뿐 — `DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => 'DEMO26AI')`(사용자 승인, Chrome 의 Database actions 에서 실행). 키·ACL 없음.
+**모델 선택(실측, 오사카 온디맨드)**: 한국어 NL2SQL 5문항 생성 SQL 실행 성공/평균 — Llama 3.3 70B 5/5 2.7초 · gpt-oss-120b 5/5 4.2초 · Cohere Command A 4/5 4.7초 · (Gemini 2.5 Flash on OCI 5/5 2.0초 — Google 처리라 제외). 앱 chat: gpt-oss-120b(max_tokens 16000 OK, 34k자 프롬프트 JSON 3.2초) · Llama 4000 OK · Command A 8000 은 HTTP 400.
+**DB**: 프로필 `OCI_SH_PROFILE`(Llama, NL2SQL 기본) · `OCI_SH_GPTOSS` · `OCI_SH_COHERE`(프로필 비교용) · `RETAIL_DEMO_PROFILE`(OCI 로 재생성) · `OCI_CHAT_PROFILE`(앱 chat). 기존 Gemini 프로필의 object_list·comments·annotations·constraints·conversation 을 그대로 옮겼다. 피드백 임베딩 cohere.embed-v4.0 — FEEDBACK 이 `OCI_SH_PROFILE_FEEDBACK_VECINDEX` 를 새로 만듦(4.2초). Agent 는 OCI 프로필 그대로 RUN_TEAM 11초 — Gemini 시절의 네이티브 복제(GEMINI_SH_NATIVE)가 필요 없어졌다.
+**코드**
+- `app/llm_client.py`: 기본 `oci` = `DBMS_CLOUD_AI.GENERATE(action=>'chat')` 를 **풀 밖 단독 커넥션**(`database.connect_standalone`)으로 — AWR 처럼 긴 호출이 풀(max 5)을 붙잡지 않게. 프롬프트는 `createlob` CLOB. google 항목 삭제, `effective_provider()` 가 옛 `LLM_PROVIDER=google` 을 oci 로 읽는다(VM .env 를 안 고쳐도 됨). `/api/llm/providers` 의 model 은 chat 프로필에서. JSON 추출은 `strict=False`(gpt-oss 가 값 안에 날 줄바꿈 → AWR 분석이 통째로 실패하던 것).
+- `select_ai.list_profiles`: DBA_ 뷰를 owner 없이 읽어 **SAILAB_* 프로필까지 셀렉트에 뜨던 버그** → USER_ 뷰, chat 전용 프로필 제외. 기본 프로필 해석도 `DEFAULT_PROFILE_PREFER`(OCI_SH 우선) — 알파벳 첫 프로필(OCI_SH_COHERE)이 잡히지 않게.
+- 「환경」 탭: 리소스 주체(ADMIN 소유)를 크리덴셜로 인식, OCI 는 「ACL 필요 없음」 — 둘 다 ✗ 로 잘못 보이던 것.
+- `agent.py`: `ensure_native_profile` 삭제. 프로필 도우미: OCI 가 기본, 되는 OCI 프로필의 region·구획·크리덴셜로 미리 채움, 리전·모델 목록 갱신.
+- SQL: 51(§2 리소스 주체 · §3 크리덴셜 없음 · §4 OCI_SH_PROFILE · §6 검증) · 52 · 53 · 시드 04(구획을 OCI_SH_PROFILE 에서 읽음 — 로더가 파일을 그대로 실행) 를 OCI 로.
+**검증**: 로컬 서버(워크트리)로 전체 116 통과 — 멈춰 있던 LLM 테스트 9개(NL2SQL·피드백·Few-shot·정확도 시나리오·프로필 비교·Agent·RAG) 포함. AWR 은 DB 에서 뽑은 실제 보고서(54만 자)로 25초, 분야 점수 7·조치 6. 화면: 환경 탭 ✓, 실제 호출 테스트 0.5초.
+**운영**: DB 쪽(프로필)은 이미 운영에도 적용 — 운영 화면에서 `OCI_SH_PROFILE` 을 고르면 NL2SQL 이 된다. 하지만 **운영 VM 은 옛 코드**라 기본 프로필이 GEMINI_SH 이고 RAG·AWR 은 Gemini(402)로 실패한다 → 과제 12(SSH) 뒤 배포.
+
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
 `app/presets.py` + `GET/POST/PUT/DELETE /api/nl2sql/presets` · `sql/setup/72_poc_prompt_preset_seed.sql`(옛 하드코딩 27건 → `%SH%` 14 · `%SSB%` 10 · NULL 3, 표가 비어 있을 때만).
@@ -738,9 +752,10 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | ~~10~~ | ~~Groq 프로바이더 제거~~ **해소** — 2026-10-11 승인 후 실행(4-36). 원문: 소스: `app/llm_client.py` groq 항목 · `app/config.py` GROQ_* · `app/profiles.py` 프로바이더 힌트/엔드포인트 표 · `app/feature_registry.py` 문구 · `stores/nl2sql.ts` PREFER · `.env.example` · `sql/setup/51·53` · `tests` TestCompareProfiles · 가이드 01·04. DB: `DROP_PROFILE GROQ_SH_PROFILE` · `DROP_CREDENTIAL GROQ_CRED` · `api.groq.com` ACL | 4-35 |
 | 11 | **VM 시크릿 위치** — `.env`·Wallet 이 `/opt/db26ai/app`(git clone 폴더) 안에 평문. 1단계 저장소 밖 + systemd `EnvironmentFile`, 2단계 OCI Vault + Instance Principal(이미 Vault 에 DEMO26AI 암호가 있다), 3단계 IAM 토큰 인증으로 DB 암호 자체를 없애기 | 4-35 |
 | 12 | **VM SSH 키 분실 → 운영 배포·재기동·로그 불가** — 옛 Mac 포맷(10/27)과 함께 `ksh_oci_rsa` 개인키가 사라졌고 Cloud Shell 에도 사본이 없다. 11/2 새 키 `~/.ssh/ksh_oci_rsa` 를 만들었으나 Bastion 은 테넌시 한도 초과로 못 만들어 미등록(11/28 에도 `Permission denied`). 복구 길: 직렬 콘솔(Console connection → Launch Cloud Shell connection → 재부팅해 GRUB 에서 `init=/bin/bash` → `load_policy -i` · `mount -o remount,rw /` · `~opc/.ssh/authorized_keys` 에 공개키 추가 → `reboot -f`). 뒤이어 infra `terraform.tfvars` 의 `ssh_public_key` 도 새 키로(먼저 `ignore_changes` 에 `metadata["ssh_authorized_keys"]`) | 4-37 |
-| 13 | **Gemini 선불 크레딧 소진(HTTP 402) → LLM 기능 전부 정지** — AI Studio 에서 그 프로젝트 결제·충전 + **키 교체**(4-37 누출): `.env` 의 `GOOGLE_API_KEY`(Mac·VM) 와 `DBMS_CLOUD.UPDATE_CREDENTIAL('GEMINI_CRED', …)` 둘 다. 시크릿 영역이라 사용자 판단 | 4-37 |
+| ~~13~~ | ~~Gemini 선불 크레딧 소진(HTTP 402) → LLM 기능 전부 정지~~ **해소** — OCI Generative AI 로 대체(4-38). 남은 일은 누출된 Google 키 **폐기**(AI Studio, 사용자) — 앱은 더 이상 그 키를 안 쓴다 | 4-38 |
 | 14 | **아침 헬스 적체** — DB 자동 정지(평일 19~09시·주말) 동안 열린 탭의 `/api/health` 가 풀 대기열에 무한정 쌓였다가 09시에 FIFO 로 풀리며 몇 시간 막힌다(11/2 주말치 약 1.7만 건, 평일 밤치 약 3천 건은 1시간 안팎에 풀림 — 10/13·10/20·10/21·10/30·11/2·11/4·11/24). 원인: `app/database.py` 풀이 getmode 기본 WAIT(대기 상한 없음)이고 `pool.call_timeout` 은 AsyncConnectionPool 에 없는 속성이라 효과가 없다. 재발 방지 = 풀 TIMEDWAIT + wait_timeout · health 를 커넥션 하나에 단일 비행 · 프론트는 응답 대기 중이면 폴링 건너뛰고 health 재시도 안 함. 배포는 과제 12 뒤. 그동안은 콘솔 Reboot | 4-37 |
 | 15 | 이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제 — 사용자 확인 대기 | 4-37 |
+| 16 | **Gemini 잔재 삭제** — 프로필 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`, 크리덴셜 `GEMINI_CRED`(누출된 키가 들어 있다), ACE `generativelanguage.googleapis.com`(ADMIN), `.env` 의 `GOOGLE_*`(Mac·VM). 운영 VM 이 옛 코드인 동안은 운영의 기본 프로필이 GEMINI_SH 라, 지우면 운영 NL2SQL 기본이 다른 프로필로 바뀐다 — 사용자 확인 대기 | 4-38 |
 
 ## 7. 새 세션 첫 단계 권장
 
