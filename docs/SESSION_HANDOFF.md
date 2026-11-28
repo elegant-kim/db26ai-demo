@@ -1,7 +1,7 @@
 # db26ai-demo — 세션 핸드오프
 
 > **목적:** 새 대화창에서, 또는 몇 달 뒤에 다시 열었을 때 **끊김 없이 이어가기 위한 인수인계.**
-> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 열린 것: **VM SSH 키 분실로 운영 배포 불가(과제 12)** — 운영 VM 은 아직 옛 코드(Gemini)라 RAG·AWR 이 402 로 실패 · Gemini 잔재 삭제·키 폐기(과제 13·16) · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
+> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 이어서 **SSH 키 복구(직렬 콘솔) + 운영 배포 — 4-39**: 운영도 OCI 로 동작. 열린 것: Gemini 잔재 삭제·키 폐기(과제 13·16) · 아침 헬스 적체 재발 방지(과제 14) · 잔재 빈 표(과제 15). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
 > **함께 읽기:** `CLAUDE.md`(자동 로드) · `docs/개발노하우.md`(자동 로드) · `docs/ROADMAP.md`(작업 계획)
 >
 > **이 파일이 존재하는 이유:** 2026-04에 멈춘 이 프로젝트를 2026-09에 다시 열었을 때,
@@ -662,7 +662,17 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - `agent.py`: `ensure_native_profile` 삭제. 프로필 도우미: OCI 가 기본, 되는 OCI 프로필의 region·구획·크리덴셜로 미리 채움, 리전·모델 목록 갱신.
 - SQL: 51(§2 리소스 주체 · §3 크리덴셜 없음 · §4 OCI_SH_PROFILE · §6 검증) · 52 · 53 · 시드 04(구획을 OCI_SH_PROFILE 에서 읽음 — 로더가 파일을 그대로 실행) 를 OCI 로.
 **검증**: 로컬 서버(워크트리)로 전체 116 통과 — 멈춰 있던 LLM 테스트 9개(NL2SQL·피드백·Few-shot·정확도 시나리오·프로필 비교·Agent·RAG) 포함. AWR 은 DB 에서 뽑은 실제 보고서(54만 자)로 25초, 분야 점수 7·조치 6. 화면: 환경 탭 ✓, 실제 호출 테스트 0.5초.
-**운영**: DB 쪽(프로필)은 이미 운영에도 적용 — 운영 화면에서 `OCI_SH_PROFILE` 을 고르면 NL2SQL 이 된다. 하지만 **운영 VM 은 옛 코드**라 기본 프로필이 GEMINI_SH 이고 RAG·AWR 은 Gemini(402)로 실패한다 → 과제 12(SSH) 뒤 배포.
+**운영**: DB 쪽(프로필)은 이미 운영에도 적용 — 운영 화면에서 `OCI_SH_PROFILE` 을 고르면 NL2SQL 이 된다. 하지만 **운영 VM 은 옛 코드**라 기본 프로필이 GEMINI_SH 이고 RAG·AWR 은 Gemini(402)로 실패한다 → 과제 12(SSH) 뒤 배포. → **같은 날 4-39 에서 배포 완료.**
+
+## 4-39. VM SSH 키 복구(직렬 콘솔) + 운영 배포 (2026-11-28, Opus 5.5) — 사용자와 함께
+
+**복구**: Bastion 은 테넌시 한도, Run Command 는 root 아님 → 직렬 콘솔에서 GRUB 을 잡아 `init=/bin/bash` 로 한 번 부팅해 `/home/opc/.ssh/authorized_keys` 에 새 키(`~/.ssh/ksh_oci_rsa`, 11/02 생성) 추가.
+- 막힌 것: 이 OL9 이미지는 GRUB 메뉴를 **숨기고**(직렬 로그에 아무것도 안 찍힘) Esc 로 꺼내도 5초 카운트다운. 브라우저 Cloud Shell 로는 Esc 타이밍이 안 맞았고, Claude in Chrome 의 F5 는 **페이지 새로고침**이 됐다.
+- 된 것: Mac 에서 콘솔 연결 SSH(임시 키, `+ssh-rsa` 옵션)를 `scripts/serial_console_driver.py` 로 띄워 Esc 를 0.4초 간격으로 → 펌웨어 부팅 장치 메뉴/GRUB 메뉴가 잡혔다 → 메뉴를 보는 즉시 `e` 자동 → 편집기에서 Ctrl-N·Ctrl-E 로 `init=/bin/bash` 추가 → Ctrl-X → `load_policy -i` · `mount -o remount,rw /` · 키 추가(소유·600·ssh_home_t 유지 확인) · `reboot -f`. 강제 재부팅 6번째에 성공. 절차는 운영 가이드 1-1.
+- 콘솔 연결 2개(Cloud Shell 용·로컬)는 지웠다. Mac 의 `~/.ssh/ksh_bastion_tmp` 는 콘솔 연결용 임시 키(이제 안 쓴다).
+
+**배포**: `/opt/db26ai/deploy.sh` — af0929a → 9a39138. VM `.env` 는 그대로(LLM_PROVIDER=google 이 oci 로 읽힌다). 운영 안에서 실측: providers oci/gpt-oss-120b · 프로필 목록에 SAILAB 없음 · NL2SQL 기본 OCI_SH_PROFILE(채널 5) · RAG 3.8초 · 실제 AWR 28.6초(분야 7·조치 7).
+**남은 것**: infra `terraform.tfvars` 의 `ssh_public_key` 를 새 키로(먼저 `ignore_changes` 에 `metadata["ssh_authorized_keys"]`) · Gemini 잔재·VM/Mac `.env` 의 `GOOGLE_*` 삭제(과제 16, 사용자 확인) · 키를 Mac 밖에도 백업.
 
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
@@ -751,7 +761,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 
 | ~~10~~ | ~~Groq 프로바이더 제거~~ **해소** — 2026-10-11 승인 후 실행(4-36). 원문: 소스: `app/llm_client.py` groq 항목 · `app/config.py` GROQ_* · `app/profiles.py` 프로바이더 힌트/엔드포인트 표 · `app/feature_registry.py` 문구 · `stores/nl2sql.ts` PREFER · `.env.example` · `sql/setup/51·53` · `tests` TestCompareProfiles · 가이드 01·04. DB: `DROP_PROFILE GROQ_SH_PROFILE` · `DROP_CREDENTIAL GROQ_CRED` · `api.groq.com` ACL | 4-35 |
 | 11 | **VM 시크릿 위치** — `.env`·Wallet 이 `/opt/db26ai/app`(git clone 폴더) 안에 평문. 1단계 저장소 밖 + systemd `EnvironmentFile`, 2단계 OCI Vault + Instance Principal(이미 Vault 에 DEMO26AI 암호가 있다), 3단계 IAM 토큰 인증으로 DB 암호 자체를 없애기 | 4-35 |
-| 12 | **VM SSH 키 분실 → 운영 배포·재기동·로그 불가** — 옛 Mac 포맷(10/27)과 함께 `ksh_oci_rsa` 개인키가 사라졌고 Cloud Shell 에도 사본이 없다. 11/2 새 키 `~/.ssh/ksh_oci_rsa` 를 만들었으나 Bastion 은 테넌시 한도 초과로 못 만들어 미등록(11/28 에도 `Permission denied`). 복구 길: 직렬 콘솔(Console connection → Launch Cloud Shell connection → 재부팅해 GRUB 에서 `init=/bin/bash` → `load_policy -i` · `mount -o remount,rw /` · `~opc/.ssh/authorized_keys` 에 공개키 추가 → `reboot -f`). 뒤이어 infra `terraform.tfvars` 의 `ssh_public_key` 도 새 키로(먼저 `ignore_changes` 에 `metadata["ssh_authorized_keys"]`) | 4-37 |
+| ~~12~~ | **해소(4-39, 2026-11-28)** — 직렬 콘솔로 새 키 등록, 배포 재개. 원문: **VM SSH 키 분실 → 운영 배포·재기동·로그 불가** — 옛 Mac 포맷(10/27)과 함께 `ksh_oci_rsa` 개인키가 사라졌고 Cloud Shell 에도 사본이 없다. 11/2 새 키 `~/.ssh/ksh_oci_rsa` 를 만들었으나 Bastion 은 테넌시 한도 초과로 못 만들어 미등록(11/28 에도 `Permission denied`). 복구 길: 직렬 콘솔(Console connection → Launch Cloud Shell connection → 재부팅해 GRUB 에서 `init=/bin/bash` → `load_policy -i` · `mount -o remount,rw /` · `~opc/.ssh/authorized_keys` 에 공개키 추가 → `reboot -f`). 뒤이어 infra `terraform.tfvars` 의 `ssh_public_key` 도 새 키로(먼저 `ignore_changes` 에 `metadata["ssh_authorized_keys"]`) | 4-37 |
 | ~~13~~ | ~~Gemini 선불 크레딧 소진(HTTP 402) → LLM 기능 전부 정지~~ **해소** — OCI Generative AI 로 대체(4-38). 남은 일은 누출된 Google 키 **폐기**(AI Studio, 사용자) — 앱은 더 이상 그 키를 안 쓴다 | 4-38 |
 | 14 | **아침 헬스 적체** — DB 자동 정지(평일 19~09시·주말) 동안 열린 탭의 `/api/health` 가 풀 대기열에 무한정 쌓였다가 09시에 FIFO 로 풀리며 몇 시간 막힌다(11/2 주말치 약 1.7만 건, 평일 밤치 약 3천 건은 1시간 안팎에 풀림 — 10/13·10/20·10/21·10/30·11/2·11/4·11/24). 원인: `app/database.py` 풀이 getmode 기본 WAIT(대기 상한 없음)이고 `pool.call_timeout` 은 AsyncConnectionPool 에 없는 속성이라 효과가 없다. 재발 방지 = 풀 TIMEDWAIT + wait_timeout · health 를 커넥션 하나에 단일 비행 · 프론트는 응답 대기 중이면 폴링 건너뛰고 health 재시도 안 함. 배포는 과제 12 뒤. 그동안은 콘솔 Reboot | 4-37 |
 | 15 | 이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제 — 사용자 확인 대기 | 4-37 |
