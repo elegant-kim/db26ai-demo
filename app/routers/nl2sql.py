@@ -496,7 +496,7 @@ async def feedback_submit_endpoint(req: FeedbackRequest):
         msg = str(e)
         hint = ""
         if "ORA-20048" in msg:
-            hint = " — 프로필에 embedding_model 이 없습니다: DBMS_CLOUD_AI.SET_ATTRIBUTE(profile, 'embedding_model', 'gemini-embedding-001')"
+            hint = " — 프로필에 embedding_model 이 없습니다: DBMS_CLOUD_AI.SET_ATTRIBUTE(profile, 'embedding_model', 'cohere.embed-v4.0')"
         elif "ORA-20000" in msg:
             hint = " — 피드백은 실행된 SELECT AI 문장에만 붙습니다(V$MAPPED_SQL)"
         return JSONResponse(status_code=500, content={"success": False, "error": msg + hint})

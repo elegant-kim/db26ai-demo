@@ -71,7 +71,7 @@ const aclHostRows = computed<Rows>(() => ({
       <VersusBox left-title="기존 방식" left-desc="개발자가 SQL 을 직접 작성. 스키마 이해 필수. 앱마다 쿼리 개발."
         right-title="Oracle Select AI" right-desc="자연어 → DB 가 SQL 을 자동 생성. AI 프로필이 스키마를 참조. 프로필 하나로 다양한 질문에 대응.">
         SQL 을 몰라도 데이터를 물을 수 있습니다. <strong style="color: var(--text-primary);">DB 안에서</strong> <code class="font-mono">DBMS_CLOUD_AI.GENERATE</code> 한 줄로 동작합니다.
-        그러려면 아래 세 가지가 맞아 있어야 합니다 — <strong style="color: var(--text-primary);">프로필</strong>이 무엇을 보는지, <strong style="color: var(--text-primary);">크리덴셜</strong>에 LLM 키가 있는지, <strong style="color: var(--text-primary);">네트워크 ACL</strong>이 DB 를 밖으로 내보내는지.
+        그러려면 아래 세 가지가 맞아 있어야 합니다 — <strong style="color: var(--text-primary);">프로필</strong>이 무엇을 보는지, <strong style="color: var(--text-primary);">크리덴셜</strong>(LLM 키, 또는 OCI 라면 키 없는 리소스 주체)이 있는지, <strong style="color: var(--text-primary);">네트워크 ACL</strong>이 DB 를 밖으로 내보내는지(OCI Generative AI 는 필요 없음).
       </VersusBox>
     </Card>
 
@@ -87,7 +87,7 @@ const aclHostRows = computed<Rows>(() => ({
           <Badge tone="primary">프로필 · {{ s.profile }}</Badge>
           <Badge tone="code">{{ s.profileAttrs.model || '—' }}</Badge>
           <Badge :tone="s.credOk ? 'positive' : 'negative'">크리덴셜 {{ s.credOk ? '✓' : '✗' }} {{ s.credentialName || '—' }}</Badge>
-          <Badge :tone="s.aclOk ? 'positive' : 'negative'">ACL {{ s.aclOk ? '✓' : '✗' }} {{ s.endpointHost || '—' }}</Badge>
+          <Badge :tone="s.aclOk ? 'positive' : 'negative'">ACL {{ !s.aclRequired ? '필요 없음 (OCI)' : (s.aclOk ? '✓' : '✗') }} {{ s.aclRequired ? (s.endpointHost || '—') : '' }}</Badge>
           <Badge tone="info">참조 테이블 {{ s.objectList.length }}</Badge>
           <Badge tone="info">Annotation {{ s.annotationCount }}</Badge>
           <Badge :tone="s.feedbackStatus?.ready ? 'info' : 'warm'" :title="s.feedbackStatus?.ready ? `프로필 벡터 인덱스 ${s.feedbackStatus.index_name || '(첫 피드백 때 생성)'} · 인덱스 안 ${s.feedbackStatus.index_rows ?? 0}건` : '프로필에 embedding_model 이 없어 FEEDBACK 이 ORA-20048 로 실패합니다'">피드백 {{ s.feedbackStatus ? s.feedbackStatus.app_rows : '—' }}건{{ s.feedbackStatus && !s.feedbackStatus.ready ? ' · 준비 안 됨' : '' }}</Badge>
@@ -123,7 +123,7 @@ const aclHostRows = computed<Rows>(() => ({
           </template>
           <div v-else class="text-sm" style="color: var(--accent-negative);">
             프로필이 가리키는 크리덴셜 <span class="font-mono">{{ s.credentialName || '—' }}</span> 이 없습니다 → 호출 시 실패합니다.
-            <div class="text-[11px] mt-1" style="color: var(--text-muted);">DBMS_CLOUD.CREATE_CREDENTIAL 로 만듭니다 (51번 §3).</div>
+            <div class="text-[11px] mt-1" style="color: var(--text-muted);">{{ s.credentialName === 'OCI$RESOURCE_PRINCIPAL' ? 'ADMIN 이 DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => 이 스키마) 를 실행해야 보입니다.' : 'DBMS_CLOUD.CREATE_CREDENTIAL 로 만듭니다 (51번 §3).' }}</div>
           </div>
           <button type="button" class="mt-3 inline-flex items-center gap-1 text-xs" style="color: var(--text-muted);" @click="toggleSql('credential')">
             <component :is="showSql.credential ? ChevronDown : ChevronRight" :size="12" :stroke-width="2" /> 조회 SQL
@@ -141,6 +141,7 @@ const aclHostRows = computed<Rows>(() => ({
               <Badge v-for="p in PRIVS" :key="p" :tone="s.aclPrivs.has(p) ? 'positive' : 'default'">{{ p }} {{ s.aclPrivs.has(p) ? '✓' : '—' }}</Badge>
             </div>
             <ResultTable v-if="s.aclForHost.length" :rows="aclHostRows" dense hide-footer max-height="200px" />
+            <div v-else-if="!s.aclRequired" class="text-sm" style="color: var(--accent-positive);">OCI Generative AI 는 네트워크 ACL 이 필요 없습니다 — DB 가 OCI 서비스로 직접 나간다(Oracle 문서). 이 호스트에 ACE 가 없어도 정상.</div>
             <div v-else class="text-sm" style="color: var(--accent-negative);">이 호스트에 부여된 ACE 가 없습니다 → 호출 시 <span class="font-mono">ORA-24247</span></div>
           </template>
           <p class="text-[11px] mt-3 m-0" style="color: var(--text-muted); line-height: 1.5;">

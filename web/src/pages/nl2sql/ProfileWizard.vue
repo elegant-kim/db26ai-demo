@@ -20,13 +20,25 @@ const meta = ref<WizardMeta | null>(null)
 const loading = ref(false)
 const name = ref('')
 const desc = ref('')
-const form = ref<ProfileForm>({ provider: 'openai', credential_name: '', model: '', provider_endpoint: '', region: 'ap-osaka-1', oci_compartment_id: '', oci_apiformat: 'GENERIC', oci_endpoint_id: '', azure_resource_name: '', azure_deployment_name: '', object_list: [], annotations: true, comments: true, constraints: true, conversation: true, embedding_model: '' })
+// 기본은 OCI Generative AI(2026-11-28 Gemini 대체) — region·구획·크리덴셜은 이미 되는 OCI 프로필 값으로 채운다(meta.oci_defaults)
+const form = ref<ProfileForm>({ provider: 'oci', credential_name: 'OCI$RESOURCE_PRINCIPAL', model: 'meta.llama-3.3-70b-instruct', provider_endpoint: '', region: 'ap-osaka-1', oci_compartment_id: '', oci_apiformat: 'GENERIC', oci_endpoint_id: '', azure_resource_name: '', azure_deployment_name: '', object_list: [], annotations: true, comments: true, constraints: true, conversation: true, embedding_model: 'cohere.embed-v4.0' })
 const plsql = ref('')
 const errors = ref<string[]>([])
 const busy = ref(false)
 const tableFilter = ref('')
 
-watch(() => props.open, async (o) => { if (o && !meta.value) { loading.value = true; try { meta.value = await getWizardMeta() } catch (e) { system.toast(errorMessage(e), 'error') } finally { loading.value = false } } })
+watch(() => props.open, async (o) => {
+  if (o && !meta.value) {
+    loading.value = true
+    try {
+      meta.value = await getWizardMeta()
+      const d = meta.value.oci_defaults ?? {}
+      if (d.region) form.value.region = d.region
+      if (d.credential_name) form.value.credential_name = d.credential_name
+      if (d.oci_compartment_id && !form.value.oci_compartment_id) form.value.oci_compartment_id = d.oci_compartment_id
+    } catch (e) { system.toast(errorMessage(e), 'error') } finally { loading.value = false }
+  }
+})
 const prov = computed(() => meta.value?.providers.find((p) => p.id === form.value.provider))
 const isOci = computed(() => form.value.provider === 'oci')
 const isAzure = computed(() => form.value.provider === 'azure')
@@ -73,7 +85,7 @@ const inputStyle = 'background: var(--bg-elevated); border: 1px solid var(--bord
                 <select v-model="form.credential_name" class="rounded-md px-2.5 py-1.5" :style="inputStyle"><option value="">— 고르기 —</option><option v-for="c in meta.credentials" :key="c.credential_name" :value="c.credential_name">{{ c.credential_name }} ({{ c.kind === 'oci_api_key' ? 'OCI API Key' : c.kind === 'resource_principal' ? 'Resource Principal' : 'API 키' }}{{ c.enabled === 'TRUE' ? '' : ' · 비활성' }})</option></select>
               </label>
               <label class="flex flex-col gap-1"><span class="text-xs" style="color: var(--text-muted);">model</span>
-                <input v-model="form.model" list="wiz-models" :placeholder="isOci ? 'cohere.command-r-plus-08-2024 …' : 'gemini-3.8-flash · gpt-4o …'" class="rounded-md px-2.5 py-1.5 font-mono" :style="inputStyle" />
+                <input v-model="form.model" list="wiz-models" :placeholder="isOci ? 'meta.llama-3.3-70b-instruct · openai.gpt-oss-120b …' : 'gpt-4o …'" class="rounded-md px-2.5 py-1.5 font-mono" :style="inputStyle" />
                 <datalist id="wiz-models"><option v-for="m in (isOci ? meta.oci_models : [])" :key="m" :value="m" /></datalist>
               </label>
               <template v-if="prov?.endpoint">

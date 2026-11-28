@@ -181,6 +181,8 @@ export interface WizardMeta {
   success: boolean; providers: { id: string; label: string; endpoint: boolean; hint: string }[]; oci_regions: { id: string; label: string }[]; oci_models: string[]
   endpoint_presets: { label: string; url: string }[]; credentials: { credential_name: string; username: string | null; enabled: string; kind: string }[]
   tables: { owner: string; name: string; num_rows: number | null; comment: string | null }[]
+  /** 이미 되는 OCI 프로필의 region·oci_compartment_id·credential_name — 새 OCI 프로필의 기본값 */
+  oci_defaults?: Partial<Record<'region' | 'oci_compartment_id' | 'credential_name', string>>
 }
 export interface ProfileForm { provider: string; credential_name: string; model: string; provider_endpoint: string; region: string; oci_compartment_id: string; oci_apiformat: string; oci_endpoint_id: string; azure_resource_name: string; azure_deployment_name: string; object_list: { owner: string; name: string }[]; annotations: boolean; comments: boolean; constraints: boolean; conversation: boolean; embedding_model: string }
 export const getWizardMeta = () => api.get<WizardMeta>('/api/nl2sql/profile-wizard/meta').then((r) => r.data)

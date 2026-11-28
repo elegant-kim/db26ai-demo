@@ -25,9 +25,10 @@ class Settings:
     EMBEDDING_DIM: int = int(os.getenv("EMBEDDING_DIM", "768"))  # 벡터 차원 (외부 API: 768, ONNX 384 등)
 
     # LLM 채팅 설정 (AWR 분석, RAG 답변 생성용)
-    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "google")
-    GOOGLE_API_KEY: str = os.getenv("GOOGLE_API_KEY", "")
-    GOOGLE_MODEL: str = os.getenv("GOOGLE_MODEL", "gemini-3.8-flash")
+    # 기본 oci = DB 의 Select AI chat 프로필(provider=oci, 리소스 주체)을 거친다 — 앱에 LLM 키가 없다.
+    # Gemini 는 2026-11-28 제거(선불 크레딧 소진 HTTP 402 + 오류문 키 누출). 옛 .env 의 LLM_PROVIDER=google 은 oci 로 읽힌다(llm_client.effective_provider)
+    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "oci")
+    OCI_CHAT_PROFILE: str = os.getenv("OCI_CHAT_PROFILE", "OCI_CHAT_PROFILE")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o")
     ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")

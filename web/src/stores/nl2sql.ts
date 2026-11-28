@@ -188,7 +188,9 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
       .filter((r) => r.PRINCIPAL == null || !currentUser.value || String(r.PRINCIPAL).toUpperCase() === currentUser.value)
       .map((r) => String(r.PRIVILEGE ?? '').toUpperCase()),
   ))
-  const aclOk = computed(() => aclPrivs.value.has('CONNECT'))
+  // OCI Generative AI 는 네트워크 ACL 이 필요 없다(Oracle 문서 "Network ACL privileges are not required for OCI Generative AI") — 2026-11-28
+  const aclRequired = computed(() => provider.value.provider !== 'oci')
+  const aclOk = computed(() => !aclRequired.value || aclPrivs.value.has('CONNECT'))
   const annotationCount = computed(() => {
     let n = 0
     for (const t of schema.value ?? []) { if (t.annotation) n++; for (const c of t.columns) if (c.annotation) n++ }
@@ -243,8 +245,8 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
           profiles.value = await getProfiles()
           profilesLoaded.value = true
           if (!profiles.value.length) { lastError.value = 'DB 에 등록된 AI 프로필이 없습니다.'; return }
-          // 기본 프로필 우선순위 (Groq 프로필은 2026-10-11 제거).
-          const PREFER = [want, 'GEMINI_SH_PROFILE']
+          // 기본 프로필 우선순위 — 2026-11-28 Gemini 를 OCI Generative AI 로 대체(Groq 는 2026-10-11 제거).
+          const PREFER = [want, 'OCI_SH_PROFILE']
           const def = PREFER.map((n) => profiles.value.find((p) => p.profile_name === n)).find(Boolean) ?? profiles.value[0]
           await selectProfile(def.profile_name)
           if (!messages.value.length) pushGreeting()
@@ -461,7 +463,7 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
   return {
     profiles, profile, profilesLoaded, action, messages, input, sqlInput, sending, sqlRunning, schema, schemaLoading, expanded, annoBusy, lastError,
     examples, profileOptions, hasAnnotationSet, asked,
-    env, envLoading, envTest, feedbackStatus, loadFeedbackStatus, profileAttrs, provider, credKind, reloadProfiles, objectList, endpointHost, credentialName, credentialRow, credOk, aclAll, aclForHost, aclPrivs, aclOk, annotationCount,
+    env, envLoading, envTest, feedbackStatus, loadFeedbackStatus, profileAttrs, provider, credKind, reloadProfiles, objectList, endpointHost, credentialName, credentialRow, credOk, aclAll, aclForHost, aclPrivs, aclRequired, aclOk, annotationCount,
     multiTurn, chain, resetOnSuccess, conversationId, convTurns, ensureConversation, newConversation,
     presets, presetBusy, loadPresets, savePreset, removePreset, scenarioRunning, runScenario, compareRunning, compareTargets, runCompare,
     init, selectProfile, loadEnv, testCall, loadSchema, toggleTable, send, runSql, runAction, buttonsFor, annotate, clear,

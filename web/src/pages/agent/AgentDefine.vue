@@ -17,7 +17,7 @@ const a = useAgentStore()
 const s = useNl2sqlStore()
 const confirmDrop = ref(false)
 const showSteps = ref(true)
-const baseProfile = ref('GEMINI_SH_PROFILE')
+const baseProfile = ref('OCI_SH_PROFILE')
 onMounted(() => { void a.loadDefs(); void s.init().then(() => { if (s.profile && !s.profiles.some((p) => p.profile_name === baseProfile.value)) baseProfile.value = s.profile }) })
 const profileOptions = computed(() => s.profiles.map((p) => ({ value: p.profile_name, label: p.profile_name })))
 const groups = computed(() => [
@@ -33,13 +33,13 @@ const hasDemo = computed(() => !!a.defs?.teams.some((t) => t.name === a.defs?.de
 <template>
   <div class="flex flex-col gap-4">
     <div v-if="a.error" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ a.error }}</div>
-    <Card title="샘플 팀 만들기" subtitle="PL/SQL 4개 — ① SQL 툴 → ② 에이전트 → ③ 태스크 → ④ 팀(sequential). Agent 는 provider=google 네이티브 프로필이 필요해, 고른 프로필이 OpenAI 호환이면 같은 크리덴셜·테이블로 GEMINI_SH_NATIVE 를 자동으로 만든다" :icon="Plus">
+    <Card title="샘플 팀 만들기" subtitle="PL/SQL 4개 — ① SQL 툴 → ② 에이전트 → ③ 태스크 → ④ 팀(sequential). 고른 프로필(OCI Generative AI)을 툴·에이전트가 그대로 쓴다" :icon="Plus">
       <template #actions>
         <div class="w-[220px]"><SearchableSelect v-model="baseProfile" :options="profileOptions" :searchable="false" placeholder="기준 프로필" /></div>
         <Button size="sm" :busy="a.demoBusy" :disabled="!baseProfile" @click="a.makeDemo(baseProfile)"><Plus :size="14" :stroke-width="2" /> {{ hasDemo ? '다시 만들기' : '샘플 팀 만들기' }}</Button>
         <Button v-if="hasDemo" size="sm" variant="danger" :disabled="a.demoBusy" @click="confirmDrop = true"><Trash2 :size="13" :stroke-width="1.75" /> 삭제</Button>
       </template>
-      <p class="text-xs m-0" style="color: var(--text-secondary);">실측(2026-09-30): OpenAI 호환(Gemini) 엔드포인트로는 Agent 의 마지막 LLM 호출이 <span class="font-mono">HTTP 400 "Requests ending with a model turn are not supported"</span> 로 실패한다. 네이티브 프로필로는 멀티턴("그중 …")까지 된다. 태스크의 <span class="font-mono">input: "{query}"</span> 자리표시자는 ORA-20051 — 사용자 질문은 자동으로 첫 태스크에 들어간다.</p>
+      <p class="text-xs m-0" style="color: var(--text-secondary);">실측(2026-11-28): OCI 프로필 <span class="font-mono">OCI_SH_PROFILE</span>(Llama 3.3 70B, 오사카)로 RUN_TEAM 한 턴이 11초. OpenAI 호환 엔드포인트 프로필은 마지막 LLM 호출이 <span class="font-mono">HTTP 400 "Requests ending with a model turn are not supported"</span> 로 실패한다(2026-09-30). 태스크의 <span class="font-mono">input: "{query}"</span> 자리표시자는 ORA-20051 — 사용자 질문은 자동으로 첫 태스크에 들어간다.</p>
       <template v-if="a.demoSteps.length">
         <button type="button" class="mt-3 inline-flex items-center gap-1 text-xs" style="color: var(--text-secondary);" @click="showSteps = !showSteps"><component :is="showSteps ? ChevronDown : ChevronRight" :size="13" :stroke-width="2" /> 실행한 PL/SQL {{ a.demoSteps.length }}개</button>
         <div v-if="showSteps" class="mt-2 flex flex-col gap-2"><SqlBlock v-for="st in a.demoSteps" :key="st.label" :code="st.plsql" :label="st.label" max-height="200px" /></div>

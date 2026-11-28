@@ -193,13 +193,29 @@ class TestFewshotParse:
         assert headers == ["question", "sql", "note"] and len(rows) == 1 and rows[0]["sql"] == "SELECT 3 FROM dual"
 
 
+class TestLlmProvider:
+    """2026-11-28 — Gemini 를 빼면서 옛 .env(LLM_PROVIDER=google)도 oci 로 읽혀야 VM 은 .env 를 안 고치고 배포만으로 바뀐다."""
+
+    def test_표에_없는_제공자는_oci(self):
+        from app.llm_client import LLM_CONFIGS, effective_provider, get_max_input_chars
+        assert "google" not in LLM_CONFIGS and LLM_CONFIGS["oci"].get("via_db")
+        assert effective_provider("google") == "oci" and effective_provider("nosuch") == "oci" and effective_provider("openai") == "openai"
+        assert get_max_input_chars("google") == LLM_CONFIGS["oci"]["max_input_chars"]
+
+    def test_JSON_문자열_안의_날_줄바꿈도_읽는다(self):
+        """회귀 가드: gpt-oss-120b 의 AWR 분석이 완결된 JSON 인데 값 안 줄바꿈 때문에 통째로 실패했다(strict=False)."""
+        from app.llm_client import extract_json_from_response
+        js = extract_json_from_response('앞말 {"summary": "첫 줄\n둘째 줄", "score": 70} 뒷말')  # \n = 값 안의 진짜 줄바꿈
+        assert "parse_error" not in js and js["score"] == 70 and "둘째 줄" in js["summary"]
+
+
 class TestProfileWizard:
     """PoC 3-A — 폼 → CREATE_PROFILE attributes. OCI 는 region 필수, 빈 값은 안 넣는다."""
 
     def test_openai_호환(self):
         from app.profiles import build_attributes, plsql_for
-        attrs, errs = build_attributes({"provider": "openai", "credential_name": "GEMINI_CRED", "model": "gemini-3.8-flash",
-                                        "provider_endpoint": "https://generativelanguage.googleapis.com/v1beta/openai",
+        attrs, errs = build_attributes({"provider": "openai", "credential_name": "MY_OPENAI_CRED", "model": "gpt-4o",
+                                        "provider_endpoint": "https://api.openai.com/v1",
                                         "object_list": [{"owner": "demo26ai", "name": "poc_stores"}, {"name": "poc_sales"}], "annotations": True, "conversation": False, "embedding_model": ""},
                                        default_owner="APPUSER")
         # 명시한 owner 는 대문자로, 비운 owner 는 접속 스키마(default_owner)로 — 'ADMIN' 같은 상수는 없다 (2026-10-11)
@@ -218,6 +234,6 @@ class TestProfileWizard:
         from app.profiles import credential_kind, validate_name
         assert credential_kind("OCI$RESOURCE_PRINCIPAL", None) == "resource_principal"
         assert credential_kind("OCI_KEY", "ocid1.user.oc1..aaaa") == "oci_api_key"
-        assert credential_kind("GEMINI_CRED", "GEMINI") == "api_key"
+        assert credential_kind("OPENAI_CRED", "OPENAI") == "api_key"
         assert validate_name("MY_PROFILE") is None and validate_name("1bad") and validate_name("has space")
 

@@ -18,6 +18,7 @@ async def _lob_to_str(value):
 
 
 _DEFAULT_PROFILE_CACHE: str | None = None
+DEFAULT_PROFILE_PREFER = ("OCI_SH_PROFILE",)   # 2026-11-28 Gemini → OCI Generative AI (Llama 3.3 70B, 오사카)
 
 
 async def resolve_profile(pool, profile_name: str) -> str:
@@ -46,10 +47,10 @@ async def resolve_profile(pool, profile_name: str) -> str:
         return _DEFAULT_PROFILE_CACHE
 
     profiles = await list_profiles(pool)
-    for p in profiles:
-        name = p.get("profile_name") or p.get("PROFILE_NAME")
-        status = (p.get("status") or p.get("STATUS") or "").upper()
-        if name and status in ("", "ENABLED"):
+    enabled = [p["profile_name"] for p in profiles if (p.get("status") or "").upper() in ("", "ENABLED")]
+    # 화면(stores/nl2sql.ts PREFER)과 같은 우선순위 — 알파벳 첫 프로필이 기본이 되면 비교용 모델(OCI_SH_COHERE)이 잡힌다
+    for name in (DEFAULT_PROFILE_PREFER + tuple(enabled)):
+        if name in enabled:
             _DEFAULT_PROFILE_CACHE = name
             return name
     return ""
@@ -191,34 +192,18 @@ async def run_select_ai(pool, prompt: str, action: str, profile_name: str, conve
 
 
 async def list_profiles(pool) -> list:
-    """사용 가능한 AI 프로필 목록을 DBA_CLOUD_AI_PROFILES에서 조회한다."""
+    """이 스키마의 AI 프로필 — NL2SQL 셀렉트·기본 프로필 해석·헬스 건수.
+
+    2026-11-28: DBA_CLOUD_AI_PROFILES 를 owner 없이 읽어 같은 DB 의 다른 스키마(PAF 실습 SAILAB_*) 프로필까지 셀렉트에 떴다 —
+    고르면 그 프로필이 이 스키마에 없어 실패한다. 앱 스키마가 프로필의 주인이므로 USER_ 뷰만 본다.
+    앱 chat 전용 프로필(settings.OCI_CHAT_PROFILE — object_list 없음, RAG·AWR 용)은 NL2SQL 에 쓰면 안 되니 뺀다.
+    """
+    from app.config import settings
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            try:
-                sql = """
-                    SELECT profile_name
-                    FROM DBA_CLOUD_AI_PROFILES
-                    ORDER BY profile_name
-                """
-                await cursor.execute(sql)
-                rows = await cursor.fetchall()
-                return [
-                    {"profile_name": row[0]}
-                    for row in rows
-                ]
-            except Exception:
-                # DBA 뷰 권한이 없으면 user 뷰로 폴백
-                sql = """
-                    SELECT profile_name, status
-                    FROM user_cloud_ai_profiles
-                    ORDER BY profile_name
-                """
-                await cursor.execute(sql)
-                rows = await cursor.fetchall()
-                return [
-                    {"profile_name": row[0], "status": row[1]}
-                    for row in rows
-                ]
+            await cursor.execute("SELECT profile_name, status FROM user_cloud_ai_profiles WHERE profile_name <> :chat ORDER BY profile_name",
+                                 {"chat": settings.OCI_CHAT_PROFILE})
+            return [{"profile_name": row[0], "status": row[1]} for row in await cursor.fetchall()]
 
 
 async def set_profile(pool, profile_name: str) -> dict:
@@ -303,9 +288,14 @@ ORDER  BY host, privilege""",
         # API 키(password)는 어떤 뷰에도 노출되지 않는다 — 이름·사용자·활성 여부만 보인다.
         # ENABLED='TRUE' 는 "키가 유효하다"는 뜻이 아니다. 만료된 키도 TRUE 로 보인다
         # (2026-09-07 실측: 당시 GROQ_CRED 가 TRUE 인데 호출은 ORA-20404 로 실패 — Groq 는 2026-10-11 제거).
+        # OCI$RESOURCE_PRINCIPAL 은 ADMIN 소유라 user_credentials 에 없다 — 부여받았으면 all_credentials 에 보인다(2026-11-28, OCI GenAI 전환)
         "sql": """SELECT credential_name, username, enabled, comments
 FROM   user_credentials
-ORDER  BY credential_name""",
+UNION ALL
+SELECT credential_name, username, enabled, 'Resource Principal — ' || owner || ' 소유, 이 스키마에 부여됨'
+FROM   all_credentials
+WHERE  credential_name = 'OCI$RESOURCE_PRINCIPAL'
+ORDER  BY 1""",
         "fallback": None,
     },
 }

@@ -2,8 +2,10 @@
 
 실측(docs/verified-signatures.md §8): 팀은 `RUN_TEAM(team_name, user_prompt, params => '{"conversation_id": …}')` — conversation_id 없으면 ORA-20053.
 SQL 툴은 `{"tool_type":"SQL","tool_params":{"profile_name":…,"action":"runsql"}}`, 태스크는 `{"instruction":…,"tools":[…]}`(`input` 자리표시자는 ORA-20051),
-팀은 `{"agents":[{"name":…,"task":…}],"process":"sequential"}`. **OpenAI 호환(Gemini) 프로필로는 마지막 LLM 호출이 HTTP 400
-"Requests ending with a model turn are not supported" → provider=google 네이티브 프로필(GEMINI_SH_NATIVE)이 필요하다.**
+팀은 `{"agents":[{"name":…,"task":…}],"process":"sequential"}`.
+프로필: **OCI Generative AI(provider=oci) 프로필을 그대로 쓴다** — 2026-11-28 실측 OCI_SH_PROFILE(Llama 3.3 70B, Osaka) RUN_TEAM 10.9초.
+(OpenAI 호환 엔드포인트 프로필은 마지막 LLM 호출이 HTTP 400 "Requests ending with a model turn" 으로 실패했다 — 2026-09-30, Gemini 시절.
+ 그때 쓰던 Gemini 네이티브 복제(GEMINI_SH_NATIVE)는 Gemini 대체와 함께 없앴다.)
 히스토리: USER_AI_AGENT_TEAM_HISTORY(TEAM_EXEC_ID·STATE·시각·CONVERSATION_ID) · _TASK_HISTORY(단계) · _TOOL_HISTORY(툴 호출 입력/출력 = "Thinking").
 """
 from __future__ import annotations
@@ -13,11 +15,11 @@ import logging
 import time
 
 from app.ai_log import _FEEDBACK_JOIN, _rows
-from app.select_ai import _insert_query_log, _lob_to_str, get_profile_attributes
+from app.select_ai import _insert_query_log, _lob_to_str
 
 logger = logging.getLogger(__name__)
 
-DEMO = {"team": "DEMO_NL2SQL_TEAM", "agent": "DEMO_NL2SQL_AGENT", "task": "DEMO_NL2SQL_TASK", "tool": "DEMO_SQL_TOOL", "native_profile": "GEMINI_SH_NATIVE"}
+DEMO = {"team": "DEMO_NL2SQL_TEAM", "agent": "DEMO_NL2SQL_AGENT", "task": "DEMO_NL2SQL_TASK", "tool": "DEMO_SQL_TOOL"}
 
 
 def _parse(v):
@@ -70,28 +72,9 @@ def demo_team_plsql(profile: str) -> list[tuple[str, str, dict]]:
     ]
 
 
-async def ensure_native_profile(pool, base_profile: str) -> tuple[str, bool]:
-    """Agent 용 provider=google 프로필. base(openai 호환) 프로필의 크리덴셜·object_list·모델을 복사해 GEMINI_SH_NATIVE 를 만든다(없을 때만). 반환 (이름, 새로 만들었나)."""
-    a = await get_profile_attributes(pool, base_profile)
-    attrs = {r.get("ATTRIBUTE_NAME"): r.get("ATTRIBUTE_VALUE") for r in (a.get("data") or [])}
-    if (attrs.get("provider") or "").lower() == "google":
-        return base_profile, False
-    name = DEMO["native_profile"]
-    async with pool.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute("SELECT COUNT(*) FROM user_cloud_ai_profiles WHERE profile_name = :n", {"n": name})
-            if int((await cur.fetchone())[0]):
-                return name, False
-            obj = _parse(attrs.get("object_list")) or []
-            body = {"provider": "google", "credential_name": attrs.get("credential_name"), "model": attrs.get("model") or "gemini-3.8-flash",
-                    "object_list": obj, "annotations": True, "comments": True, "conversation": True}
-            await cur.execute("BEGIN DBMS_CLOUD_AI.CREATE_PROFILE(profile_name => :n, attributes => :a, description => :d); END;",
-                              {"n": name, "a": json.dumps(body, ensure_ascii=False), "d": f"Agent 용 Gemini 네이티브(provider=google) — {base_profile} 의 크리덴셜·테이블 복사. OpenAI 호환 엔드포인트는 Agent 의 마지막 LLM 호출이 HTTP 400"})
-    return name, True
-
-
 async def create_demo_team(pool, base_profile: str) -> dict:
-    profile, created = await ensure_native_profile(pool, base_profile)
+    """샘플 팀 — 고른 프로필을 툴·에이전트에 그대로 쓴다(OCI 프로필이면 별도 복제 없이 된다, 2026-11-28)."""
+    profile, created = base_profile, False
     steps = []
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
@@ -198,7 +181,7 @@ async def run_team(pool, team: str, prompt: str, conversation_id: str) -> dict:
                                                  elapsed_ms=elapsed, conversation_id=conversation_id, exec_id=exec_id)
                 hint = ""
                 if "model turn" in msg:
-                    hint = " — 이 팀의 프로필이 OpenAI 호환 엔드포인트입니다. Agent 는 provider=google 네이티브 프로필이 필요합니다(정의 탭 「샘플 팀 만들기」가 만들어 줍니다)"
+                    hint = " — 이 팀의 프로필이 OpenAI 호환 엔드포인트입니다. Agent 는 OCI Generative AI(provider=oci) 프로필로 만드세요(정의 탭 「샘플 팀 만들기」에서 OCI_SH_PROFILE)"
                 elif "ORA-20053" in msg and "Conversation" in msg:
                     hint = " — conversation_id 가 없습니다"
                 return {"error": msg + hint, "team_exec_id": exec_id, "elapsed_ms": elapsed, "tasks": tasks, "tools": tools, "log_id": log_id, "profile": profile, "conversation_id": conversation_id}

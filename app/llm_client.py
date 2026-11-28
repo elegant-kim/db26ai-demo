@@ -1,25 +1,29 @@
 """
 공통 LLM 클라이언트 (AWR 분석, RAG 답변 생성 등)
-- Google Gemini, OpenAI, Anthropic, xAI(Grok) 지원 (OpenAI 호환 API). Groq 는 2026-10-11 제거(ORA-20404 로 5개월 불통, 사용자 결정)
-- DBMS_CLOUD_AI.GENERATE와 무관 (Select AI 전용은 별도)
+- 기본 oci: OCI Generative AI — DB 의 Select AI chat 프로필(settings.OCI_CHAT_PROFILE, provider=oci · 리소스 주체 ·
+  ap-osaka-1)을 `DBMS_CLOUD_AI.GENERATE(action => 'chat')` 로 부른다. 앱에 LLM API 키가 없다(Mac·VM 같은 길).
+  2026-11-28 Gemini 를 대체 — 선불 크레딧 소진(HTTP 402) + 오류문 키 누출. 실측: gpt-oss-120b, 34k자 프롬프트 → JSON 3.2초.
+- 선택: OpenAI · Anthropic · xAI (키가 .env 에 있을 때만). Groq 는 2026-10-11 제거
 """
 
 import json
+import logging
 import re
 
 import httpx
+import oracledb
 
 from app.config import settings
+from app.database import connect_standalone
 
-# 제공자별 API 설정 (모두 OpenAI 호환 chat/completions 엔드포인트)
+logger = logging.getLogger(__name__)
+
+# 제공자별 설정 — oci 는 DB 경유, 나머지는 OpenAI 호환 chat/completions(Anthropic 만 자체 포맷)
 LLM_CONFIGS = {
-    "google": {
-        "url": "https://generativelanguage.googleapis.com/v1beta/openai/v1/chat/completions",
-        "api_key_attr": "GOOGLE_API_KEY",
-        "model_attr": "GOOGLE_MODEL",
-        "display_name": "Google Gemini",   # 모델명은 .env GOOGLE_MODEL 을 그대로 붙인다(2026-10-01: 헤더 칩이 2.5 로 굳어 있던 원인)
-        "max_tokens": 32000,
-        "max_input_chars": 80000,
+    "oci": {
+        "display_name": "OCI Generative AI",
+        "via_db": True,              # HTTP 가 아니라 DB 의 Select AI chat 프로필 — max_tokens·temperature 는 프로필 속성
+        "max_input_chars": 80000,    # gpt-oss-120b 컨텍스트 128k 토큰
     },
     "openai": {
         "url": "https://api.openai.com/v1/chat/completions",
@@ -49,10 +53,40 @@ LLM_CONFIGS = {
 }
 
 
-def get_available_providers() -> list:
-    """설정된 API 키가 있는 LLM 제공자 목록 반환"""
+def effective_provider(provider: str = None) -> str:
+    """요청·.env 의 제공자가 이 표에 없으면(옛 .env 의 google 등) oci 로 — VM 의 .env 를 안 고쳐도 배포만으로 바뀐다."""
+    p = provider or settings.LLM_PROVIDER
+    return p if p in LLM_CONFIGS else "oci"
+
+
+_OCI_MODEL: str | None = None
+
+
+async def _oci_chat_model(pool) -> str:
+    """헤더 칩용 — chat 프로필의 model 속성. 한 번 읽고 캐시(프로필 모델을 바꾸면 재기동)."""
+    global _OCI_MODEL
+    if _OCI_MODEL is None and pool is not None:
+        try:
+            async with pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("SELECT attribute_value FROM user_cloud_ai_profile_attributes WHERE profile_name = :p AND attribute_name = 'model'",
+                                      {"p": settings.OCI_CHAT_PROFILE})
+                    row = await cur.fetchone()
+                    v = row[0] if row else None
+                    _OCI_MODEL = str((await v.read()) if hasattr(v, "read") else (v or ""))
+        except Exception as e:
+            logger.warning("[llm] OCI chat 프로필 model 조회 실패 (%s): %s", settings.OCI_CHAT_PROFILE, e)
+            return ""
+    return _OCI_MODEL or ""
+
+
+async def get_available_providers(pool=None) -> list:
+    """쓸 수 있는 LLM 제공자 — oci 는 늘(DB 경유), 나머지는 .env 에 키가 있을 때만."""
     providers = []
     for key, config in LLM_CONFIGS.items():
+        if config.get("via_db"):
+            providers.append({"id": key, "name": config["display_name"], "model": await _oci_chat_model(pool)})
+            continue
         api_key = getattr(settings, config["api_key_attr"], "")
         if api_key:
             providers.append({
@@ -65,9 +99,24 @@ def get_available_providers() -> list:
 
 def get_max_input_chars(provider: str = None) -> int:
     """제공자별 최대 입력 글자 수 반환"""
-    provider = provider or settings.LLM_PROVIDER
-    config = LLM_CONFIGS.get(provider, {})
-    return config.get("max_input_chars", 12000)
+    return LLM_CONFIGS[effective_provider(provider)].get("max_input_chars", 12000)
+
+
+async def _call_oci_chat(prompt: str, system_prompt: str = None) -> str:
+    """OCI GenAI — `DBMS_CLOUD_AI.GENERATE(action => 'chat')`. chat 에는 system 자리가 없어 앞에 붙인다.
+    프롬프트는 CLOB 로 넘긴다(문자열 바인드는 32KB 에서 막힌다 — AWR 표는 수만 자). 풀 밖 단독 커넥션이라 분석이 길어도 풀을 안 붙잡는다."""
+    text = f"{system_prompt.strip()}\n\n{prompt}" if system_prompt else prompt
+    conn = await connect_standalone()
+    try:
+        async with conn.cursor() as cur:
+            lob = await conn.createlob(oracledb.DB_TYPE_CLOB, text)
+            out = cur.var(oracledb.DB_TYPE_CLOB)
+            await cur.execute("BEGIN :r := DBMS_CLOUD_AI.GENERATE(prompt => :p, profile_name => :n, action => 'chat'); END;",
+                              {"r": out, "p": lob, "n": settings.OCI_CHAT_PROFILE})
+            v = out.getvalue()
+            return str((await v.read()) if hasattr(v, "read") else (v or ""))
+    finally:
+        await conn.close()
 
 
 async def call_llm(prompt: str, provider: str = None, system_prompt: str = None) -> str:
@@ -75,16 +124,15 @@ async def call_llm(prompt: str, provider: str = None, system_prompt: str = None)
     LLM 채팅 API 호출
     Args:
         prompt: 사용자 프롬프트
-        provider: "google", "openai", "anthropic", "xai" (None이면 기본값)
+        provider: "oci", "openai", "anthropic", "xai" (None 이거나 표에 없으면 oci)
         system_prompt: 시스템 프롬프트 (선택)
     Returns:
         LLM 응답 텍스트
     """
-    provider = provider or settings.LLM_PROVIDER
-    if provider not in LLM_CONFIGS:
-        raise ValueError(f"지원하지 않는 LLM 제공자: {provider}")
-
+    provider = effective_provider(provider)
     config = LLM_CONFIGS[provider]
+    if config.get("via_db"):
+        return await _call_oci_chat(prompt, system_prompt)
     api_key = getattr(settings, config["api_key_attr"], "")
     model = getattr(settings, config["model_attr"], "")
 
@@ -112,7 +160,7 @@ async def call_llm(prompt: str, provider: str = None, system_prompt: str = None)
             data = response.json()
         return data["content"][0]["text"]
 
-    # OpenAI 호환 포맷 (google, openai, xai)
+    # OpenAI 호환 포맷 (openai, xai)
     messages = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
@@ -149,12 +197,16 @@ async def call_llm_json(prompt: str, provider: str = None, system_prompt: str = 
 
 
 def extract_json_from_response(raw: str) -> dict:
-    """LLM 응답에서 JSON을 추출"""
+    """LLM 응답에서 JSON을 추출.
+
+    strict=False — 문자열 값 안의 날 줄바꿈·탭을 받아들인다. 2026-11-28 실측: gpt-oss-120b 의 AWR 분석(9,792자)이
+    완결된 JSON 인데 값 안에 줄바꿈이 그대로 있어 "Invalid control character" 로 통째로 실패했다(Gemini 는 이스케이프했다).
+    """
     # 1) ```json ... ``` 블록
     match = re.search(r"```json\s*(.*?)\s*```", raw, re.DOTALL)
     if match:
         try:
-            return json.loads(match.group(1))
+            return json.loads(match.group(1), strict=False)
         except json.JSONDecodeError:
             pass
 
@@ -164,7 +216,7 @@ def extract_json_from_response(raw: str) -> dict:
         text = match.group(1).strip()
         if text.startswith("{"):
             try:
-                return json.loads(text)
+                return json.loads(text, strict=False)
             except json.JSONDecodeError:
                 pass
 
@@ -197,7 +249,7 @@ def extract_json_from_response(raw: str) -> dict:
                     break
         if depth == 0:
             try:
-                return json.loads(raw[start_idx:end_idx + 1])
+                return json.loads(raw[start_idx:end_idx + 1], strict=False)
             except json.JSONDecodeError:
                 pass
 

@@ -1,8 +1,9 @@
 """답변 피드백 — DBMS_CLOUD_AI.FEEDBACK + AI_FEEDBACK_LOG 를 한 서비스로 (고객사 PoC 확장 1-B, 2026-09-30).
 
 2026-09-30 실측(docs/verified-signatures.md §6):
-- FEEDBACK 은 프로필에 **`embedding_model` 속성**이 있어야 한다 — OpenAI 호환(Gemini) 프로필은 없으면 ORA-20048.
-  이 DB 는 `gemini-embedding-001` 로 설정했다(51번 §2 참조). 첫 호출이 `<PROFILE>_FEEDBACK_VECINDEX`(+ `$VECTAB`, IVF 테이블)를 만든다.
+- FEEDBACK 은 프로필에 **`embedding_model` 속성**이 있어야 한다 — 없으면 ORA-20048.
+  2026-11-28 부터 OCI 프로필은 `cohere.embed-v4.0`(Osaka, 리소스 주체 — FEEDBACK 4.2초 실측). 그 전 Gemini 시절은 `gemini-embedding-001`.
+  첫 호출이 `<PROFILE>_FEEDBACK_VECINDEX`(+ `$VECTAB`, IVF 테이블)를 만든다.
 - 피드백은 **실행된 `SELECT AI …` 문장**(V$MAPPED_SQL)에만 붙는다 — GENERATE 호출은 매핑이 없어 ORA-20000.
   그래서 여기서는 같은 커넥션에서 `SET_PROFILE` → `SELECT AI showsql <질문>` 을 한 번 돌려(LLM 1회, 이미 매핑돼 있으면 생략) 문장을 만든 뒤
   `sql_text` 오버로드로 FEEDBACK 한다. 다른 커넥션에서도 sql_text 로 찾는다.

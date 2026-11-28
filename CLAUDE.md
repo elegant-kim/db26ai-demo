@@ -106,7 +106,7 @@ scripts/deploy.sh
 | `app/graph.py` | 315 | SQL/PGQ Property Graph 생성/삭제, SQL vs PGQ 비교 쿼리 3종, 패턴 질의 3종 |
 | `app/productivity.py` | 270 | 26ai 개발생산성 기능 시뮬레이션 — Lock-Free Reservations, Priority Transactions |
 | `app/awr_analyzer_v2.py` | 634 | AWR HTML 파싱(23개 섹션), 8개 섹션 분석 보고서, categoryScores/actionItems, 후속 질문 |
-| `app/llm_client.py` | ~200 | 공통 LLM 클라이언트 — Google Gemini(기본) · OpenAI · Anthropic · xAI 표. OpenAI 호환 API. **Groq 는 2026-10-11 제거** |
+| `app/llm_client.py` | ~250 | 공통 LLM 클라이언트 — **기본 oci = OCI Generative AI 를 DB 의 Select AI chat 프로필(`OCI_CHAT_PROFILE`, gpt-oss-120b, 리소스 주체)로 부른다 — 앱에 LLM 키가 없다** (2026-11-28 Gemini 대체). OpenAI · Anthropic · xAI 는 키가 있을 때만. 옛 `LLM_PROVIDER=google` 은 oci 로 읽힌다 |
 | `app/redact.py` | ~60 | **시크릿 가리기** (2026-11-28) — `redact()` + JSON·SSE·text 응답 미들웨어(main.py). provider=google 오류문의 `?key=<API 키>` 가 화면·이력으로 새던 것 |
 | `app/scheduler.py` | 83 | APScheduler — ADB Keepalive 주간 핑 (OCI Always Free 회수 방지) |
 
@@ -236,7 +236,7 @@ scripts/deploy.sh
 
 ### ⑦ Select AI Agent (`app/routers/agent.py`)
 - `GET /api/agent/definitions` — 팀·에이전트·태스크·툴 + 속성 JSON
-- `POST /api/agent/demo-team` {base_profile} · `DELETE /api/agent/demo-team` — 샘플 팀(SQL 툴 → 에이전트 → 태스크 → 팀 sequential). OpenAI 호환 프로필이면 provider=google `GEMINI_SH_NATIVE` 를 자동 생성해 쓴다(Agent 의 마지막 호출이 호환 엔드포인트에서 HTTP 400)
+- `POST /api/agent/demo-team` {base_profile} · `DELETE /api/agent/demo-team` — 샘플 팀(SQL 툴 → 에이전트 → 태스크 → 팀 sequential). 고른 프로필(기본 `OCI_SH_PROFILE`)을 툴·에이전트가 그대로 쓴다 — OCI 프로필로 RUN_TEAM 11초(2026-11-28). OpenAI 호환 엔드포인트 프로필은 마지막 호출이 HTTP 400
 - `POST /api/agent/run` {team_name, prompt, conversation_id?} — `RUN_TEAM` → 답 · team_exec_id · tasks · tools(Thinking) · sql · log_id · conversation_id
 - `GET /api/agent/history` · `/history/{exec_id}` — `USER_AI_AGENT_TEAM_HISTORY` ⋈ `AI_QUERY_LOG.exec_id` ⋈ 피드백
 
@@ -262,7 +262,7 @@ scripts/deploy.sh
 
 ### 임베딩 듀얼 모드
 - **DB 내장 (ONNX)**: `EMBEDDING_SOURCE=database` — `VECTOR_EMBEDDING(model USING text AS data)`
-- **외부 API**: `EMBEDDING_SOURCE=external` — Google AI Studio OpenAI-compatible embedding API
+- **외부 API**: `EMBEDDING_SOURCE=external` — OpenAI 호환 embedding API(`EMBEDDING_API_URL`·`KEY`). 기본 `.env` 는 비어 있어 꺼져 있다 — 원래 Google AI Studio 용이었다(2026-11-28 Gemini 대체 때 손대지 않음)
 - 「내부」 서브탭(임베딩 설정 카드)에서 런타임 전환 가능 (인덱스 모델과 다르면 화면이 경고한다)
 - ⚠ **모델을 바꾸면 벡터 차원이 바뀌고 HNSW 인덱스가 깨진다** — 아래 Critical Notes 참조
 
@@ -326,9 +326,9 @@ EMBEDDING_DIM=768                      # 폴백용 — 화면은 저장된 벡�
 EMBEDDING_API_URL=                     # 외부 API 사용 시
 EMBEDDING_API_KEY=
 
-# LLM (AWR 분석, RAG 답변 생성용)
-LLM_PROVIDER=google                    # "google" (openai·anthropic·xai 도 키만 있으면 됨. groq 는 2026-10-11 제거)
-GOOGLE_API_KEY= / GOOGLE_MODEL=gemini-3.8-flash
+# LLM (AWR 분석, RAG 답변 생성용) — 2026-11-28 부터 OCI Generative AI. 키가 없다(DB 의 리소스 주체)
+LLM_PROVIDER=oci                       # 기본값. 옛 google 은 oci 로 읽힌다. openai·anthropic·xai 는 키가 있을 때만
+OCI_CHAT_PROFILE=OCI_CHAT_PROFILE      # RAG·AWR 이 부르는 DB 의 chat 전용 프로필(object_list 없음 — NL2SQL 셀렉트엔 안 뜬다)
 ```
 
 ## Key Oracle DB Dependencies
@@ -336,7 +336,8 @@ GOOGLE_API_KEY= / GOOGLE_MODEL=gemini-3.8-flash
 - `DBMS_CLOUD_AI.GENERATE(prompt, profile_name, action[, attributes, params])` / `SET_PROFILE` — NL2SQL 핵심. `params => '{"conversation_id": …}'` 가 멀티턴
 - `DBMS_CLOUD_AI.CREATE_CONVERSATION` / `DROP_CONVERSATION` — 대화 객체(`USER_CLOUD_AI_CONVERSATIONS` · `_CONVERSATION_PROMPTS`)
 - `DBMS_CLOUD_AI.FEEDBACK(profile_name, sql_text|sql_id, feedback_type, response, feedback_content, operation)` — 답변 피드백 → `<PROFILE>_FEEDBACK_VECINDEX`(`USER_CLOUD_VECTOR_INDEXES`) → 유사 질문 프롬프트에 예시로 주입. **프로필 `embedding_model` 필수**, `V$MAPPED_SQL` 에 있는 `SELECT AI` 문장에만
-- `DBA_CLOUD_AI_PROFILES` / `DBA_CLOUD_AI_PROFILE_ATTRIBUTES` — 프로필 메타데이터 (USER_ 뷰 폴백)
+- `USER_CLOUD_AI_PROFILES` / `USER_CLOUD_AI_PROFILE_ATTRIBUTES` — 프로필 메타데이터. **DBA_ 뷰를 owner 없이 읽으면 같은 DB 의 다른 스키마(PAF 실습 SAILAB_*) 프로필까지 셀렉트에 뜬다**(2026-11-28 수정)
+- **OCI Generative AI** — 프로필 `provider: oci` · `credential_name: OCI$RESOURCE_PRINCIPAL`(ADMIN 소유, `DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => 'DEMO26AI')` 로 부여) · `region: ap-osaka-1`(한국 리전엔 GenAI 없음) · `oci_compartment_id`(GenAI 정책이 걸린 ksh_ai_comp — 비우면 권한 오류) · 네트워크 ACL 불필요. 프로필: `OCI_SH_PROFILE`(Llama 3.3 70B, NL2SQL 기본) · `OCI_SH_GPTOSS` · `OCI_SH_COHERE`(비교용) · `RETAIL_DEMO_PROFILE` · `OCI_CHAT_PROFILE`(앱 chat). 임베딩 `cohere.embed-v4.0`
 - `ALL_ANNOTATIONS_USAGE` — 테이블/컬럼 Annotation (23ai+)
 - `DBMS_XPLAN.DISPLAY()` — 실행계획 · `V$SQL` — 최근 SQL 조회
 - `VECTOR_EMBEDDING(model USING expr AS data)` — DB 내 ONNX 임베딩
@@ -405,8 +406,8 @@ Oracle LOB 값은 `await _lob_to_str(val)` 변환 필수. `hasattr(row[0], 'read
 `ALTER TABLE ... ANNOTATIONS` 등 DDL은 bind variable 사용 불가.
 문자열 포맷팅 + `replace("'", "''")` 이스케이프.
 
-### provider=google 오류문에는 API 키가 실린다 — 응답·이력은 자동으로 가려진다 (2026-11-28)
-네이티브 Gemini 프로필(Agent·`GEMINI_SH_NATIVE`)이 실패하면 DBMS_CLOUD_AI 오류문에 `…:generateContent?key=<키>` 가 그대로 온다.
+### 오류문에 API 키가 실릴 수 있다 — 응답·이력은 자동으로 가려진다 (2026-11-28)
+provider=google(네이티브 Gemini) 프로필이 실패하면 DBMS_CLOUD_AI 오류문에 `…:generateContent?key=<키>` 가 그대로 왔다(Gemini 는 같은 날 OCI 로 대체 — 리소스 주체라 키 자체가 없다).
 `app/redact.py` 미들웨어가 JSON·SSE·text 응답을, `_insert_query_log` 가 AI_QUERY_LOG 를 가린다. **`logger` 로 Oracle 오류를 찍을 때만 `redact(str(e))` 를 직접 거친다.**
 Oracle 이 쓰는 Agent 히스토리(`USER_AI_AGENT_TASK_HISTORY`)는 앱이 못 고친다 — `DROP_TEAM(force)` 로만 지워진다.
 
@@ -435,7 +436,7 @@ AWR 분석은 SSE 가 아니라 분석 후 JSON 1회 — 화면의 진행 표시
 - 프론트엔드 fetch 120초 타임아웃 = DB call 타임아웃과 일치
 - 프로필 이름에 'RETAIL' 이 들어가면 유통 시연용 세트(`POC_*`), 'SH' 면 SH 세트의 Annotation 을 적용 (`web/src/lib/annotations.ts`, RETAIL 검사가 먼저). **예시 질문은 2026-09-29 부터 DB 의 `AI_PROMPT_PRESET`** 이 정본(프로필 이름 LIKE 패턴 `%SH%`·`%SSB%`·NULL) — 화면에서 추가·수정·삭제. `lib/nl2sql.ts` 의 `EXAMPLE_QUESTIONS` 는 API 실패 시 폴백 + 시드(72번) 원천
 - **딥링크 규약 3층**: `?sub=` 서브탭 · `&run=1` mount 직후 기본 동작 · `&slide=VS-12` 장표 뷰어(꼬리표 또는 `deck:page`). 시연 대본의 링크 하나가 화면+결과+장표를 연다
-- 새 화면의 기본 프로필 우선순위는 `stores/nl2sql.ts` 의 `PREFER` (GEMINI_SH 우선. GROQ 프로필·크리덴셜·ACL 은 2026-10-11 DB 에서 제거)
+- 새 화면의 기본 프로필 우선순위는 `stores/nl2sql.ts` 의 `PREFER` (OCI_SH 우선 — 서버의 `select_ai.DEFAULT_PROFILE_PREFER` 와 같게. 2026-11-28 Gemini → OCI Generative AI, GROQ 는 2026-10-11 제거)
 - AWR 결과 탭과 벡터 검색 세션 탭은 같은 `SessionTabs` 컴포넌트를 쓴다
 - 저장소는 **GitHub 공개(PUBLIC)** — 커밋 전 시크릿 검사 필수 (`docs/개발노하우.md` 참조)
 

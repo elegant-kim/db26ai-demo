@@ -32,8 +32,8 @@ TAB_LABELS = {
 _F = [
  # ── ① NL2SQL ──────────────────────────────────────────────
  ("nl2sql", "AI 프로필 선택", "Select AI 프로필(LLM 제공자·모델·참조 테이블 묶음) 전환",
-  "페이지 우상단 셀렉트 — 모든 서브탭이 같은 프로필을 본다. GEMINI_SH(SH 8 표) / RETAIL_DEMO(POC_ 4 표) 가 서로 다른 데이터셋을 본다.",
-  "/nl2sql?sub=env", "profile 프로필 gemini retail select ai"),
+  "페이지 우상단 셀렉트 — 모든 서브탭이 같은 프로필을 본다. OCI_SH(SH 8 표, Llama 3.3) / OCI_SH_GPTOSS · OCI_SH_COHERE(같은 표, 다른 모델 — 프로필 비교용) / RETAIL_DEMO(POC_ 4 표). 전부 OCI Generative AI(오사카, 리소스 주체).",
+  "/nl2sql?sub=env", "profile 프로필 oci generative ai llama gpt-oss cohere retail select ai"),
  ("nl2sql", "실행 모드 7종", "runsql·showsql·narrate·explainsql·showprompt·summarize·chat",
   "SQL 만 보려면 showsql, 바로 실행하려면 runsql, 생성된 SQL 해설은 explainsql(한국어).",
   "/nl2sql?sub=ask", "action runsql showsql narrate explainsql showprompt summarize chat 모드"),
@@ -41,7 +41,7 @@ _F = [
   "Select AI 가 돌기 위한 세 조건을 먼저 보여준다. 상태 스트립이 ✓/✗ 로 요약하고, 카드마다 조회 SQL 을 펼쳐 볼 수 있다. ACL 이 없으면 ORA-24247, 키가 틀리면 ORA-20404.",
   "/nl2sql?sub=env", "env environment acl credential 크리덴셜 네트워크 권한 ORA-24247 ORA-20404 진단 환경"),
  ("nl2sql", "새 프로필 만들기 (OCI · OpenAI 호환 · Azure …)", "환경 탭 상태 줄의 버튼 — provider · 모델 · 크리덴셜 · object_list · 플래그를 폼으로 받아 DBMS_CLOUD_AI.CREATE_PROFILE PL/SQL 을 미리보고 실행. OCI Generative AI 는 region 필수(제공 리전만 선택지)",
-  "운영 전환 때 Google 대신 OCI Generative AI 로 옮기거나, 다른 테이블 묶음의 프로필을 만들 때. 환경 탭이 OCI 프로필의 region·oci_apiformat·크리덴셜 유형(API Key/Resource Principal)도 읽는다. 2026-09-30 PoC 3-A.",
+  "다른 모델·다른 테이블 묶음의 프로필을 만들 때. OCI 는 이미 되는 프로필의 region·구획·크리덴셜(OCI$RESOURCE_PRINCIPAL)을 기본값으로 채운다. 환경 탭이 OCI 프로필의 region·oci_apiformat·크리덴셜 유형(API Key/Resource Principal)도 읽는다. 2026-09-30 PoC 3-A.",
   "/nl2sql?sub=env", "profile create wizard oci generative ai region 프로필 생성 오사카 azure"),
  ("nl2sql", "실제 호출 테스트", "선택한 프로필로 chat 한 번을 보내 크리덴셜 · ACL · LLM 경로가 실제로 통하는지 확인",
   "세 카드가 전부 ✓ 여도 키가 만료됐으면 실패한다 — ENABLED='TRUE' 는 유효성이 아니다. 시연 전에 한 번 눌러 둔다. ?sub=env&run=1 로 바로 돌릴 수 있다.",
@@ -187,8 +187,8 @@ _F = [
   "/awr", "source 원본 html"),
 
  # ── ⑦ Select AI Agent (Phase 4, 2026-09-30) ──────────────────
- ("agent", "정의 — 팀 · 에이전트 · 태스크 · 툴", "DBMS_CLOUD_AI_AGENT 로 만든 객체 4종의 목록과 속성 JSON. 「샘플 팀 만들기」가 SQL 툴 → 에이전트 → 태스크 → 팀(sequential)을 PL/SQL 4개로 만든다(provider=google 네이티브 프로필 자동 생성)",
-  "\"에이전트가 DB 안에 객체로 있다\" 를 보여줄 때. USER_AI_AGENT_TEAMS/AGENTS/TASKS/TOOLS(+_ATTRIBUTES) 뷰가 정본. OpenAI 호환 프로필로는 Agent 의 마지막 호출이 HTTP 400 — 네이티브 프로필이 필요하다(실측).",
+ ("agent", "정의 — 팀 · 에이전트 · 태스크 · 툴", "DBMS_CLOUD_AI_AGENT 로 만든 객체 4종의 목록과 속성 JSON. 「샘플 팀 만들기」가 SQL 툴 → 에이전트 → 태스크 → 팀(sequential)을 PL/SQL 4개로 만든다(고른 OCI 프로필 그대로)",
+  "\"에이전트가 DB 안에 객체로 있다\" 를 보여줄 때. USER_AI_AGENT_TEAMS/AGENTS/TASKS/TOOLS(+_ATTRIBUTES) 뷰가 정본. OCI 프로필(OCI_SH_PROFILE)로 RUN_TEAM 이 된다(2026-11-28 실측 11초). OpenAI 호환 프로필은 마지막 호출이 HTTP 400(2026-09-30).",
   "/agent?sub=define", "agent team task tool 에이전트 팀 정의 DBMS_CLOUD_AI_AGENT create_team"),
  ("agent", "실행 — RUN_TEAM 대화", "팀을 골라 자연어로 묻는다. 답 아래 「Thinking」(툴 호출 입력→출력) · 「단계별 시간」(태스크·툴 단위 ms, 이 대화 누적) · 메타(conv_id·elapsed·team·multi turn) · 👍/👎",
   "\"에이전트가 도구를 골라 쓰고 답을 만든다\" 를 보여줄 때. 멀티턴(\"그중 …\")은 conversation_id 로 이어진다. 1턴 15~20초.",

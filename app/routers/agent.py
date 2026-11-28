@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/agent", tags=["agent"])
 
 
 class DemoTeamRequest(BaseModel):
-    base_profile: str = "GEMINI_SH_PROFILE"
+    base_profile: str = "OCI_SH_PROFILE"
 
 
 class RunRequest(BaseModel):
@@ -48,7 +48,7 @@ async def definitions():
 
 @router.post("/demo-team")
 async def demo_team_create(req: DemoTeamRequest):
-    """샘플 팀 생성 — provider=google 네이티브 프로필(없으면 base 프로필에서 복사 생성) → SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시."""
+    """샘플 팀 생성 — 고른 프로필(기본 OCI_SH_PROFILE)로 SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시."""
     pool = await get_pool()
     if pool is None:
         return _503()

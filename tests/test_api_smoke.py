@@ -36,6 +36,30 @@ class TestHealth:
         assert health["embedded_count"] > 0, "청크는 있는데 임베딩이 하나도 없다"
 
 
+class TestOciGenAI:
+    """2026-11-28 Gemini → OCI Generative AI. 앱 LLM 은 DB chat 프로필을 거치고, NL2SQL 셀렉트에는 이 스키마의 프로필만 뜬다."""
+
+    def test_LLM_제공자는_oci(self, client, health):
+        assert health["llm_provider"] == "oci"
+        p = client.get("/api/llm/providers").json()
+        oci = next(x for x in p["providers"] if x["id"] == "oci")
+        assert p["default"] == "oci" and oci["model"], p
+        assert not any(x["id"] == "google" for x in p["providers"])
+
+    def test_프로필_목록은_이_스키마만_chat_전용은_빼고(self, client):
+        names = [p["profile_name"] for p in client.get("/api/profiles").json()["profiles"]]
+        assert "OCI_SH_PROFILE" in names and "OCI_CHAT_PROFILE" not in names
+        assert not [n for n in names if n.startswith("SAILAB_")], names
+
+    def test_RAG_답변이_OCI_chat_으로_온다(self, client, health):
+        """앱 LLM 경로(llm_client → DB 의 OCI_CHAT_PROFILE, gpt-oss-120b) — 키 없이 리소스 주체로."""
+        if not health["embedded_count"]:
+            pytest.skip("임베딩된 청크가 없다")
+        d = client.post("/api/vector/search", json={"query": "인덱스를 효율적으로 쓰려면?", "mode": "vector", "top_k": 3}, timeout=180).json()
+        assert d["success"] and d["chunks"], d
+        assert d["answer"] and not d["answer"].startswith("LLM 답변 생성 중 오류"), d["answer"][:300]
+
+
 class TestTabsReachable:
     """6탭 대표 엔드포인트가 살아 있는가."""
 
@@ -271,7 +295,7 @@ class TestSelectAiShorthand:
     ORA-00923 이 났다. 같은 커넥션에서 SET_PROFILE 후 실행해야 한다.
     """
 
-    PROFILE = "GEMINI_SH_PROFILE"
+    PROFILE = "OCI_SH_PROFILE"
 
     def test_프로필과_함께_보내면_번역된다(self, client):
         r = client.post("/api/execute-sql", json={"sql": "select AI showsql 고객이 몇 명인가요", "profile_name": self.PROFILE}).json()
@@ -425,7 +449,7 @@ class TestConversationAndLog:
     def test_ask_는_이력_id_와_대화_id_를_돌려주고_로그에_남는다(self, client):
         cid = client.post("/api/conversations", json={"title": "pytest"}).json()["conversation_id"]
         try:
-            r = client.post("/api/ask", json={"prompt": "한 단어로 인사", "action": "chat", "profile_name": "GEMINI_SH_PROFILE", "conversation_id": cid}).json()
+            r = client.post("/api/ask", json={"prompt": "한 단어로 인사", "action": "chat", "profile_name": "OCI_SH_PROFILE", "conversation_id": cid}).json()
             assert r["success"], r
             assert r["conversation_id"] == cid and r["log_id"] and r["model"], r
             row = self._last_log(client, r["log_id"])
@@ -442,7 +466,7 @@ class TestConversationAndLog:
 
     def test_직접_실행한_SELECT_AI_도_RAWSQL_로_남는다(self, client):
         before = client.post("/api/execute-sql", json={"sql": "SELECT NVL(MAX(id),0) m FROM ai_query_log"}).json()["data"][0]["M"]
-        r = client.post("/api/execute-sql", json={"sql": "SELECT AI chat 한 단어로 인사", "profile_name": "GEMINI_SH_PROFILE"}).json()
+        r = client.post("/api/execute-sql", json={"sql": "SELECT AI chat 한 단어로 인사", "profile_name": "OCI_SH_PROFILE"}).json()
         assert r["success"] and r["select_ai"], r
         d = client.post("/api/execute-sql", json={"sql": f"SELECT source, action, status FROM ai_query_log WHERE id > {before} ORDER BY id DESC FETCH FIRST 1 ROWS ONLY"}).json()
         assert d["data"] and d["data"][0]["SOURCE"] == "RAWSQL" and d["data"][0]["ACTION"] == "chat", d
@@ -490,7 +514,7 @@ class TestPromptPresets:
     """PoC 1-D (2026-09-29) — 저장 질문 프리셋 CRUD. 시드(72번)가 들어 있으면 SH 프로필에 14건 이상."""
 
     def test_프로필별_목록(self, client):
-        d = client.get("/api/nl2sql/presets", params={"profile": "GEMINI_SH_PROFILE"}).json()
+        d = client.get("/api/nl2sql/presets", params={"profile": "OCI_SH_PROFILE"}).json()
         assert d["success"] and isinstance(d["presets"], list)
         for p in d["presets"]:
             assert p["PROFILE_NAME"] is None or "SH" in p["PROFILE_NAME"], p
@@ -503,10 +527,10 @@ class TestPromptPresets:
         try:
             got = [p for p in client.get("/api/nl2sql/presets", params={"profile": "MY_PYTEST_PROFILE"}).json()["presets"] if p["ID"] == pid]
             assert got and got[0]["ACTION"] == "showsql"
-            assert not [p for p in client.get("/api/nl2sql/presets", params={"profile": "GEMINI_SH_PROFILE"}).json()["presets"] if p["ID"] == pid], "패턴이 안 맞는 프로필에 보이면 안 된다"
+            assert not [p for p in client.get("/api/nl2sql/presets", params={"profile": "OCI_SH_PROFILE"}).json()["presets"] if p["ID"] == pid], "패턴이 안 맞는 프로필에 보이면 안 된다"
             u = client.put(f"/api/nl2sql/presets/{pid}", json={"title": "수정", "question": "수정된 질문", "action": "runsql", "profile_name": None}).json()
             assert u["success"]
-            assert [p for p in client.get("/api/nl2sql/presets", params={"profile": "GEMINI_SH_PROFILE"}).json()["presets"] if p["ID"] == pid and p["TITLE"] == "수정"], "NULL 패턴은 모든 프로필에 보여야 한다"
+            assert [p for p in client.get("/api/nl2sql/presets", params={"profile": "OCI_SH_PROFILE"}).json()["presets"] if p["ID"] == pid and p["TITLE"] == "수정"], "NULL 패턴은 모든 프로필에 보여야 한다"
         finally:
             assert client.delete(f"/api/nl2sql/presets/{pid}").json()["success"]
         assert client.delete(f"/api/nl2sql/presets/{pid}").status_code == 404
@@ -520,11 +544,11 @@ class TestFeedback:
     """PoC 1-B (2026-09-30) — DBMS_CLOUD_AI.FEEDBACK + AI_FEEDBACK_LOG. 등록은 SELECT AI 문장을 만들기 위해 LLM 을 1회 부른다."""
 
     def test_상태(self, client):
-        d = client.get("/api/nl2sql/feedback/status", params={"profile": "GEMINI_SH_PROFILE"}).json()
+        d = client.get("/api/nl2sql/feedback/status", params={"profile": "OCI_SH_PROFILE"}).json()
         assert d["success"]
         for k in ("embedding_model", "index_name", "index_rows", "app_rows", "ready"):
             assert k in d, k
-        assert d["ready"] is True, "GEMINI_SH_PROFILE 에 embedding_model 이 있어야 한다(51번 §2)"
+        assert d["ready"] is True, "OCI_SH_PROFILE 에 embedding_model(cohere.embed-v4.0) 이 있어야 한다"
 
     def test_잘못된_type_과_없는_이력(self, client):
         assert client.post("/api/nl2sql/feedback", json={"log_id": 1, "feedback_type": "meh"}).status_code == 400
@@ -532,7 +556,7 @@ class TestFeedback:
 
     def test_등록_교체_삭제_한_사이클(self, client):
         # 성공한 showsql 이력 하나를 고른다(질문이 있어야 한다)
-        rows = client.get("/api/nl2sql/history", params={"status": "SUCCEEDED", "action": "showsql", "profile": "GEMINI_SH_PROFILE", "size": 1}).json()["rows"]
+        rows = client.get("/api/nl2sql/history", params={"status": "SUCCEEDED", "action": "showsql", "profile": "OCI_SH_PROFILE", "size": 1}).json()["rows"]
         if not rows:
             pytest.skip("피드백을 붙일 showsql 이력이 없다")
         log_id = rows[0]["ID"]
@@ -545,7 +569,7 @@ class TestFeedback:
             fid = r2["feedback_id"]
             d = client.get(f"/api/nl2sql/history/{log_id}").json()
             assert len(d["feedback"]) == 1 and d["feedback"][0]["FEEDBACK_TYPE"] == "negative"
-            st = client.get("/api/nl2sql/feedback/status", params={"profile": "GEMINI_SH_PROFILE"}).json()
+            st = client.get("/api/nl2sql/feedback/status", params={"profile": "OCI_SH_PROFILE"}).json()
             assert st["index_rows"] is not None and st["index_rows"] >= 1
         finally:
             assert client.delete(f"/api/nl2sql/feedback/{fid}").json()["success"]
@@ -569,7 +593,7 @@ class TestFewshot:
 
     def test_등록_1건_SSE_후_삭제(self, client):
         rows = [{"row": 1, "question": "pytest fewshot 채널 수는?", "sql": "SELECT COUNT(*) FROM channels", "note": "pytest"}]
-        with client.stream("POST", "/api/nl2sql/fewshot/register", json={"rows": rows, "profile_name": "GEMINI_SH_PROFILE"}) as r:
+        with client.stream("POST", "/api/nl2sql/fewshot/register", json={"rows": rows, "profile_name": "OCI_SH_PROFILE"}) as r:
             assert r.headers["content-type"].startswith("text/event-stream")
             events = []
             for line in r.iter_lines():
@@ -580,7 +604,7 @@ class TestFewshot:
         done = next(e for e in events if "total" in e)
         assert row["ok"] is True and row["feedback_id"], row
         assert done["ok"] == 1 and done["failed"] == 0
-        fb = client.get("/api/nl2sql/feedback", params={"profile": "GEMINI_SH_PROFILE"}).json()["feedback"]
+        fb = client.get("/api/nl2sql/feedback", params={"profile": "OCI_SH_PROFILE"}).json()["feedback"]
         mine = [f for f in fb if f["ID"] == row["feedback_id"]]
         assert mine and mine[0]["SOURCE"] == "FEWSHOT" and mine[0]["HAS_CORRECTED"] == 1
         assert client.delete(f"/api/nl2sql/feedback/{row['feedback_id']}").json()["success"]
@@ -591,10 +615,10 @@ class TestAccuracyScenario:
 
     def test_3단계_후_속성_복원(self, client):
         import json as _j
-        before = client.post("/api/env-info", json={"kind": "profile", "profile_name": "GEMINI_SH_PROFILE"}).json()["result"]["data"]
+        before = client.post("/api/env-info", json={"kind": "profile", "profile_name": "OCI_SH_PROFILE"}).json()["result"]["data"]
         attrs0 = {r["ATTRIBUTE_NAME"]: str(r["ATTRIBUTE_VALUE"]) for r in before if r["ATTRIBUTE_NAME"] in ("annotations", "comments")}
         events = []
-        with client.stream("POST", "/api/nl2sql/accuracy-scenario", json={"question": "판매 채널은 몇 개인가?", "profile_name": "GEMINI_SH_PROFILE"}) as r:
+        with client.stream("POST", "/api/nl2sql/accuracy-scenario", json={"question": "판매 채널은 몇 개인가?", "profile_name": "OCI_SH_PROFILE"}) as r:
             assert r.headers["content-type"].startswith("text/event-stream")
             cur_type = ""
             for line in r.iter_lines():
@@ -610,18 +634,18 @@ class TestAccuracyScenario:
         assert steps[2].get("sql") and steps[2].get("prompt"), steps[2]
         assert steps[3].get("prompt") and "examples" in steps[3]["prompt"].lower(), "③ 프롬프트에 피드백 예시가 주입돼야 한다"
         assert done["feedback_kept"] is False and done["feedback_id"]
-        after = client.post("/api/env-info", json={"kind": "profile", "profile_name": "GEMINI_SH_PROFILE"}).json()["result"]["data"]
+        after = client.post("/api/env-info", json={"kind": "profile", "profile_name": "OCI_SH_PROFILE"}).json()["result"]["data"]
         attrs1 = {r["ATTRIBUTE_NAME"]: str(r["ATTRIBUTE_VALUE"]) for r in after if r["ATTRIBUTE_NAME"] in ("annotations", "comments")}
         assert attrs1 == attrs0, (attrs0, attrs1)
 
 
 class TestCompareProfiles:
-    """PoC 3-C (2026-09-30) — 같은 질문을 프로필 2개로 (SSE). 2026-10-11 Groq 제거 후 GEMINI_SH + RETAIL_DEMO 로 — 데이터셋이 달라 SQL 은 다르지만 '실패도 한 열' 로 받는다."""
+    """PoC 3-C (2026-09-30) — 같은 질문을 프로필 2개로 (SSE). 2026-11-28 부터 OCI_SH(Llama 3.3) + OCI_SH_GPTOSS(gpt-oss-120b) — 같은 표, 다른 모델."""
 
     def test_두_프로필_SSE(self, client):
         import json as _j
         events = []
-        with client.stream("POST", "/api/nl2sql/compare-profiles", json={"question": "판매 채널은 몇 개인가?", "profiles": ["GEMINI_SH_PROFILE", "RETAIL_DEMO_PROFILE"]}) as r:
+        with client.stream("POST", "/api/nl2sql/compare-profiles", json={"question": "판매 채널은 몇 개인가?", "profiles": ["OCI_SH_PROFILE", "OCI_SH_GPTOSS"]}) as r:
             assert r.headers["content-type"].startswith("text/event-stream")
             cur = ""
             for line in r.iter_lines():
@@ -630,14 +654,14 @@ class TestCompareProfiles:
                 elif line.startswith("data: "):
                     events.append((cur, _j.loads(line[6:])))
         start = [d for t, d in events if t == "start"][0]
-        assert [m["profile"] for m in start["profiles"]] == ["GEMINI_SH_PROFILE", "RETAIL_DEMO_PROFILE"] and start["profiles"][0]["model"]
+        assert [m["profile"] for m in start["profiles"]] == ["OCI_SH_PROFILE", "OCI_SH_GPTOSS"] and start["profiles"][0]["model"]
         done_steps = {d["profile"]: d for t, d in events if t == "step" and d.get("status") == "done"}
-        assert set(done_steps) == {"GEMINI_SH_PROFILE", "RETAIL_DEMO_PROFILE"}
-        assert done_steps["GEMINI_SH_PROFILE"].get("sql")
+        assert set(done_steps) == {"OCI_SH_PROFILE", "OCI_SH_GPTOSS"}
+        assert done_steps["OCI_SH_PROFILE"].get("sql") and done_steps["OCI_SH_GPTOSS"].get("sql")
         assert events[-1][0] == "done" and "fastest" in events[-1][1]
 
     def test_프로필_하나면_400(self, client):
-        assert client.post("/api/nl2sql/compare-profiles", json={"question": "x", "profiles": ["GEMINI_SH_PROFILE"]}).status_code == 400
+        assert client.post("/api/nl2sql/compare-profiles", json={"question": "x", "profiles": ["OCI_SH_PROFILE"]}).status_code == 400
 
 
 class TestProfileWizardApi:
@@ -645,18 +669,19 @@ class TestProfileWizardApi:
 
     def test_메타(self, client):
         d = client.get("/api/nl2sql/profile-wizard/meta").json()
-        assert d["success"] and d["providers"] and d["oci_regions"] and any(c["credential_name"] == "GEMINI_CRED" for c in d["credentials"])
+        assert d["success"] and d["providers"] and d["oci_regions"] and any(c["credential_name"] == "OCI$RESOURCE_PRINCIPAL" and c["kind"] == "resource_principal" for c in d["credentials"])
+        assert d["oci_defaults"].get("region") == "ap-osaka-1" and d["oci_defaults"].get("oci_compartment_id"), "새 OCI 프로필 기본값은 되는 프로필에서"
         assert any(t["name"] == "POC_STORES" for t in d["tables"])
 
     def test_미리보기와_검증(self, client):
-        r = client.post("/api/profiles/create", json={"profile_name": "WIZ_PREVIEW", "form": {"provider": "openai", "credential_name": "GEMINI_CRED", "model": "gemini-3.8-flash"}, "preview_only": True}).json()
+        r = client.post("/api/profiles/create", json={"profile_name": "WIZ_PREVIEW", "form": {"provider": "openai", "credential_name": "MY_OPENAI_CRED", "model": "gpt-4o"}, "preview_only": True}).json()
         assert r["success"] and r["preview"] and "CREATE_PROFILE" in r["plsql"]
         r = client.post("/api/profiles/create", json={"profile_name": "bad name", "form": {"provider": "oci", "credential_name": "X"}, "preview_only": True})
         assert r.status_code == 400 and "region" in r.json()["error"]
 
     def test_생성_환경탭_삭제(self, client):
         # OCI 모의 프로필 — 크리덴셜은 아무 것이나(생성은 호출 없이 된다), 환경 탭이 region 으로 호스트를 만드는지 본다
-        r = client.post("/api/profiles/create", json={"profile_name": "WIZ_OCI_TEST", "form": {"provider": "oci", "credential_name": "GEMINI_CRED", "model": "cohere.command-r-plus-08-2024", "region": "ap-osaka-1", "oci_apiformat": "COHERE", "object_list": [{"name": "POC_STORES"}]}, "description": "pytest"}).json()
+        r = client.post("/api/profiles/create", json={"profile_name": "WIZ_OCI_TEST", "form": {"provider": "oci", "credential_name": "OCI$RESOURCE_PRINCIPAL", "model": "cohere.command-a-03-2025", "region": "ap-osaka-1", "oci_apiformat": "COHERE", "object_list": [{"name": "POC_STORES"}]}, "description": "pytest"}).json()
         assert r["success"], r
         try:
             attrs = {x["ATTRIBUTE_NAME"]: str(x["ATTRIBUTE_VALUE"]) for x in client.post("/api/env-info", json={"kind": "profile", "profile_name": "WIZ_OCI_TEST"}).json()["result"]["data"]}
@@ -671,7 +696,7 @@ class TestAgent:
     """Phase 4 (2026-09-30) — 정의 · 샘플 팀 · RUN_TEAM 1턴 · 히스토리. RUN_TEAM 은 LLM 을 2~3회 부른다(15~25초)."""
 
     def test_정의와_샘플팀(self, client):
-        r = client.post("/api/agent/demo-team", json={"base_profile": "GEMINI_SH_PROFILE"}).json()
+        r = client.post("/api/agent/demo-team", json={"base_profile": "OCI_SH_PROFILE"}).json()
         assert r["success"] and r["team"] == "DEMO_NL2SQL_TEAM" and len(r["steps"]) == 4, r
         d = client.get("/api/agent/definitions").json()
         assert d["success"] and any(t["name"] == "DEMO_NL2SQL_TEAM" for t in d["teams"]) and any(t["name"] == "DEMO_SQL_TOOL" and t["attributes"].get("tool_type") == "SQL" for t in d["tools"])

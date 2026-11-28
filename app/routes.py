@@ -7,7 +7,7 @@ from app.database import check_connection, get_pool
 from app.feature_registry import grouped as grouped_features
 from app.guide_docs import list_docs as list_guide_docs
 from app.guide_docs import read_doc as read_guide_doc
-from app.llm_client import get_available_providers
+from app.llm_client import effective_provider, get_available_providers
 from app.select_ai import (
     get_current_schema,
     list_profiles,
@@ -111,7 +111,7 @@ async def health():
         "vector_index_status": vector_index_status,
         "embedding_source": settings.EMBEDDING_SOURCE,
         "embedding_model": settings.EMBEDDING_MODEL,
-        "llm_provider": settings.LLM_PROVIDER,
+        "llm_provider": effective_provider(),
     }
 
 
@@ -121,9 +121,8 @@ async def health():
 
 @router.get("/llm/providers")
 async def llm_providers():
-    """사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함)"""
-    from app.config import settings
-    return {"success": True, "providers": get_available_providers(), "default": settings.LLM_PROVIDER}
+    """사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다"""
+    return {"success": True, "providers": await get_available_providers(await get_pool()), "default": effective_provider()}
 
 
 # === 인앱 매뉴얼 (「매뉴얼」 탭) ===
