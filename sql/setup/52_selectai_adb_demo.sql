@@ -35,7 +35,7 @@ SET LONG 100000
 -- =============================================================================
 -- 이 한 줄이 안 돌면 아래 select AI 는 전부 ORA-20046 으로 죽는다.
 -- 세션 단위라 접속이 끊기면 다시 실행해야 한다.
-EXEC DBMS_CLOUD_AI.SET_PROFILE('GEMINI_SH_PROFILE');
+EXEC DBMS_CLOUD_AI.SET_PROFILE('OCI_SH_PROFILE');
 
 -- 워밍업 — 첫 호출은 커넥션·TLS·모델 로딩 때문에 느리다. 시연 전에 한 번 흘려보낸다.
 SELECT AI chat 준비됐나요;
@@ -50,7 +50,7 @@ SELECT profile_name, status FROM user_cloud_ai_profiles ORDER BY profile_name;
 -- 1-2. 지금 세션이 쓰는 프로필의 설정 — 특히 object_list 가 무엇을 가리키는지
 SELECT attribute_name, attribute_value
 FROM   user_cloud_ai_profile_attributes
-WHERE  profile_name = 'GEMINI_SH_PROFILE'
+WHERE  profile_name = 'OCI_SH_PROFILE'
 ORDER  BY attribute_name;
 -- ★ object_list 가 ADMIN 을 가리킨다. SH 가 아니다.
 --   ADB 의 SH 는 읽기 전용이라 Annotation 을 못 붙여서 ADMIN 으로 복제했다(51번 §1).
@@ -215,7 +215,7 @@ DECLARE
 BEGIN
     v_result := DBMS_CLOUD_AI.GENERATE(
         prompt       => 'Mouse Pad의 월별 판매량은 얼마인가요',
-        profile_name => 'GEMINI_SH_PROFILE',   -- 세션 설정과 무관하게 매번 지정
+        profile_name => 'OCI_SH_PROFILE',   -- 세션 설정과 무관하게 매번 지정
         action       => 'showsql');
     DBMS_OUTPUT.PUT_LINE(v_result);
 END;
@@ -245,7 +245,7 @@ SELECT AI showsql 가장 많이 팔린 상위 5개 제품의 이름과 판매량
 --   → 키를 재발급해 51번 §3 의 GROQ_CRED 만 다시 만든다.
 
 -- 7-3. 원래 프로필로 복귀
-EXEC DBMS_CLOUD_AI.SET_PROFILE('GEMINI_SH_PROFILE');
+EXEC DBMS_CLOUD_AI.SET_PROFILE('OCI_SH_PROFILE');
 
 -- 7-4. 최근에 어떤 SQL 이 돌았나 (앱의 「실행 쿼리 확인」 패널과 같은 소스)
 SELECT sql_id, ROUND(elapsed_time/1000) AS elapsed_ms, executions, sql_text

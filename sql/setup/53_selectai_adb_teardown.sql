@@ -7,9 +7,9 @@
 --
 -- ▣ 위험도 순서 (위가 안전)
 --   §1 AI 프로필 삭제        — 되돌리기 쉽다 (51번 §4 재실행)
---   §2 크리덴셜 삭제         — 되돌리려면 API 키가 다시 필요하다
+--   §2 리소스 주체 회수      — 기본 주석. ADMIN 소유라 다른 스키마(PAF 실습 등)는 그대로다
 --   §3 Annotation 제거       — 되돌리기 쉽다 (51번 §5 재실행)
---   §4 네트워크 ACL 회수     — 다른 기능(다른 프로필·DBMS_CLOUD 호출)도 같이 막힐 수 있다
+--   §4 네트워크 ACL          — OCI GenAI 는 ACL 을 안 만들었으니 회수할 것이 없다(옛 Gemini ACE 정리는 주석)
 --   §5 ADMIN 복제 테이블 삭제 — ⚠ 기본으로 주석 처리했다. 아래 경고를 읽고 직접 해제할 것
 --
 -- ⚠ 이 DB 를 앱(db26ai-demo)이 함께 쓰고 있다면 앱도 같이 망가진다.
@@ -26,17 +26,12 @@ SET DEFINE OFF
 -- =============================================================================
 SELECT profile_name, status FROM user_cloud_ai_profiles ORDER BY profile_name;
 
-SELECT credential_name, username, enabled
-FROM   user_credentials
-WHERE  credential_name IN ('GEMINI_CRED');
+SELECT owner, credential_name, enabled
+FROM   all_credentials
+WHERE  credential_name = 'OCI$RESOURCE_PRINCIPAL';
 
 SELECT COUNT(*) AS display_annotations
 FROM   user_annotations_usage WHERE annotation_name = 'DISPLAY';
-
-SELECT host, principal, privilege
-FROM   dba_host_aces
-WHERE  host IN ('generativelanguage.googleapis.com')
-ORDER  BY host, privilege;
 
 
 -- =============================================================================
@@ -51,8 +46,8 @@ END;
 
 -- 하나씩 지운다. 한 블록에 묶으면 첫 실패가 나머지를 막는다.
 BEGIN
-    DBMS_CLOUD_AI.DROP_PROFILE(profile_name => 'GEMINI_SH_PROFILE');
-EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('GEMINI_SH_PROFILE: ' || SQLERRM);
+    DBMS_CLOUD_AI.DROP_PROFILE(profile_name => 'OCI_SH_PROFILE');
+EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('OCI_SH_PROFILE: ' || SQLERRM);
 END;
 /
 
@@ -61,14 +56,10 @@ SELECT profile_name FROM user_cloud_ai_profiles ORDER BY profile_name;
 
 
 -- =============================================================================
--- §2. 크리덴셜 삭제
---     ※ 되돌리려면 API 키를 다시 구해야 한다. 키를 잃어버렸다면 여기서 멈춘다.
+-- §2. 리소스 주체 회수 — 기본 비활성 (ADMIN 으로, 이 스키마에 준 것만 거둔다)
+--     OCI$RESOURCE_PRINCIPAL 자체는 ADMIN 소유이고 다른 스키마(PAF 실습 SAILAB 등)도 쓴다 — 지우지 않는다.
 -- =============================================================================
-BEGIN
-    DBMS_CLOUD.DROP_CREDENTIAL(credential_name => 'GEMINI_CRED');
-EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('GEMINI_CRED: ' || SQLERRM);
-END;
-/
+-- EXEC DBMS_CLOUD_ADMIN.DISABLE_RESOURCE_PRINCIPAL(username => '<앱 스키마>');
 
 
 -- =============================================================================
@@ -108,28 +99,17 @@ FROM   user_annotations_usage WHERE annotation_name = 'DISPLAY';
 
 
 -- =============================================================================
--- §4. 네트워크 ACL 회수
---     ⚠ 같은 호스트를 쓰는 다른 프로필·DBMS_CLOUD 호출도 함께 막힌다.
---       이 ADB 에서 Gemini 를 다른 용도로도 쓰고 있다면 건너뛴다.
+-- §4. 네트워크 ACL — OCI Generative AI 는 ACL 을 쓰지 않는다. 회수할 것이 없다.
+--     2026-11-28 전 Gemini 구성(generativelanguage.googleapis.com ACE)이 남은 DB 라면 ADMIN 으로 한 번 정리한다:
 -- =============================================================================
-BEGIN
-    DBMS_NETWORK_ACL_ADMIN.REMOVE_HOST_ACE(
-        host       => 'generativelanguage.googleapis.com',
-        ace        => xs$ace_type(
-                          privilege_list => xs$name_list('connect','resolve'),
-                          principal_name => USER,
-                          principal_type => xs_acl.ptype_db),
-        remove_empty_acl => TRUE);
-EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('gemini ace: ' || SQLERRM);
-END;
-/
-
-SELECT host, principal, privilege
-FROM   dba_host_aces
-WHERE  host IN ('generativelanguage.googleapis.com')
-ORDER  BY host, privilege;
--- 기대: 0행. 남아 있다면 위 privilege 목록이 실제 부여분과 달랐던 것이다
---       (예: 과거에 'http' 로 부여된 ACE 는 여기서 안 지워진다 → §0 결과를 보고 맞춰 지운다)
+-- BEGIN
+--     DBMS_NETWORK_ACL_ADMIN.REMOVE_HOST_ACE(
+--         host => 'generativelanguage.googleapis.com',
+--         ace  => xs$ace_type(privilege_list => xs$name_list('http'), principal_name => '<앱 스키마>', principal_type => xs_acl.ptype_db),
+--         remove_empty_acl => TRUE);
+-- END;
+-- /
+-- 회사 ADB 의 그 ACE 는 connect/resolve 가 아니라 'http' 하나로 부여돼 있었다(4-36 · 03g).
 
 
 -- =============================================================================

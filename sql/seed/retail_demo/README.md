@@ -8,7 +8,7 @@
 | 01 | `01_tables.sql` | 테이블 4 + 인덱스 + COMMENT |
 | 02 | `02_data.sql` | 합성 데이터 — 매장 120 · 제품 60 · 진열 3,000(진열위치 **미입력 30%**) · 매출 60,000(1년). `DBMS_RANDOM.SEED(26)` 로 재현 |
 | 03 | `03_annotations.sql` | Display Annotation(DROP 후 ADD). **정본은 `web/src/lib/annotations.ts` 의 RETAIL 세트** — 앱 「스키마·Annotation」 탭과 같은 내용 |
-| 04 | `04_profile.sql` | `RETAIL_DEMO_PROFILE` (GEMINI_CRED 재사용, 4 테이블, annotations/comments/conversation, embedding_model) |
+| 04 | `04_profile.sql` | `RETAIL_DEMO_PROFILE` (OCI GenAI 리소스 주체 · Llama 3.3 · 오사카, 4 테이블, annotations/comments/conversation, embedding_model cohere.embed-v4.0) — 구획은 `OCI_SH_PROFILE` 에서 읽는다 |
 | 05 | `05_presets.sql` | 예시 질문 10건(`%RETAIL%` 패턴 — 이 프로필에서만 보인다). "미입력 제외" 변형 포함 |
 | 09 | `09_teardown.sql` | 전부 원복 |
 

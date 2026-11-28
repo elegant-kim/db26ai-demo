@@ -7,10 +7,10 @@
 --
 -- ▣ 이 스크립트가 끝나면 만들어져 있는 것
 --   1. ADMIN 스키마에 SH 샘플 8개 테이블 복제본 + PK/FK + 통계
---   2. 네트워크 ACL 1건 — generativelanguage.googleapis.com
---   3. 크리덴셜 1개    — GEMINI_CRED
---   4. AI 프로필 1개   — GEMINI_SH_PROFILE (실행 계정의 SH 8개 테이블을 본다)
---      (Groq 는 2026-10-11 제거 — 5개월간 ORA-20404 로 불통이었고 임베딩 API 가 없어 FEEDBACK 도 못 쓴다)
+--   2. OCI Generative AI 를 키 없이 부를 권한 — 리소스 주체(OCI$RESOURCE_PRINCIPAL). 네트워크 ACL 은 필요 없다
+--   3. 크리덴셜 없음   — 리소스 주체를 쓴다 (API 서명 키로 갈 때만 §3 주석 블록)
+--   4. AI 프로필 1개   — OCI_SH_PROFILE (OCI GenAI Llama 3.3 70B · ap-osaka-1, 실행 계정의 SH 8개 테이블을 본다)
+--      (2026-11-28 Gemini 에서 전환 — 선불 크레딧 소진 HTTP 402 · 오류문 키 누출. Groq 는 2026-10-11 제거)
 --   5. Display Annotation 59건 (한국어 설명 → LLM 프롬프트에 그대로 실린다)
 --   6. §6 검증 쿼리가 위 다섯 가지를 한 번에 확인해 준다
 --
@@ -19,9 +19,9 @@
 --   Annotation 시연(§5, 52번 §4)을 하려면 쓰기 가능한 스키마로 복제해야 한다.
 --   그래서 프로필의 object_list 도 ADMIN 을 가리킨다. §1 을 §4 보다 먼저 실행하는 이유다.
 --
--- ⚠ 시크릿 : <...> 는 자리표시자다. 이 저장소는 GitHub 공개다.
---            <GOOGLE_API_KEY> → https://aistudio.google.com/apikey
---            값을 채운 사본은 sql/setup/_private/ (gitignore) 에 두고 거기서 실행한다.
+-- ⚠ 자리표시자 : 리소스 주체라 이 스크립트에 키가 없다. <GENAI_COMPARTMENT_OCID> 만 채운다 — GenAI 정책이 걸린 구획
+--            (이 테넌시는 ksh_ai_comp). 비우면 PDB 의 구획으로 호출돼 권한 오류가 난다. 이 저장소는 GitHub 공개다 —
+--            API 서명 키(§3 주석)를 쓸 때는 값을 채운 사본을 sql/setup/_private/ (gitignore) 에 두고 거기서 실행한다.
 --
 -- ⚠ ADB 전용 : 온프레미스·Base DB 는 DBMS_CLOUD 계열이 기본 탑재가 아니라 수동 설치가
 --            필요하다(26ai 23.7+ 동봉 스크립트 → C##CLOUD$SERVICE + 인증서 wallet).
@@ -110,51 +110,52 @@ END;
 
 
 -- =============================================================================
--- §2. 네트워크 ACL — DB 가 LLM 엔드포인트로 아웃바운드 호출을 할 수 있게 한다
---     없으면 GENERATE 호출이 ORA-24247 (network access denied) 로 죽는다.
+-- §2. OCI Generative AI 권한 — 리소스 주체(키 없음)
+--     네트워크 ACL 은 필요 없다 (Oracle 문서: "Network ACL privileges are not required for OCI Generative AI").
 -- =============================================================================
--- 아웃바운드에 필요한 권한은 connect(접속) 과 resolve(DNS) 두 개다.
--- (참고: 'http' 는 XDB 인바운드용이라 여기서는 불필요하다.)
+-- 전제(OCI 쪽, 한 번): ADB 를 담는 동적 그룹 + 정책
+--   "allow dynamic-group <그룹> to use generative-ai-family in compartment <GenAI 구획>"
+--   이 테넌시는 PAF 실습의 동적 그룹 paf-adb-dg · 정책 paf-lab-policy(ksh_ai_comp)가 그 역할을 한다 (2026-11-28 확인).
+-- DB 쪽: ADMIN 이 리소스 주체를 켜고 앱 스키마에 나눠 준다. 2026-11-28 DEMO26AI 는 아래 한 줄로 바로 됐다:
+--   EXEC DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => 'DEMO26AI');
 
 BEGIN
-    DBMS_NETWORK_ACL_ADMIN.APPEND_HOST_ACE(
-        host => 'generativelanguage.googleapis.com',
-        ace  => xs$ace_type(
-            privilege_list => xs$name_list('connect','resolve'),
-            principal_name => USER,
-            principal_type => xs_acl.ptype_db));
+    IF USER = 'ADMIN' THEN
+        DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL();
+        DBMS_OUTPUT.PUT_LINE('ADMIN 에 리소스 주체를 켰다');
+    ELSE
+        DBMS_OUTPUT.PUT_LINE('ADMIN 세션에서 한 번: EXEC DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => ''' || USER || ''');');
+    END IF;
+EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('리소스 주체: ' || SQLERRM);
 END;
 /
 
 
 -- =============================================================================
--- §3. 크리덴셜 — LLM API 키를 DB 안에 보관한다
---     OpenAI 호환 엔드포인트는 username 에 아무 라벨, password 에 API 키를 넣는다.
+-- §3. 크리덴셜 — 리소스 주체면 만들 것이 없다 (OCI$RESOURCE_PRINCIPAL 은 ADMIN 소유, §2 가 부여)
 -- =============================================================================
-
--- 3-1. 기존 크리덴셜 제거 (없으면 사유를 찍고 넘어간다 — 조용히 삼키지 않는다)
-
-BEGIN
-    DBMS_CLOUD.DROP_CREDENTIAL(credential_name => 'GEMINI_CRED');
-EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('GEMINI_CRED drop skip: ' || SQLERRM);
-END;
-/
-
--- 3-2. 생성
-BEGIN
-    DBMS_CLOUD.CREATE_CREDENTIAL(
-        credential_name => 'GEMINI_CRED',
-        username        => 'GEMINI',
-        password        => '<GOOGLE_API_KEY>');
-END;
-/
+SELECT owner, credential_name, enabled FROM all_credentials WHERE credential_name = 'OCI$RESOURCE_PRINCIPAL';
+-- 기대: 1행 (owner ADMIN). 없으면 §2 를 ADMIN 으로 실행한다.
+--
+-- 리소스 주체를 못 쓰는 환경이면 OCI API 서명 키로 만들고 §4 의 credential_name 을 바꾼다
+-- (값을 채운 사본은 sql/setup/_private/ — 공개 저장소에 키를 올리지 않는다):
+-- BEGIN
+--     DBMS_CLOUD.CREATE_CREDENTIAL(
+--         credential_name => 'OCI_GENAI_CRED',
+--         user_ocid       => '<USER_OCID>',
+--         tenancy_ocid    => '<TENANCY_OCID>',
+--         private_key     => '<PRIVATE_KEY_PEM_BODY>',
+--         fingerprint     => '<FINGERPRINT>');
+-- END;
+-- /
 
 
 -- =============================================================================
 -- §4. AI 프로필 — "어느 LLM 이 어느 테이블을 보는가"의 정의
 -- =============================================================================
--- provider "openai" + provider_endpoint 조합이 이 데모의 핵심이다.
--- Gemini 는 OpenAI 호환 API 를 내주므로, OCI GenAI 를 쓰지 않고도 붙는다.
+-- provider "oci" + region 조합. 한국 리전엔 GenAI 가 없어 가장 가까운 ap-osaka-1 을 쓴다.
+-- 2026-11-28 실측(한국어 NL2SQL 5문항 — 생성 SQL 실행 성공 / 평균 생성 시간):
+--   Llama 3.3 70B 5/5 · 2.7초 | gpt-oss-120b 5/5 · 4.2초 | Cohere Command A 4/5 · 4.7초 → 기본은 Llama
 --
 -- 속성 4개가 프롬프트 품질을 좌우한다 (52번 §4 에서 효과를 눈으로 확인한다):
 --   annotations  : ALTER TABLE ... ANNOTATIONS 로 붙인 한국어 설명을 프롬프트에 포함
@@ -162,24 +163,26 @@ END;
 --   constraints  : PK/FK 를 포함 → 조인 키를 추측하지 않게 된다
 --   conversation : 직전 문답을 프롬프트에 누적 → 멀티턴("그 중 상위 3개는?")이 된다
 --   embedding_model : DBMS_CLOUD_AI.FEEDBACK(답변 피드백 → <프로필>_FEEDBACK_VECINDEX) 이 쓰는 임베딩 모델.
---                  OpenAI 호환 프로바이더는 이게 없으면 ORA-20048 (2026-09-30 실측). Gemini 는 gemini-embedding-001
+--                  없으면 ORA-20048 (2026-09-30 실측). OCI 는 cohere.embed-v4.0 (오사카, FEEDBACK 4.2초 실측)
 
 -- 4-1. 기존 프로필 제거 — 반드시 하나씩. 한 블록에 묶으면 첫 실패가 나머지를 막는다.
 BEGIN
-    DBMS_CLOUD_AI.DROP_PROFILE(profile_name => 'GEMINI_SH_PROFILE');
-EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('GEMINI_SH_PROFILE drop skip: ' || SQLERRM);
+    DBMS_CLOUD_AI.DROP_PROFILE(profile_name => 'OCI_SH_PROFILE');
+EXCEPTION WHEN OTHERS THEN DBMS_OUTPUT.PUT_LINE('OCI_SH_PROFILE drop skip: ' || SQLERRM);
 END;
 /
 
--- 4-3. Google Gemini 2.5 Flash
+-- 4-2. OCI Generative AI — Llama 3.3 70B (오사카, 리소스 주체)
 BEGIN
     DBMS_CLOUD_AI.CREATE_PROFILE(
-        profile_name => 'GEMINI_SH_PROFILE',
+        profile_name => 'OCI_SH_PROFILE',
         attributes   => '{
-            "provider": "openai",
-            "credential_name": "GEMINI_CRED",
-            "model": "gemini-3.8-flash",
-            "provider_endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/v1",
+            "provider": "oci",
+            "credential_name": "OCI$RESOURCE_PRINCIPAL",
+            "region": "ap-osaka-1",
+            "oci_compartment_id": "<GENAI_COMPARTMENT_OCID>",
+            "model": "meta.llama-3.3-70b-instruct",
+            "oci_apiformat": "GENERIC",
             "object_list": [
               {"owner": "' || USER || '","name":"CHANNELS"},
               {"owner": "' || USER || '","name":"COSTS"},
@@ -194,7 +197,7 @@ BEGIN
             "comments": true,
             "constraints": true,
             "conversation": true,
-            "embedding_model": "gemini-embedding-001"
+            "embedding_model": "cohere.embed-v4.0"
         }');
 END;
 /
@@ -330,34 +333,24 @@ ORDER  BY table_name;
 --   CHANNELS 5 · COUNTRIES 23 · PRODUCTS 72 · PROMOTIONS 503 · TIMES 1,826
 --   COSTS 82,112 · CUSTOMERS 55,500 · SALES 918,843
 
--- 6-2. 네트워크 ACL
-SELECT host, principal, privilege
-FROM   dba_host_aces
-WHERE  host IN ('generativelanguage.googleapis.com')
-ORDER  BY host, privilege;
--- 기대: CONNECT · RESOLVE (principal = 실행 계정), 2행.
---   ※ 이 데모 ADB 에는 과거 작업 때문에 HTTP 도 함께 부여돼 있어 6행이 나온다.
---     HTTP 는 XDB 인바운드용이라 아웃바운드 호출과 무관하다 — 있어도 문제 없다.
+-- 6-2. 리소스 주체 (OCI GenAI 는 네트워크 ACL 이 필요 없다)
+SELECT owner, credential_name, enabled
+FROM   all_credentials
+WHERE  credential_name = 'OCI$RESOURCE_PRINCIPAL';
+-- 기대: 1행, owner ADMIN, enabled TRUE. 실행 계정이 ADMIN 이 아니면 §2 의 부여가 있어야 보인다.
 
--- 6-3. 크리덴셜
-SELECT credential_name, username, enabled
-FROM   user_credentials
-WHERE  credential_name IN ('GEMINI_CRED')
-ORDER  BY credential_name;
--- 기대: 1행, enabled=TRUE
--- ⚠ enabled=TRUE 는 "키가 유효하다"는 뜻이 아니다. 키가 만료돼도 TRUE 로 보인다.
---   실제 유효성은 6-6 의 호출로만 확인된다.
+-- 6-3. (크리덴셜 — 리소스 주체를 쓰면 확인할 것이 없다. API 서명 키로 갔다면 user_credentials 에 1행)
 
 -- 6-4. AI 프로필
 SELECT profile_name, status FROM user_cloud_ai_profiles ORDER BY profile_name;
--- 기대: GEMINI_SH_PROFILE 1행 (앱으로 더 만들었다면 RETAIL_DEMO_PROFILE 등 추가)
+-- 기대: OCI_SH_PROFILE 1행 (앱으로 더 만들었다면 RETAIL_DEMO_PROFILE · OCI_SH_GPTOSS · OCI_CHAT_PROFILE 등 추가)
 
 SELECT profile_name, attribute_name, attribute_value
 FROM   user_cloud_ai_profile_attributes
-WHERE  profile_name = 'GEMINI_SH_PROFILE'
+WHERE  profile_name = 'OCI_SH_PROFILE'
 ORDER  BY attribute_name;
--- 기대: 9행 (provider · credential_name · model · provider_endpoint · object_list
---             · annotations · comments · constraints · conversation)
+-- 기대: 12행 (provider · credential_name · region · oci_compartment_id · model · oci_apiformat · object_list
+--             · annotations · comments · constraints · conversation · embedding_model)
 
 -- 6-5. Annotation — 개수와 중복 여부
 SELECT COUNT(*) AS display_annotations
@@ -379,12 +372,13 @@ DECLARE
 BEGIN
     v_result := DBMS_CLOUD_AI.GENERATE(
         prompt       => '고객이 몇 명인가요',
-        profile_name => 'GEMINI_SH_PROFILE',
+        profile_name => 'OCI_SH_PROFILE',
         action       => 'showsql');
     DBMS_OUTPUT.PUT_LINE(v_result);
 END;
 /
 -- 기대: "ADMIN"."CUSTOMERS" 를 세는 SELECT 문.
--- ORA-20404 (Object not found - bearer://...) 가 나오면 API 키가 잘못된 것이다 →
---   §3 에서 해당 크리덴셜만 다시 만든다. ACL 문제가 아니다(6-2 가 이미 통과했으므로).
--- ORA-24247 이 나오면 ACL 문제다 → §2 를 다시 본다.
+-- HTTP 401/404 류(Authorization failed · NotAuthorizedOrNotFound) 면 OCI 쪽 권한이다 →
+--   동적 그룹이 이 ADB 를 담는지, 정책이 oci_compartment_id 의 구획에 걸렸는지 본다(§2 전제).
+-- 크리덴셜이 없다는 오류면 리소스 주체가 이 계정에 안 내려온 것이다 → 6-2 · §2.
+-- 정책을 바꾼 직후에는 토큰이 최대 2시간 캐시된다 (Oracle 문서).
