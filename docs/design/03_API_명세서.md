@@ -211,7 +211,7 @@
 ### `DemoTeamRequest`
 
 ```python
-    base_profile: str = 'GEMINI_SH_PROFILE'
+    base_profile: str = 'OCI_SH_PROFILE'
 ```
 
 ### `DualityCompareRequest`

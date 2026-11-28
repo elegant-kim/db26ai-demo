@@ -328,14 +328,13 @@ Oracle AWR(Automatic Workload Repository) HTML 리포트를 업로드하면, AI�
 
 ## 7. 공통 기능
 
-### 7.1 LLM 제공자 (5개)
+### 7.1 LLM 제공자
 
-AWR 분석, RAG 답변 생성 등에서 사용할 LLM 제공자를 선택할 수 있습니다.
+AWR 분석, RAG 답변 생성 등에서 사용할 LLM 제공자입니다. 기본은 **OCI Generative AI** — 앱에 키가 없고 DB 의 Select AI chat 프로필(`OCI_CHAT_PROFILE`, 리소스 주체)을 거칩니다(2026-11-28 Gemini 대체, Groq 는 2026-10-11 제거). 나머지는 `.env` 에 키가 있을 때만 목록에 뜹니다.
 
 | 제공자 | 모델 | 최대 입력 |
 |--------|------|----------|
-| Groq | Llama 3.3 70B | 12,000자 |
-| Google | Gemini 2.5 Flash | 80,000자 |
+| OCI Generative AI (기본) | gpt-oss-120b (`OCI_CHAT_PROFILE`) | 80,000자 |
 | OpenAI | GPT-4o | 50,000자 |
 | Anthropic | Claude Sonnet 4 | 80,000자 |
 | xAI | Grok-3 | 50,000자 |

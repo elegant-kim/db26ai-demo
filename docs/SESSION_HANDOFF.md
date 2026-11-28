@@ -1,7 +1,7 @@
 # db26ai-demo — 세션 핸드오프
 
 > **목적:** 새 대화창에서, 또는 몇 달 뒤에 다시 열었을 때 **끊김 없이 이어가기 위한 인수인계.**
-> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 이어서 **SSH 키 복구(직렬 콘솔) + 운영 배포 — 4-39**: 운영도 OCI 로 동작. 열린 것: Gemini 잔재 삭제·키 폐기(과제 13·16) · 아침 헬스 적체 재발 방지(과제 14) · 잔재 빈 표(과제 15). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
+> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 이어서 **SSH 키 복구(직렬 콘솔) + 운영 배포 — 4-39**: 운영도 OCI 로 동작. 마지막으로 **Gemini 잔재 삭제 — 4-40**(프로필 2·크리덴셜·ACE·`.env` 의 Google 키·잔재 빈 표). 열린 것: 누출된 Google 키 폐기(과제 13, 사용자) · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
 > **함께 읽기:** `CLAUDE.md`(자동 로드) · `docs/개발노하우.md`(자동 로드) · `docs/ROADMAP.md`(작업 계획)
 >
 > **이 파일이 존재하는 이유:** 2026-04에 멈춘 이 프로젝트를 2026-09에 다시 열었을 때,
@@ -51,7 +51,7 @@ tail -f db26ai.log
 | **운영 서버** | OCI VM `ksh-vm-demo-01` — https://193-122-126-219.sslip.io (systemd `db26ai` + Caddy). Mac 은 개발 전용 |
 | **Wallet** | Mac `~/Dev/Wallets/Wallet_kshatp01` · VM `/opt/db26ai/wallet` |
 | **SH 샘플** | SALES 918,843 · CUSTOMERS 55,500 · COSTS 82,112 · TIMES 1,826 · PROMOTIONS 503 · PRODUCTS 72 · COUNTRIES 23 · CHANNELS 5 |
-| **Select AI 프로필** | OCI Generative AI(provider=oci, OCI$RESOURCE_PRINCIPAL, ap-osaka-1) — `OCI_SH_PROFILE`(Llama 3.3 70B, 기본) · `OCI_SH_GPTOSS`(gpt-oss-120b) · `OCI_SH_COHERE`(Command A) · `RETAIL_DEMO_PROFILE`(Llama) · `OCI_CHAT_PROFILE`(앱 chat, gpt-oss-120b, max_tokens 16000). 임베딩 cohere.embed-v4.0. 옛 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`·`GEMINI_CRED` 는 삭제 확인 대기(과제 16) |
+| **Select AI 프로필** | OCI Generative AI(provider=oci, OCI$RESOURCE_PRINCIPAL, ap-osaka-1) — `OCI_SH_PROFILE`(Llama 3.3 70B, 기본) · `OCI_SH_GPTOSS`(gpt-oss-120b) · `OCI_SH_COHERE`(Command A) · `RETAIL_DEMO_PROFILE`(Llama) · `OCI_CHAT_PROFILE`(앱 chat, gpt-oss-120b, max_tokens 16000). 임베딩 cohere.embed-v4.0. 옛 Gemini 프로필·크리덴셜·ACE 는 2026-11-28 삭제(4-40) — 크리덴셜은 ADMIN 소유 `OCI$RESOURCE_PRINCIPAL` 하나, 네트워크 ACL 은 필요 없다 |
 | **Vector Store** | 문서 2개(`SQL작성가이드.pdf` 79청크 · `현대Card개인회원약관.pdf` 101청크) · 청크 180 · **임베딩 180/180 (768차원)** |
 | **ONNX 모델** | `MULTILINGUAL_E5_BASE`(768, 사용 중) · `MULTILINGUAL_E5_SMALL`(384) |
 | **임베딩 설정** | `database` / `MULTILINGUAL_E5_BASE` |
@@ -674,6 +674,16 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 **배포**: `/opt/db26ai/deploy.sh` — af0929a → 9a39138. VM `.env` 는 그대로(LLM_PROVIDER=google 이 oci 로 읽힌다). 운영 안에서 실측: providers oci/gpt-oss-120b · 프로필 목록에 SAILAB 없음 · NL2SQL 기본 OCI_SH_PROFILE(채널 5) · RAG 3.8초 · 실제 AWR 28.6초(분야 7·조치 7).
 **남은 것**: infra `terraform.tfvars` 의 `ssh_public_key` 를 새 키로(먼저 `ignore_changes` 에 `metadata["ssh_authorized_keys"]`) · Gemini 잔재·VM/Mac `.env` 의 `GOOGLE_*` 삭제(과제 16, 사용자 확인) · 키를 Mac 밖에도 백업.
 
+## 4-40. Gemini 잔재 삭제 (2026-11-28, Opus 5.5) — 사용자 요청
+
+**DB(DEMO26AI)**: `DBMS_CLOUD_AI.DROP_PROFILE(force)` 로 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE` — 각 프로필의 SQL 번역 프로필 `AI$GEMINI_*` 도 같이 사라졌다 · `DBMS_CLOUD.DROP_CREDENTIAL('GEMINI_CRED')`(누출된 키가 든 것) · 이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행, 과제 15)는 PURGE 없이 `DROP TABLE` — 휴지통에 있어 `FLASHBACK TABLE … TO BEFORE DROP` 으로 되살릴 수 있다. 지운 뒤 이름에 GEMINI 가 든 객체 0, 크리덴셜은 ADMIN 소유 `OCI$RESOURCE_PRINCIPAL` 뿐.
+손대지 않은 것: 이력 `AI_QUERY_LOG` 의 Gemini 행 90건(기록이다) · 프리셋·Agent(Gemini 를 안 쓴다) · `AI_FEEDBACK_LOG`(Gemini 행 없음).
+**ADMIN**: OCI 콘솔 → Database actions → SQL(콘솔에 로그인돼 있으면 ADMIN 워크시트가 암호 없이 열린다 — 4-36 Groq 때와 같은 길)에서 `DBMS_NETWORK_ACL_ADMIN.REMOVE_HOST_ACE(host => 'generativelanguage.googleapis.com', ace => xs$ace_type(privilege_list => xs$name_list('http'), principal_name => 'DEMO26AI', principal_type => xs_acl.ptype_db), remove_empty_acl => TRUE)` → DEMO26AI 의 ACE 0건.
+**.env**: Mac·VM 둘 다 `GOOGLE_API_KEY`·`GOOGLE_MODEL`(+ `# Google Gemini` 주석) 삭제, `LLM_PROVIDER=google` → `oci`. **VM 은 `EMBEDDING_API_URL`·`EMBEDDING_API_KEY` 에도 Google 값이 있었다**(`EMBEDDING_SOURCE=database` 라 쓰이지는 않았다) — 비웠다. 세 자리(Mac GOOGLE · VM GOOGLE · VM EMBEDDING)는 모두 **같은 키 하나**였다(값은 찍지 않고 sha256 으로만 비교). VM 은 `systemctl restart db26ai`.
+**운영 확인**: health ok · `profile_count` 4 · providers oci/gpt-oss-120b · 임베딩 database(외부 API 미설정) · 크리덴셜 표 = OCI$RESOURCE_PRINCIPAL 하나 · showsql(OCI_SH_PROFILE) 2.5초. 화면(SSH 터널로 운영 앱을 로컬에서 열어 봄 — Caddy basic_auth 를 거치지 않는다)의 프로필 셀렉트 = OCI_SH_COHERE · OCI_SH_GPTOSS · **OCI_SH_PROFILE(기본)** · RETAIL_DEMO_PROFILE.
+**Mac 기본 체크아웃** `~/Dev/db26ai-demo` 는 af0929a 에 머물러 있었다(이날 커밋은 전부 워크트리에서 `HEAD:main` 으로 push). 그 코드는 `LLM_PROVIDER=oci` 를 모른다(제공자 표에 google 만) → fast-forward 했다.
+**남은 것**: 누출된 Google 키 **폐기**(AI Studio, 사용자 — 과제 13). 앱·DB·`.env` 어디에도 이제 그 키가 없다.
+
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
 `app/presets.py` + `GET/POST/PUT/DELETE /api/nl2sql/presets` · `sql/setup/72_poc_prompt_preset_seed.sql`(옛 하드코딩 27건 → `%SH%` 14 · `%SSB%` 10 · NULL 3, 표가 비어 있을 때만).
@@ -762,10 +772,10 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | ~~10~~ | ~~Groq 프로바이더 제거~~ **해소** — 2026-10-11 승인 후 실행(4-36). 원문: 소스: `app/llm_client.py` groq 항목 · `app/config.py` GROQ_* · `app/profiles.py` 프로바이더 힌트/엔드포인트 표 · `app/feature_registry.py` 문구 · `stores/nl2sql.ts` PREFER · `.env.example` · `sql/setup/51·53` · `tests` TestCompareProfiles · 가이드 01·04. DB: `DROP_PROFILE GROQ_SH_PROFILE` · `DROP_CREDENTIAL GROQ_CRED` · `api.groq.com` ACL | 4-35 |
 | 11 | **VM 시크릿 위치** — `.env`·Wallet 이 `/opt/db26ai/app`(git clone 폴더) 안에 평문. 1단계 저장소 밖 + systemd `EnvironmentFile`, 2단계 OCI Vault + Instance Principal(이미 Vault 에 DEMO26AI 암호가 있다), 3단계 IAM 토큰 인증으로 DB 암호 자체를 없애기 | 4-35 |
 | ~~12~~ | **해소(4-39, 2026-11-28)** — 직렬 콘솔로 새 키 등록, 배포 재개. 원문: **VM SSH 키 분실 → 운영 배포·재기동·로그 불가** — 옛 Mac 포맷(10/27)과 함께 `ksh_oci_rsa` 개인키가 사라졌고 Cloud Shell 에도 사본이 없다. 11/2 새 키 `~/.ssh/ksh_oci_rsa` 를 만들었으나 Bastion 은 테넌시 한도 초과로 못 만들어 미등록(11/28 에도 `Permission denied`). 복구 길: 직렬 콘솔(Console connection → Launch Cloud Shell connection → 재부팅해 GRUB 에서 `init=/bin/bash` → `load_policy -i` · `mount -o remount,rw /` · `~opc/.ssh/authorized_keys` 에 공개키 추가 → `reboot -f`). 뒤이어 infra `terraform.tfvars` 의 `ssh_public_key` 도 새 키로(먼저 `ignore_changes` 에 `metadata["ssh_authorized_keys"]`) | 4-37 |
-| ~~13~~ | ~~Gemini 선불 크레딧 소진(HTTP 402) → LLM 기능 전부 정지~~ **해소** — OCI Generative AI 로 대체(4-38). 남은 일은 누출된 Google 키 **폐기**(AI Studio, 사용자) — 앱은 더 이상 그 키를 안 쓴다 | 4-38 |
+| ~~13~~ | ~~Gemini 선불 크레딧 소진(HTTP 402) → LLM 기능 전부 정지~~ **해소** — OCI Generative AI 로 대체(4-38). 남은 일은 누출된 Google 키 **폐기**(AI Studio, 사용자) — 앱·DB·`.env` 에서는 4-40 에서 전부 지웠다 | 4-38 |
 | 14 | **아침 헬스 적체** — DB 자동 정지(평일 19~09시·주말) 동안 열린 탭의 `/api/health` 가 풀 대기열에 무한정 쌓였다가 09시에 FIFO 로 풀리며 몇 시간 막힌다(11/2 주말치 약 1.7만 건, 평일 밤치 약 3천 건은 1시간 안팎에 풀림 — 10/13·10/20·10/21·10/30·11/2·11/4·11/24). 원인: `app/database.py` 풀이 getmode 기본 WAIT(대기 상한 없음)이고 `pool.call_timeout` 은 AsyncConnectionPool 에 없는 속성이라 효과가 없다. 재발 방지 = 풀 TIMEDWAIT + wait_timeout · health 를 커넥션 하나에 단일 비행 · 프론트는 응답 대기 중이면 폴링 건너뛰고 health 재시도 안 함. 배포는 과제 12 뒤. 그동안은 콘솔 Reboot | 4-37 |
-| 15 | 이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제 — 사용자 확인 대기 | 4-37 |
-| 16 | **Gemini 잔재 삭제** — 프로필 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`, 크리덴셜 `GEMINI_CRED`(누출된 키가 들어 있다), ACE `generativelanguage.googleapis.com`(ADMIN), `.env` 의 `GOOGLE_*`(Mac·VM). 운영 VM 이 옛 코드인 동안은 운영의 기본 프로필이 GEMINI_SH 라, 지우면 운영 NL2SQL 기본이 다른 프로필로 바뀐다 — 사용자 확인 대기 | 4-38 |
+| ~~15~~ | ~~이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제~~ **해소(4-40)** — PURGE 없이 DROP(휴지통) | 4-37 |
+| ~~16~~ | **해소(4-40, 2026-11-28)** — 프로필 2·크리덴셜·ACE·`.env` 의 Google 키(Mac·VM, VM 은 `EMBEDDING_API_*` 도) 삭제, 운영 기본은 OCI_SH_PROFILE. 원문: **Gemini 잔재 삭제** — 프로필 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`, 크리덴셜 `GEMINI_CRED`(누출된 키가 들어 있다), ACE `generativelanguage.googleapis.com`(ADMIN), `.env` 의 `GOOGLE_*`(Mac·VM). 운영 VM 이 옛 코드인 동안은 운영의 기본 프로필이 GEMINI_SH 라, 지우면 운영 NL2SQL 기본이 다른 프로필로 바뀐다 — 사용자 확인 대기 | 4-38 |
 
 ## 7. 새 세션 첫 단계 권장
 

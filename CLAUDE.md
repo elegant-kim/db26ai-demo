@@ -262,7 +262,7 @@ scripts/deploy.sh
 
 ### 임베딩 듀얼 모드
 - **DB 내장 (ONNX)**: `EMBEDDING_SOURCE=database` — `VECTOR_EMBEDDING(model USING text AS data)`
-- **외부 API**: `EMBEDDING_SOURCE=external` — OpenAI 호환 embedding API(`EMBEDDING_API_URL`·`KEY`). 기본 `.env` 는 비어 있어 꺼져 있다 — 원래 Google AI Studio 용이었다(2026-11-28 Gemini 대체 때 손대지 않음)
+- **외부 API**: `EMBEDDING_SOURCE=external` — OpenAI 호환 embedding API(`EMBEDDING_API_URL`·`KEY`). 기본 `.env` 는 비어 있어 꺼져 있다 — 원래 Google AI Studio 용이었고, 운영 VM `.env` 에 남아 있던 Google 값은 2026-11-28 Gemini 잔재 정리 때 비웠다
 - 「내부」 서브탭(임베딩 설정 카드)에서 런타임 전환 가능 (인덱스 모델과 다르면 화면이 경고한다)
 - ⚠ **모델을 바꾸면 벡터 차원이 바뀌고 HNSW 인덱스가 깨진다** — 아래 Critical Notes 참조
 
