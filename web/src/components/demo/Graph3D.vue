@@ -210,8 +210,12 @@ onMounted(async () => {
       .cooldownTime(60000)
       .onNodeClick((n: any) => { emit('nodeClick', n.id) })
       .onBackgroundClick(() => emit('backgroundClick'))
-    graph.d3Force('link')?.distance((l: any) => (l.faint ? 58 : 36))
-    graph.d3Force('charge')?.strength(flat() ? -150 : -110)      // 평면은 비켜 갈 방향이 하나 적다 — 조금 더 민다
+    graph.d3Force('link')?.distance((l: any) => (l.faint ? (flat() ? 44 : 58) : 36))
+    graph.d3Force('charge')?.strength(flat() ? -90 : -110)
+    // 기본으로 들어 있는 '가운데로 모으는 힘'을 뺀다 — 이 힘은 전체 노드의 무게중심을 원점에 맞추려고 매 계산마다 노드를 통째로 옮기는데,
+    // 프로젝트는 고정돼 있어 움직이는 것은 리소스뿐이다. 그래서 리소스가 소속 프로젝트를 떠나 화면 가운데로 끌려가고 소속선만 길게 남았다
+    // (2026-11-30 실측: 리소스 62개의 무게중심 (3,3), 소속선 평균 168 — 설정한 거리는 58). 뼈대가 고정이라 이 힘은 필요도 없다.
+    graph.d3Force('center', null)
     graph.graphData(buildData())
     if (flat()) { graph.cameraPosition({ x: 0, y: 0, z: 620 }, { x: 0, y: 0, z: 0 }); flatControls() }
     else graph.cameraPosition({ x: 0, y: 40, z: 300 })
