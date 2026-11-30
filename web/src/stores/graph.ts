@@ -54,7 +54,7 @@ export const useGraphStore = defineStore('graph', () => {
   function resetData() {
     overview.value = null; resources.value = null
     nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null
-    queryLog.value = []; seeded.value = false; anchorId.value = null
+    queryLog.value = []; seeded.value = false; fullLoaded.value = false; anchorId.value = null
     compareResults.value = {}; graphDef.value = null; manageResult.value = null
   }
   function setSource(s: EnvSource) {
@@ -99,6 +99,7 @@ export const useGraphStore = defineStore('graph', () => {
   const impact = ref<ImpactState | null>(null)
   const queryLog = ref<QueryLog[]>([])
   const seeded = ref(false)
+  const fullLoaded = ref(false)                  // 전체를 한 번 읽었나 — 2D 구성도는 전체가 있어야 그린다
   const anchorId = ref<string | null>(null)      // 새 노드가 이 노드 둘레에서 펼쳐진다
   const includeSystem = ref(false)
   const includeCompartment = ref(false)
@@ -128,7 +129,7 @@ export const useGraphStore = defineStore('graph', () => {
       const r = await getGraphSeed(source.value)
       nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null; anchorId.value = null
       merge(r.nodes, r.edges)
-      seeded.value = true
+      seeded.value = true; fullLoaded.value = false
       log('시작 — 프로젝트와 리소스 수', r, r.nodes.length)
       lastError.value = null
     } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
@@ -173,6 +174,7 @@ export const useGraphStore = defineStore('graph', () => {
       const r = await getGraphFull(source.value, mask.value, { include_system: includeSystem.value, include_compartment: includeCompartment.value })
       anchorId.value = null
       merge(r.nodes, r.edges)
+      fullLoaded.value = true
       log('전체 펼치기 — 모든 리소스와 소속 프로젝트', r, r.nodes.length)
       lastError.value = null
     } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
@@ -216,7 +218,7 @@ export const useGraphStore = defineStore('graph', () => {
   return {
     meta, source, sourceInfo, mask, maskLocked, lastError, busy, init, setSource, setMask,
     overview, resources, loadStatus, projectKeys,
-    nodes, nodeList, edges, selectedId, center, neighbors, impact, queryLog, lastQuery, seeded, anchorId, includeSystem, includeCompartment,
+    nodes, nodeList, edges, selectedId, center, neighbors, impact, queryLog, lastQuery, seeded, fullLoaded, anchorId, includeSystem, includeCompartment,
     seed, expand, showImpact, clearImpact, full,
     compareQueries, compareIndex, compareResults, currentCompare, graphDef, manageResult, loadPgq, compare, manageGraph,
   }
