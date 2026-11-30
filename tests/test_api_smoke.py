@@ -72,7 +72,7 @@ class TestTabsReachable:
         "/api/env/meta",                  # ④ Property Graph (OCI 환경 그래프)
         "/api/env/pgq/queries",
         "/api/productivity/recent-queries",  # ⑤ 개발생산성
-        "/api/env/recent-queries?scope=all",  # ⑤ 생산성 › OCI 환경 모니터링 (2026-12-01)
+        "/api/env/recent-queries?scope=all",  # ⑤ 생산성 › OCI 환경 모니터링 (2026-11-30)
         "/api/llm/providers",             # ⑥ AWR 이 쓰는 LLM 목록
     ])
     def test_GET_200(self, client, path):

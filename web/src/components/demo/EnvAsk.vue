@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * OCI 환경을 자연어로 묻는다 — Select AI 가 문장을 만들고 앱이 실행한다(결과는 시연 모드면 가림). 정본 app/envask.py.
- * 두 화면이 방식 하나씩 쓴다 (2026-12-01):
+ * 두 화면이 방식 하나씩 쓴다 (2026-11-30):
  *   ④ Property Graph › 질문        mode="pgq" — 관계 질문 → SQL/PGQ(GRAPH_TABLE … MATCH). 그래프 기능의 시연
  *   ⑤ 생산성 › OCI 환경 모니터링 › 질문  mode="sql" — 상태 질문(기한 지남·변경·집계) → SQL
  * 그래프에는 표의 COMMENT 같은 설명이 없어 LLM 이 'VM = Instance'·관계 방향을 모른다 — 안내문을 질문 뒤에 붙여 보낸다(화면에 그대로 보인다).

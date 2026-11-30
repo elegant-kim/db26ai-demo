@@ -5,7 +5,7 @@ import { createEnvSource } from '@/lib/envSource'
 import { getEnvChanges, getEnvOverview, getEnvResources, type EnvChanges, type EnvOverview, type EnvResources } from '@/lib/graph'
 
 /**
- * ⑤ 생산성 › OCI 환경 모니터링 상태 (2026-12-01, 옛 Property Graph 「현황」·「변경 이력」 에서 옮김).
+ * ⑤ 생산성 › OCI 환경 모니터링 상태 (2026-11-30, 옛 Property Graph 「현황」·「변경 이력」 에서 옮김).
  * 회사 테넌시 중 내 컴파트먼트를 파악하는 화면이라 기본 출처는 **실제 환경**이다(없으면 샘플). 데이터·API 는 Property Graph 와 같은 /api/env/*.
  * 리소스 목록의 필터는 여기 둔다 — 현황의 프로젝트 행을 누르면 그 프로젝트로 걸러 「리소스」 로 넘어간다.
  */

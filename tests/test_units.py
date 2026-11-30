@@ -348,7 +348,7 @@ class TestEnvAsk:
 
 
 class TestOciMonitorMove:
-    """2026-12-01 — ④ 의 현황·변경 이력이 ⑤ 생산성 › OCI 환경 모니터링으로 옮겨 갔다. 기능 지도의 링크가 없는 서브탭을 가리키면 사람이 길을 잃는다."""
+    """2026-11-30 — ④ 의 현황·변경 이력이 ⑤ 생산성 › OCI 환경 모니터링으로 옮겨 갔다. 기능 지도의 링크가 없는 서브탭을 가리키면 사람이 길을 잃는다."""
 
     def test_기능_지도_링크는_있는_서브탭만_가리킨다(self):
         from urllib.parse import parse_qs, urlparse

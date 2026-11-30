@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * ⑤ 생산성 — Lock-Free Reservations · Priority Transactions, 그리고 2026-12-01 부터 OCI 환경 모니터링(옛 Property Graph 「현황」 을 옮김).
+ * ⑤ 생산성 — Lock-Free Reservations · Priority Transactions, 그리고 2026-11-30 부터 OCI 환경 모니터링(옛 Property Graph 「현황」 을 옮김).
  * 서브탭에 따라 머리글 설명과 「실행 쿼리 확인」 대상이 바뀐다.
  */
 import { computed } from 'vue'

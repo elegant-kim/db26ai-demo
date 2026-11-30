@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * OCI 환경 모니터링 › 현황 — "무엇이 켜져 있나 · 무엇이 남았나" (요청서 화면 1). 옛 Property Graph 「현황」 의 윗부분 (2026-12-01).
+ * OCI 환경 모니터링 › 현황 — "무엇이 켜져 있나 · 무엇이 남았나" (요청서 화면 1). 옛 Property Graph 「현황」 의 윗부분 (2026-11-30).
  * 요약 카드 → 프로젝트별 → 점검 결과. 프로젝트 행을 누르면 그 프로젝트로 걸러 「리소스」 로, 점검 항목의 [그래프] 는 Property Graph 로 넘어간다.
  */
 import { computed, onMounted, watch } from 'vue'

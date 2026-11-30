@@ -19,7 +19,7 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
-// 2026-12-01: Property Graph 의 「현황」·「변경 이력」 은 생산성 › OCI 환경 모니터링으로 옮겼다 — 옛 링크(기능 지도·문서·북마크)를 그쪽으로 보낸다
+// 2026-11-30: Property Graph 의 「현황」·「변경 이력」 은 생산성 › OCI 환경 모니터링으로 옮겼다 — 옛 링크(기능 지도·문서·북마크)를 그쪽으로 보낸다
 router.beforeEach((to) => {
   const sub = to.query.sub
   if (to.path === '/graph' && (sub === 'status' || sub === 'history')) {

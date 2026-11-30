@@ -14,7 +14,7 @@ export interface ImpactState { originId: string; originName: string; hops: numbe
 
 /**
  * Property Graph 탭 상태 — 출처(샘플/실제)·가림, 그래프 탐색(노드·간선·선택·영향 범위), SQL/PGQ 비교.
- * 현황·리소스·변경 이력은 2026-12-01 부터 생산성 › OCI 환경 모니터링(stores/ocimon.ts)이 갖는다. 질문은 컴포넌트(EnvAsk)가 상태를 갖는다.
+ * 현황·리소스·변경 이력은 2026-11-30 부터 생산성 › OCI 환경 모니터링(stores/ocimon.ts)이 갖는다. 질문은 컴포넌트(EnvAsk)가 상태를 갖는다.
  * 탭을 오가도 탐색하던 그래프가 남는다. 출처나 가림을 바꾸면 전부 비우고 다시 읽는다(같은 화면에 두 출처가 섞이면 안 된다).
  */
 export const useGraphStore = defineStore('graph', () => {
