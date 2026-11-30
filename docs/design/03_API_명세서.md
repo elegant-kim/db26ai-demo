@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **97개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **101개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -158,19 +158,23 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/env/meta` | — | 출처(샘플/실제) 사용 가능 여부와 가림 설정. | `app/routers/envgraph.py:57` |
-| `GET` | `/api/env/overview` | — | 현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경. | `app/routers/envgraph.py:63` |
-| `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:69` |
-| `GET` | `/api/env/graph/seed` | — | 그래프 시작 화면 — 프로젝트 노드. | `app/routers/envgraph.py:75` |
-| `POST` | `/api/env/graph/expand` | NodeRequest | 노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ). | `app/routers/envgraph.py:81` |
-| `POST` | `/api/env/graph/impact` | ImpactRequest | 영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지. | `app/routers/envgraph.py:87` |
-| `GET` | `/api/env/graph/full` | — | 전체 펼치기. | `app/routers/envgraph.py:93` |
-| `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:99` |
-| `POST` | `/api/env/pgq/compare` | CompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다. | `app/routers/envgraph.py:105` |
-| `GET` | `/api/env/pgq/graph` | — | 그래프 정의(DDL)와 존재 여부. | `app/routers/envgraph.py:111` |
-| `POST` | `/api/env/pgq/graph/create` | — | 샘플 그래프 생성 — 앱 스키마의 것만. | `app/routers/envgraph.py:117` |
-| `POST` | `/api/env/pgq/graph/drop` | — | 샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로). | `app/routers/envgraph.py:123` |
-| `GET` | `/api/env/recent-queries` | — | V$SQL 에서 ENV_GRAPH 관련 최근 실행 쿼리. | `app/routers/envgraph.py:129` |
+| `GET` | `/api/env/meta` | — | 출처(샘플/실제) 사용 가능 여부와 가림 설정. | `app/routers/envgraph.py:72` |
+| `GET` | `/api/env/overview` | — | 현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경. | `app/routers/envgraph.py:78` |
+| `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:84` |
+| `GET` | `/api/env/changes` | — | 변경 이력 — 수집 회차별 생김·바뀜·지워짐과 바뀐 항목의 전·후. | `app/routers/envgraph.py:90` |
+| `GET` | `/api/env/ask/meta` | — | 질문 — 질문용 프로필(그래프·표) 유무, 모델, 덧붙이는 안내문, 예시 질문(이름은 데이터에서 고른다). | `app/routers/envgraph.py:96` |
+| `POST` | `/api/env/ask/setup` | AskSetupRequest | 질문용 Select AI 프로필 ENV_<출처>_PGQ · ENV_<출처>_SQL 을 만든다(recreate 면 지우고 다시). | `app/routers/envgraph.py:102` |
+| `POST` | `/api/env/ask` | AskRequest | 자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV). | `app/routers/envgraph.py:108` |
+| `GET` | `/api/env/graph/seed` | — | 그래프 시작 화면 — 프로젝트 노드. | `app/routers/envgraph.py:114` |
+| `POST` | `/api/env/graph/expand` | NodeRequest | 노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ). | `app/routers/envgraph.py:120` |
+| `POST` | `/api/env/graph/impact` | ImpactRequest | 영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지. | `app/routers/envgraph.py:126` |
+| `GET` | `/api/env/graph/full` | — | 전체 펼치기. | `app/routers/envgraph.py:132` |
+| `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:138` |
+| `POST` | `/api/env/pgq/compare` | CompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다. | `app/routers/envgraph.py:144` |
+| `GET` | `/api/env/pgq/graph` | — | 그래프 정의(DDL)와 존재 여부. | `app/routers/envgraph.py:150` |
+| `POST` | `/api/env/pgq/graph/create` | — | 샘플 그래프 생성 — 앱 스키마의 것만. | `app/routers/envgraph.py:156` |
+| `POST` | `/api/env/pgq/graph/drop` | — | 샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로). | `app/routers/envgraph.py:162` |
+| `GET` | `/api/env/recent-queries` | — | V$SQL 에서 ENV_GRAPH 관련 최근 실행 쿼리. | `app/routers/envgraph.py:168` |
 | `POST` | `/api/env-info` | EnvInfoRequest | Select AI 환경 3종을 조회한다 — profile(프로필 속성) · acl(네트워크 ACL) · credential(크리덴셜). | `app/routers/nl2sql.py:123` |
 | `GET` | `/api/vector/hybrid-index` | — | Hybrid Vector Index(26ai) 상태 — 있는가, 내부에 몇 청크가 임베딩돼 있는가, 옛 CONTEXT 인덱스가 남았는가. | `app/routers/vector.py:204` |
 | `GET` | `/api/vector/hybrid-index/internals` | — | Hybrid Vector Index 안 들여다보기 — 내부 테이블 목록·행 수, 상위 토큰 15($I), 조각 표본 5($VR). 없으면 exists=false. | `app/routers/vector.py:220` |
@@ -195,6 +199,13 @@
     action: str = 'runsql'
     profile_name: str = ''
     conversation_id: str = ''
+```
+
+### `AskSetupRequest`
+
+```python
+    source: str = 'sample'
+    recreate: bool = False
 ```
 
 ### `CompareRequest`

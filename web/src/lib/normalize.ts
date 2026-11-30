@@ -32,6 +32,10 @@ export function rowsFrom(o: any, k: Keys): Rows {
 export const fromColumnsData = (r: any): Rows =>
   rowsFrom(r, { columns: 'columns', data: 'data', elapsed: 'elapsed_ms', sql: 'sql_executed', error: 'error' })
 
+/** POST /api/env/ask — columns · data, 실행 시간은 run_ms, 문장은 sql */
+export const fromAskAnswer = (r: any): Rows =>
+  rowsFrom(r, { columns: 'columns', data: 'data', elapsed: 'run_ms', sql: 'sql', error: 'error' })
+
 /** POST /api/graph/compare — sql_* / pgq_* 평면 구조 */
 export const fromGraphSide = (r: any, side: 'sql' | 'pgq'): Rows =>
   rowsFrom(r, { columns: `${side}_columns`, data: `${side}_data`, elapsed: `${side}_elapsed`, sql: `${side}_query`, error: `${side}_error` })

@@ -15,7 +15,7 @@ Oracle AI Database 26ai 데모 애플리케이션. **7개 탭**으로 구성(202
 | 1 | **NL2SQL(Select AI)** | 자연어 → SQL 생성/실행 (`DBMS_CLOUD_AI`) | `select_ai.py` |
 | 2 | **AI Vector Search** | PDF 업로드, 벡터/키워드/하이브리드 검색, RAG | `vector_search.py` |
 | 3 | **JSON Relational Duality** | Duality View 생성, 관계형↔JSON 비교, CRUD, ETag 동시성 | `duality.py` |
-| 4 | **Property Graph** | **OCI 환경을 그래프로**(2026-11-28 개편) — 현황·목록, 3D 그래프 탐색(노드 클릭 = SQL/PGQ 한 문장), JOIN vs MATCH 비교 | `envgraph.py` |
+| 4 | **Property Graph** | **OCI 환경을 그래프로**(2026-11-28 개편) — 현황·목록, 그래프 탐색(3D · 2D 구성도, 노드 클릭 = SQL/PGQ 한 문장), 변경 이력, 질문(자연어 → Select AI 가 SQL/PGQ 를 만든다, 2026-11-30), JOIN vs MATCH 비교 | `envgraph.py` · `envask.py` |
 | 5 | **개발생산성 향상** | Lock-Free Reservations, Priority Transactions 시뮬레이션 | `productivity.py` |
 | 6 | **기타 부가 기능** | AWR HTML 리포트 업로드 → LLM 성능 분석 | `awr_analyzer_v2.py` |
 | 7 | **Select AI Agent** | `DBMS_CLOUD_AI_AGENT` — 툴·에이전트·태스크·팀 정의, `RUN_TEAM` 대화(Thinking·단계 시간), Agent History | `agent.py` |
@@ -87,7 +87,7 @@ scripts/deploy.sh
 | `app/select_ai.py` | ~700 | Select AI 핵심. **모든 GENERATE 는 `run_select_ai()` 한 곳**(프로필 해석 → 대화 params → 실행 → `AI_QUERY_LOG` 기록, 2026-09-29 PoC 1-A) · 대화 발급/삭제 · 프로필 관리 · raw SQL 실행(`SELECT AI` 는 RAWSQL 로 로그) · 스키마 정보 · Annotation · EXPLAIN PLAN |
 | `app/routes.py` | ~200 | 공통 6개 — health · llm/providers · guide 4(docs·docs/{key}·features·**slides**). 6탭 API 는 전부 `app/routers/<tab>.py` (D8 완료) |
 | `app/slides.py` | ~110 | **장표(PPT/PDF) 카탈로그** (2026-09-29, P5) — `docs/slides/` 의 덱(이미지/PDF 모드)과 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼다. 규칙은 `docs/slides/README.md` |
-| `app/routers/envgraph.py` | ~130 | ④ Property Graph 13개 엔드포인트 `/api/env/*` (2026-11-28, 옛 `/api/graph/*` 대체). 탭마다 라우터는 `app/routers/` 에 모인다 |
+| `app/routers/envgraph.py` | ~170 | ④ Property Graph 17개 엔드포인트 `/api/env/*` (2026-11-28, 옛 `/api/graph/*` 대체). 탭마다 라우터는 `app/routers/` 에 모인다 |
 | `app/routers/productivity.py` | 56 | ⑤ 개발생산성 3개 엔드포인트 (5-2 에서 분리) |
 | `app/routers/duality.py` | ~135 | ③ Duality 9개 엔드포인트 (5-3 에서 분리) |
 | `app/routers/awr.py` | ~200 | ⑥ AWR 3개 엔드포인트 + 세션 캐시 (5-4 에서 분리). **분석은 SSE 가 아니라 JSON 1회** |
@@ -103,7 +103,8 @@ scripts/deploy.sh
 | `app/routers/vector.py` | ~640 | ② Vector 22개 엔드포인트 — 업로드(SSE)·검색·문서·테이블·임베딩 설정·ONNX (5-6 에서 분리) |
 | `app/vector_search.py` | ~1,530 | 벡터 검색 전체: PDF 업로드(SSE), 청킹, 임베딩(ONNX/외부API), 검색 4종, RAG, ONNX 모델 관리, 풀 워밍 |
 | `app/duality.py` | ~540 | JSON Relational Duality View 생성/삭제/조회, 관계형↔JSON 비교(**양쪽 PK 정렬 — 같은 행이 마주 봐야 비교다**), 문서 CRUD, ETag 시뮬레이션(**4단계 = DB 의 ORA-42699 거부, 원복은 `_metadata` 없이**) |
-| `app/envgraph.py` | ~520 | ④ OCI 환경 그래프 — 출처(sample=앱 스키마 / real=`ENV_SCHEMA`) · 서버 가림(OCID·IP·이메일) · 현황/목록 · 펼치기/영향 범위/전체(SQL/PGQ, 실행 문장을 응답에 싣는다) · JOIN vs MATCH 비교 3종(`COMPARE_QUERIES`) · 샘플 그래프 생성/삭제 |
+| `app/envgraph.py` | ~520 | ④ OCI 환경 그래프 — 출처(sample=앱 스키마 / real=`ENV_SCHEMA`) · 서버 가림(OCID·IP·이메일) · 현황/목록 · 펼치기/영향 범위/전체(SQL/PGQ, 실행 문장을 응답에 싣는다) · JOIN vs MATCH 비교 3종(`COMPARE_QUERIES`) · 샘플 그래프 생성/삭제 · 변경 이력(`changes`, 바뀐 항목 이름·값까지 가림) |
+| `app/envask.py` | ~270 | ④ 질문(2026-11-30) — 질문용 Select AI 프로필 `ENV_<출처>_PGQ`(object_list = ENV_GRAPH → **SQL/PGQ**)·`ENV_<출처>_SQL`(표 6개) 만들기(모델·크리덴셜은 `OCI_SH_GPTOSS` 복사), 안내문(`GRAPH_HINT`·`TABLE_HINT`)을 붙여 showsql → `check_sql` 거름 → 앱이 실행(200행)·가림. ENV_* 는 NL2SQL 셀렉트에서 뺀다(그쪽은 가리지 않는다) |
 | `app/productivity.py` | 270 | 26ai 개발생산성 기능 시뮬레이션 — Lock-Free Reservations, Priority Transactions |
 | `app/awr_analyzer_v2.py` | 634 | AWR HTML 파싱(23개 섹션), 8개 섹션 분석 보고서, categoryScores/actionItems, 후속 질문 |
 | `app/llm_client.py` | ~250 | 공통 LLM 클라이언트 — **기본 oci = OCI Generative AI 를 DB 의 Select AI chat 프로필(`OCI_CHAT_PROFILE`, gpt-oss-120b, 리소스 주체)로 부른다 — 앱에 LLM 키가 없다** (2026-11-28 Gemini 대체). OpenAI · Anthropic · xAI 는 키가 있을 때만. 옛 `LLM_PROVIDER=google` 은 oci 로 읽힌다 |
@@ -129,7 +130,7 @@ scripts/deploy.sh
 | `web/src/pages/<tab>/` · `stores/<tab>.ts` · `lib/<tab>.ts` | 이식된 탭마다 이 셋 (graph 5-1 · productivity 5-2). 조립 규칙은 `docs/SESSION_HANDOFF.md` §4-5 — 새 탭은 graph 를 복제해 시작한다 |
 | `web/src/components/demo/RecentQueriesPanel.vue` | 「실행 쿼리 확인」 슬라이드 패널 — 전 탭 공통, `endpoint` prop 만 다르다 |
 | `web/src/pages/*.vue` | 7 페이지 전부 이식 완료(각 `pages/<tab>/` + `stores/<tab>.ts` + `lib/<tab>.ts`). `/` 는 `/nl2sql` 로 리다이렉트 |
-| `web/src/pages/graph/` · `stores/graph.ts` · `lib/graph.ts` · `components/demo/Graph3D.vue` | ④ 서브탭 3: **현황**(`GraphStatus` — 요약 카드·점검 결과·프로젝트→컴파트먼트→리소스 목록) → **그래프 탐색**(`GraphExplore` — 3D, 노드 클릭 → `expand`, 영향 범위, 오른쪽에 방금 실행한 SQL/PGQ) → **SQL/PGQ**(`GraphPgq` — DDL·샘플 그래프 생성/삭제·JOIN vs MATCH). 출처(샘플/실제)·시연 모드는 페이지 공통. `Graph3D` 는 `3d-force-graph`(three.js)를 **이 서브탭에서만 지연 로드**(gzip 약 400KB), 색은 토큰 이름(`--cat-1..8`)으로 받아 푼다. WebGL 이 없으면 오른쪽 패널만으로 같은 탐색. **보기 [3D 입체 | 2D 구성도]**(2026-11-30, 데이터 출처와 따로 고른다 — `localStorage['db26ai.graph.view']`, `&view=2d`): 2D 는 `GraphMap2D.vue`(Cytoscape.js, 지연 로드 gzip 약 143KB) + `lib/graphMap.ts` — **관계의 무게를 나눠 그린다**: 기댄다(USES·ACL_ALLOWS·GRANTS_ACCESS·MANAGED_BY)만 선, 포함(IN_SUBNET·IN_VAULT·IN_VCN)은 상자 안의 상자, 부속(라우트 테이블·게이트웨이·공인 IP·시크릿…)은 「부속 N개」 로 접고, 프로젝트는 필터 버튼(다른 프로젝트 것은 점선). 자리는 힘 배치가 아니라 상자 채우기(`place()`)로 정한다 — 같은 데이터면 같은 자리. 옛 `?sub=manage/compare/pattern/viz` 는 자동 매핑 |
+| `web/src/pages/graph/` · `stores/graph.ts` · `lib/graph.ts` · `components/demo/Graph3D.vue` | ④ 서브탭 5: **현황**(`GraphStatus` — 요약 카드·점검 결과·프로젝트→컴파트먼트→리소스 목록) → **그래프 탐색**(`GraphExplore` — 3D, 노드 클릭 → `expand`, 영향 범위, 오른쪽에 방금 실행한 SQL/PGQ) → **변경 이력**(`GraphHistory` — 회차 표·생김/바뀜/지워짐·바뀐 항목 전 → 후, 0행이어도 안 깨진다) → **질문**(`GraphAsk` — 그래프로(SQL/PGQ)/표로(SQL), 예시는 데이터에서, 안내문 보기·끄기) → **SQL/PGQ**(`GraphPgq` — DDL·샘플 그래프 생성/삭제·JOIN vs MATCH). 출처(샘플/실제)·시연 모드는 페이지 공통. `Graph3D` 는 `3d-force-graph`(three.js)를 **이 서브탭에서만 지연 로드**(gzip 약 400KB), 색은 토큰 이름(`--cat-1..8`)으로 받아 푼다. WebGL 이 없으면 오른쪽 패널만으로 같은 탐색. **보기 [3D 입체 | 2D 구성도]**(2026-11-30, 데이터 출처와 따로 고른다 — `localStorage['db26ai.graph.view']`, `&view=2d`): 2D 는 `GraphMap2D.vue`(Cytoscape.js, 지연 로드 gzip 약 143KB) + `lib/graphMap.ts` — **관계의 무게를 나눠 그린다**: 기댄다(USES·ACL_ALLOWS·GRANTS_ACCESS·MANAGED_BY)만 선, 포함(IN_SUBNET·IN_VAULT·IN_VCN)은 상자 안의 상자, 부속(라우트 테이블·게이트웨이·공인 IP·시크릿…)은 「부속 N개」 로 접고, 프로젝트는 필터 버튼(다른 프로젝트 것은 점선). 자리는 힘 배치가 아니라 상자 채우기(`place()`)로 정한다 — 같은 데이터면 같은 자리. 옛 `?sub=manage/compare/pattern/viz` 는 자동 매핑 |
 | `web/src/pages/vector/` | 서브탭 4 = 시연 순서 (2026-09-09 재편): **환경**(`VectorEnv`) → **적재**(`VectorLoad` — 단계별 실행 SQL·표본 펼침) → **검색·RAG**(`VectorSearch`, 모드 5) → **내부**(`VectorInternals` = 실행계획·테이블·`VectorEmbedding` 관리). 옛 `?sub=docs/store/embedding` 은 자동 매핑 |
 | `web/src/pages/agent/` · `stores/agent.ts` · `lib/agent.ts` | ⑦ 서브탭 3: **정의**(`AgentDefine` — 객체 4종 카드 + 샘플 팀 만들기/삭제 + 실행한 PL/SQL) → **실행**(`AgentRun` — 팀 선택·Multi Turn·새 대화, 답 아래 Thinking/단계별 시간/메타/피드백) → **Agent History**(`AgentHistory` — 필터·표·상세 모달·피드백 편집) |
 | `web/src/pages/nl2sql/` | 서브탭 5 = 시연 순서(2026-10-01 재배치): **환경**(`Nl2sqlEnv` — 프로필→크리덴셜→ACL 사슬 + 실제 호출 테스트) → **스키마·Annotation**(프로필이 보는 테이블) → **질문**(`Nl2sqlAsk` **2단 레이아웃**: 왼쪽 접이식 「실행 설정」 패널(실행 모드 세로 목록 · 프리셋 관리 · 대화 설정 · 도구=정확도 시나리오/프로필 비교, `localStorage['db26ai.nl2sql.panel']`) + 오른쪽 대화·입력줄 2개; 전역 사이드바는 없음) → **피드백·Few-shot** **이력**(`Nl2sqlHistory` — 요약 카드·프로필별 소요·필터·표·상세 모달, PoC 1-C). (`Nl2sqlFewshot` — 파일 업로드·직접 입력·검증·SSE 일괄 등록·등록된 피드백 목록/삭제, PoC 2-A). 프로필 셀렉트는 페이지 헤더 공통. conversation_id 와 토글은 브라우저(localStorage)가 들고 매 요청 보낸다 — 서버 무상태 |
@@ -232,6 +233,8 @@ scripts/deploy.sh
 - `POST /api/env/graph/impact` {id, hops 1~3, direction in|out} — 영향 범위(길이 한정 경로 `->{1,N}`, 거리 = `COUNT(e.rel_type)` 의 최소) · `GET /api/env/graph/full` — 전체
 - `GET /api/env/pgq/queries` · `POST /api/env/pgq/compare` {query_index} — JOIN vs SQL/PGQ (응답은 `sql_*`/`pgq_*` 평면 구조)
 - `GET /api/env/pgq/graph` — 그래프 정의(DDL)·존재 여부 · `POST /api/env/pgq/graph/create` · `/drop` — **샘플 그래프만**(정의만 만들고 지운다)
+- `GET /api/env/changes` — 변경 이력(2026-11-30): 회차 표(생김·바뀜·지워짐 건수) + 항목(바뀐 항목의 전·후, 지금 있는 리소스만 `node_id`). 가림은 항목 이름·값까지
+- `GET /api/env/ask/meta` · `POST /api/env/ask/setup` {source, recreate} · `POST /api/env/ask` {source, mode: pgq|sql, question, mask, use_hint} — 자연어 질문(2026-11-30): 질문용 프로필 유무·안내문·예시(이름은 데이터에서 고른다) / 프로필 만들기 / showsql → 거름(`check_sql`) → 앱이 실행(200행)·가림. 이력은 AI_QUERY_LOG `source=ENV`(질문만, 안내문은 빼고). 정본 `app/envask.py`
 - `GET /api/env/recent-queries` — V$SQL 최근 쿼리
 
 ### ⑤ 개발생산성 향상 (`app/routers/productivity.py`)
@@ -354,6 +357,7 @@ ENV_MASK=on                            # 실제 환경의 OCID·IP·이메일 �
 - `CONTAINS(column, query, label)` / `SCORE(label)` — Oracle Text 키워드 검색
 - `DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS()` — DB 기반 텍스트 청킹
 - `DBMS_DATA_MINING.IMPORT_ONNX_MODEL()` / `DBMS_VECTOR.LOAD_ONNX_MODEL()` — ONNX 모델 로드
+- **Select AI + Property Graph**(2026-11-30 실측) — 프로필 `object_list` 에 그래프를 넣으면 `GENERATE(showsql)` 이 **SQL/PGQ** 를 만든다. 그래프와 표는 한 프로필에 못 섞고(ORA-20000), `enforce_object_list=true` 면 그래프 질문을 전부 거부한다. 그래프에는 주석이 없어 안내문 없이는 거의 틀린다(④ 질문, `app/envask.py`)
 - `CREATE PROPERTY GRAPH` / `GRAPH_TABLE(... MATCH ... COLUMNS ...)` — SQL/PGQ (SQL:2023). 이 DB(23.26)에서 실측으로 되는 것: `MATCH` 안의 bind · 요소 안 조건 `-[e IS relates WHERE …]->` · 길이 한정 경로 `->{1,3}` · 그 경로의 `COUNT(e.col)`(= 단계 수) · 다른 스키마 그래프 `스키마.그래프`(SELECT 권한)
 - `CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW` — Duality View
 - **OCI 환경 표 `ENV_RUN/ENV_PROJECT/ENV_RESOURCE/ENV_RELATION/ENV_CHANGE/ENV_FINDING` + 그래프 `ENV_GRAPH`** (④ 탭, 2026-11-28) — 앱 스키마의 것은 가상 회사 샘플(`scripts/seed_env_sample.py`, 리소스 51·관계 110), 같은 이름의 실제 표는 스키마 `OCIENV`(oci-ksh-infra 가 쓰고 이 앱은 읽기만, 계약 정본 `oci-ksh-infra/sql/07a_ocienv_schema.sql`). 옛 `SALES_GRAPH` 는 삭제

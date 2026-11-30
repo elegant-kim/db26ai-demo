@@ -227,6 +227,33 @@ class TestPropertyGraph:
         if not real.get("configured"):
             assert client.get("/api/env/overview", params={"source": "real"}).status_code == 400, "ENV_SCHEMA 가 비었는데 실제 환경이 열렸다"
 
+    def test_변경_이력(self, client, sample):
+        """요청서 화면 4 — 회차 표와 생김·바뀜·지워짐. 지워진 리소스는 그래프로 이어 주지 않는다(지금 없는 리소스)."""
+        d = client.get("/api/env/changes").json()
+        assert d["success"] and d["runs"] and d["count"] == len(d["items"]) == sum(d["totals"].values()) > 0, d.get("error")
+        assert sum(r["created"] + r["updated"] + r["deleted"] for r in d["runs"]) == d["count"]
+        gone = next(i for i in d["items"] if i["change_type"] == "DELETED")
+        assert gone["node_id"] is None and gone["project"] is None
+        upd = next(i for i in d["items"] if i["change_type"] == "UPDATED" and i["name"] == "shop-vm-batch-01")
+        assert upd["node_id"] and upd["fields"] == [{"field": "lifecycle_state", "before": "RUNNING", "after": "STOPPED"}]
+        acl = next(i for i in client.get("/api/env/changes", params={"mask": "true"}).json()["items"] if i["name"] == "corp-adb-main")
+        assert all("203.0.113.1" not in str(f) for f in acl["fields"]), "가림을 켜면 바뀐 값의 IP 도 가린다"
+
+    def test_질문_준비와_입력_검증(self, client, sample):
+        """요청서 화면 5 — LLM 을 부르지 않는 부분만(프로필·안내문·예시·입력 검증). 실제 질문은 비용·시간이 들어 수동 확인."""
+        m = client.get("/api/env/ask/meta").json()
+        assert m["success"] and {p["name"] for p in m["profiles"]} == {"ENV_SAMPLE_PGQ", "ENV_SAMPLE_SQL"}
+        assert "GRAPH_TABLE" in m["hints"]["pgq"] and "ENV_FINDING" in m["hints"]["sql"]
+        assert {e["mode"] for e in m["examples"]} == {"pgq", "sql"} and any("corp-adb-main" in e["q"] for e in m["examples"]), m["examples"]
+        assert client.post("/api/env/ask", json={"question": "  "}).status_code == 400
+        assert client.post("/api/env/ask", json={"question": "켜진 VM", "mode": "graph"}).status_code == 400
+        assert client.post("/api/env/ask", json={"question": "x" * 401}).status_code == 400
+
+    def test_NL2SQL_프로필_목록에_질문용_프로필이_없다(self, client, sample):
+        """질문용 프로필(ENV_*)은 실제 OCI 환경 표를 읽는다 — 결과를 가리지 않는 NL2SQL 탭에 뜨면 안 된다."""
+        names = {p["profile_name"] for p in client.get("/api/profiles").json().get("profiles", [])}
+        assert names and not any(n.startswith("ENV_") for n in names), names
+
 
 class TestProductivity:
     """⑤ 개발생산성 — 시뮬레이션의 '서사'가 곧 데모의 주장이므로 단계별 성공/실패를 고정한다."""

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import pathlib
 import re
@@ -330,6 +331,80 @@ FETCH FIRST 3000 ROWS ONLY"""
         })
         items.append(n)
     return {"source": source, "masked": mask, "items": items, "count": len(items), "sql_executed": sql, "elapsed_ms": elapsed}
+
+
+# ── 변경 이력 ────────────────────────────────────────────────────
+
+def _json(v):
+    """JSON 컬럼 — JSON 형이면 dict/list 로, 문자열로 저장됐으면 str 로 온다."""
+    if isinstance(v, str):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
+
+
+def change_fields(changed, mask: bool) -> list[dict]:
+    """changed_fields → [{field, before, after}]. 수집기는 `{항목: {before, after}}` 로 쓰고 태그·details 는 `tags.<키>` 처럼 펼친다.
+
+    값에 IP(whitelisted_ips)·OCID(서브넷 id)·이메일(Oracle-Tags.CreatedBy)이 들어가므로 가림을 켜면 항목 이름까지 가린다.
+    """
+    changed = _json(changed)
+    if not isinstance(changed, dict):
+        return []
+    out = []
+    for k in sorted(changed):
+        v = changed[k]
+        before, after = (v.get("before"), v.get("after")) if isinstance(v, dict) and ("before" in v or "after" in v) else (None, v)
+        if mask:
+            k, before, after = mask_text(k), mask_any(before), mask_any(after)
+        out.append({"field": k, "before": before, "after": after})
+    return out
+
+
+async def changes(pool, source: str, mask: bool) -> dict:
+    """수집 회차별 생김·바뀜·지워짐(ENV_CHANGE). 요청서 화면 4.
+
+    ENV_CHANGE 에는 FK 가 없어 지워진 리소스도 남는다 — 지금 있는 리소스만 node_id 를 주어 그래프로 이어 준다.
+    0행이어도 회차 표는 나온다(실제 환경은 주 1회 수집, 두 번째 수집부터 쌓인다).
+    """
+    t = prefix(source)
+    _, runs, _ = await _fetch(pool, f"""SELECT r.run_id, TO_CHAR(r.collected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS collected_at,
+       r.scope_root, r.resource_count, r.note,
+       COUNT(CASE WHEN c.change_type = 'CREATED' THEN 1 END) AS created,
+       COUNT(CASE WHEN c.change_type = 'UPDATED' THEN 1 END) AS updated,
+       COUNT(CASE WHEN c.change_type = 'DELETED' THEN 1 END) AS deleted
+FROM {t}env_run r LEFT JOIN {t}env_change c ON c.run_id = r.run_id
+GROUP BY r.run_id, r.collected_at, r.scope_root, r.resource_count, r.note
+ORDER BY r.run_id DESC""")
+    sql = f"""SELECT c.run_id, c.change_type, c.resource_type, c.display_name, c.ocid, c.changed_fields,
+       r.project_key, p.name AS project_name, CASE WHEN r.ocid IS NULL THEN 0 ELSE 1 END AS still_exists
+FROM {t}env_change c
+LEFT JOIN {t}env_resource r ON r.ocid = c.ocid
+LEFT JOIN {t}env_project p ON p.project_key = r.project_key
+ORDER BY c.run_id DESC, CASE c.change_type WHEN 'DELETED' THEN 0 WHEN 'CREATED' THEN 1 ELSE 2 END, c.resource_type, c.display_name
+FETCH FIRST 2000 ROWS ONLY"""
+    _, rows, elapsed = await _fetch(pool, sql)
+    m = mask_text if mask else (lambda x: x)
+    items, totals = [], {"CREATED": 0, "UPDATED": 0, "DELETED": 0}
+    for c in rows:
+        ocid = c["OCID"] or ""
+        totals[c["CHANGE_TYPE"]] = totals.get(c["CHANGE_TYPE"], 0) + 1
+        items.append({
+            "run_id": c["RUN_ID"], "change_type": c["CHANGE_TYPE"], "type": c["RESOURCE_TYPE"],
+            "name": m(c["DISPLAY_NAME"] or "(이름 없음)"), "ocid": (mask_ocid(ocid) if mask else ocid) or None,
+            "node_id": node_id(ocid) if ocid and c["STILL_EXISTS"] else None,
+            "project": c["PROJECT_KEY"], "project_name": c["PROJECT_NAME"],
+            "fields": change_fields(c["CHANGED_FIELDS"], mask),
+        })
+    return {
+        "source": source, "masked": mask,
+        "runs": [{"run_id": r["RUN_ID"], "collected_at": r["COLLECTED_AT"], "scope_root": r["SCOPE_ROOT"], "resource_count": r["RESOURCE_COUNT"],
+                  "note": m(r["NOTE"]), "created": r["CREATED"], "updated": r["UPDATED"], "deleted": r["DELETED"]} for r in runs],
+        "items": items, "totals": totals, "count": len(items),
+        "sql_executed": sql, "elapsed_ms": elapsed,
+    }
 
 
 # ── 그래프 탐색 ──────────────────────────────────────────────────

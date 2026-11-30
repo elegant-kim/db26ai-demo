@@ -151,11 +151,12 @@ def _summarize_result(action: str, result: str | None) -> tuple[str | None, str 
 
 
 async def run_select_ai(pool, prompt: str, action: str, profile_name: str, conversation_id: str = "",
-                        source: str = "GENERATE") -> dict:
+                        source: str = "GENERATE", log_question: str | None = None) -> dict:
     """**모든 Select AI 호출이 거치는 한 곳** (PoC 확장 공통 원칙 5) — 프로필 해석 → GENERATE(대화 포함) → 이력 기록 → 결과.
 
     conversation_id 가 있으면 GENERATE 오버로드 1 의 `params` 로 넘긴다(세션 상태 없음, 풀 커넥션 무관).
     반환: result · elapsed_ms · log_id · conversation_id · model · profile_name, 실패 시 error(+ 같은 메타).
+    log_question: 이력에 남길 질문(프롬프트에 안내문을 덧붙여 보낼 때 — ④ 질문 탭. 없으면 prompt 그대로).
     """
     profile = await resolve_profile(pool, profile_name)
     model = await profile_model(pool, profile)
@@ -177,14 +178,14 @@ async def run_select_ai(pool, prompt: str, action: str, profile_name: str, conve
                 result = await _lob_to_str(row[0]) if row else None
             elapsed_ms = int((time.time() - t0) * 1000)
             gen_sql, resp, rows = _summarize_result(action, result)
-            log_id = await _insert_query_log(conn, source=source, profile_name=profile, action=action, question=prompt,
+            log_id = await _insert_query_log(conn, source=source, profile_name=profile, action=action, question=log_question or prompt,
                                              generated_sql=gen_sql, response_text=resp, status="SUCCEEDED", elapsed_ms=elapsed_ms,
                                              conversation_id=conversation_id or None, row_count=rows, model=model)
             return {"result": result, "elapsed_ms": elapsed_ms, "log_id": log_id, "conversation_id": conversation_id,
                     "model": model, "profile_name": profile}
         except Exception as e:
             elapsed_ms = int((time.time() - t0) * 1000)
-            log_id = await _insert_query_log(conn, source=source, profile_name=profile, action=action, question=prompt,
+            log_id = await _insert_query_log(conn, source=source, profile_name=profile, action=action, question=log_question or prompt,
                                              status="FAILED", error_msg=str(e), elapsed_ms=elapsed_ms,
                                              conversation_id=conversation_id or None, model=model)
             return {"error": str(e), "elapsed_ms": elapsed_ms, "log_id": log_id, "conversation_id": conversation_id,
@@ -197,11 +198,13 @@ async def list_profiles(pool) -> list:
     2026-11-28: DBA_CLOUD_AI_PROFILES 를 owner 없이 읽어 같은 DB 의 다른 스키마(PAF 실습 SAILAB_*) 프로필까지 셀렉트에 떴다 —
     고르면 그 프로필이 이 스키마에 없어 실패한다. 앱 스키마가 프로필의 주인이므로 USER_ 뷰만 본다.
     앱 chat 전용 프로필(settings.OCI_CHAT_PROFILE — object_list 없음, RAG·AWR 용)은 NL2SQL 에 쓰면 안 되니 뺀다.
+    ④ 질문 탭 전용 프로필(ENV_*, app/envask.py)도 뺀다 — 실제 OCI 환경 표를 읽는데 NL2SQL 탭은 결과를 가리지 않는다(2026-11-30).
     """
     from app.config import settings
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute("SELECT profile_name, status FROM user_cloud_ai_profiles WHERE profile_name <> :chat ORDER BY profile_name",
+            await cursor.execute("SELECT profile_name, status FROM user_cloud_ai_profiles "
+                                 "WHERE profile_name <> :chat AND profile_name NOT LIKE 'ENV\\_%' ESCAPE '\\' ORDER BY profile_name",
                                  {"chat": settings.OCI_CHAT_PROFILE})
             return [{"profile_name": row[0], "status": row[1]} for row in await cursor.fetchall()]
 

@@ -753,6 +753,21 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
   - **판단은 사용자 몫으로 남았다**: 이 그림이 표보다 읽기 쉬운가. 실제 환경의 "쓴다" 는 2건뿐이라 의존 그래프로는 얇다 — 늘리려면 수집 쪽(사람이 정의하는 관계)에 요청해야 한다.
 - 지나가다 본 것(안 고침): 프로젝트 노드 이름표의 건수가 처음엔 전체(32), 펼친 뒤엔 숨김 제외(16)로 바뀐다.
 
+## 4-43. ④ 요청서 5단계 — 변경 이력 · 질문(Select AI → SQL/PGQ) (2026-11-30, Opus 5.5) — 사용자 요청 "확장하기"
+
+- 서브탭 5개로: 현황 → 그래프 탐색 → **변경 이력**(`GraphHistory`) → **질문**(`GraphAsk`) → SQL/PGQ. 요청서 화면 1~5 순서
+- **변경 이력** `GET /api/env/changes`: 회차 표(생김·바뀜·지워짐 건수) + 항목(바뀐 항목 전 → 후, 지금 있는 리소스만 [그래프]). 수집기가 `changed_fields` 를 `{항목: {before, after}}`(태그·details 는 `tags.<키>` 로 펼침)로 쓰는 것을 oci-ksh-infra `collector/ocienv_model.py diff()` 에서 확인. 가림은 항목 이름·값까지(IP 목록·서브넷 OCID·CreatedBy 이메일). 실제 환경은 회차 2·변경 0 — 빈 화면 문구 확인
+- **질문** `GET /api/env/ask/meta` · `POST /api/env/ask/setup` · `POST /api/env/ask`(정본 `app/envask.py`): Select AI 프로필 4개를 DB 에 만들었다 — `ENV_SAMPLE_PGQ`·`ENV_SAMPLE_SQL`·`ENV_REAL_PGQ`·`ENV_REAL_SQL`(같은 DB 라 VM 도 그대로 쓴다). showsql 로 문장만 받고 앱이 실행(200행)·가림. 이력 AI_QUERY_LOG `source=ENV`(질문만)
+- **실측으로 정한 것**(샘플·실제, OCI GenAI):
+  - 그래프를 `object_list` 에 넣으면 Select AI 가 SQL/PGQ 를 만든다. 표와 한 프로필에 못 섞는다(ORA-20000) → 그래프용·표용 두 개
+  - 안내문 없이 그래프 질문 6개: Llama 3.3 / gpt-oss-120b / Cohere Command A 모두 의미상 정답 0~2 — VM=Instance 모름, 리소스 이름을 프로젝트로 찾음, 관계 방향 거꾸로, 예약어(RESOURCE·LEVEL) 변수 → ORA-40957. 표 프로필은 gpt-oss 5/6
+  - 그래프용 `enforce_object_list=true` → 전부 거부(10/10). 표용에만 건다
+  - gpt-oss-120b 기본 `max_tokens` 2048 → 여러 단계 질문이 토큰 한도로 실패 → 8192
+  - 최종 안내문(값의 뜻·REL_TYPE 별 방향·여러 단계 예·예약어 금지·IN_COMPARTMENT 빼기) + gpt-oss-120b: 그래프 예시 5종 × 샘플/실제 × 2회 = **20회 중 18회 정답** — 실패 1은 거름망(`check_sql`)이 변수 `user_res` 를 사전 뷰로 오인한 것(고침), 1은 생성 실패. 표 예시 4종도 두 출처에서 정답(기한 지남은 안내문이 ENV_FINDING 을 가리켜야 맞혔다)
+- 가림 검증: 실제 환경에서 OCID·태그·details 를 대놓고 묻는 질문 4개 — 가림 켬 0건, 끔 OCID 82 · 이메일 84 · IP 10(탐지기 확인). 운영은 lock 이라 항상 가림
+- NL2SQL 셀렉트에서 `ENV_*` 프로필을 뺐다(`select_ai.list_profiles`) — 그 탭은 결과를 가리지 않는다
+- 남은 것·알아 둘 것: LLM 이라 같은 질문에 다른 문장이 나온다(화면이 문장을 보여 주고 [다시 묻기]). NL2SQL 「SQL 직접 실행」 은 `OCIENV` 표를 가리지 않고 보여 준다(앱 계정 과권한과 같은 뿌리, 과제 19). 변경 이력은 다음 수집(주 1회) 뒤에야 실제 데이터로 확인된다
+
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
 `app/presets.py` + `GET/POST/PUT/DELETE /api/nl2sql/presets` · `sql/setup/72_poc_prompt_preset_seed.sql`(옛 하드코딩 27건 → `%SH%` 14 · `%SSB%` 10 · NULL 3, 표가 비어 있을 때만).
@@ -846,7 +861,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | ~~15~~ | ~~이관 잔재 빈 표 `ORPHAN_20261011_GEMINI_SH_FB_VECTAB`(0행) 삭제~~ **해소(4-40)** — PURGE 없이 DROP(휴지통) | 4-37 |
 | ~~16~~ | **해소(4-40, 2026-11-28)** — 프로필 2·크리덴셜·ACE·`.env` 의 Google 키(Mac·VM, VM 은 `EMBEDDING_API_*` 도) 삭제, 운영 기본은 OCI_SH_PROFILE. 원문: **Gemini 잔재 삭제** — 프로필 `GEMINI_SH_PROFILE`·`GEMINI_SH_NATIVE`, 크리덴셜 `GEMINI_CRED`(누출된 키가 들어 있다), ACE `generativelanguage.googleapis.com`(ADMIN), `.env` 의 `GOOGLE_*`(Mac·VM). 운영 VM 이 옛 코드인 동안은 운영의 기본 프로필이 GEMINI_SH 라, 지우면 운영 NL2SQL 기본이 다른 프로필로 바뀐다 — 사용자 확인 대기 | 4-38 |
 | ~~17~~ | **해소(4-41, 2026-11-28)** — 스키마 생성 → 실제 데이터 86행 → `.env`(VM `ENV_MASK=lock`, Mac `on`) → 운영 재기동. 원문: **④ 실제 환경(`OCIENV`) 전환**. 그때 확인할 것: 15행 조회 · 그래프 질의 · `tags` JSON 모양 · 컴파트먼트 노드/`IN_COMPARTMENT` 숨김 · 시연 모드 기본값(운영은 `ENV_MASK=lock` 권장) | 4-41 |
-| 18 | ④ 변경 이력 서브탭(`ENV_CHANGE`) · 자연어 질문(ENV 표 전용 Select AI 프로필) — 요청서 5단계. 수집 자동화(데이터 쪽 4단계)로 이력이 쌓인 뒤가 자연스럽다 | 4-41 |
+| ~~18~~ | **해소(4-43, 2026-11-30)** — 변경 이력·질문 서브탭. 원문: ~~④ 변경 이력 서브탭(`ENV_CHANGE`) · 자연어 질문(ENV 표 전용 Select AI 프로필) — 요청서 5단계. 수집 자동화(데이터 쪽 4단계)로 이력이 쌓인 뒤가 자연스럽다~~ | 4-41 |
 | 19 | **앱 계정 DEMO26AI 의 권한이 과하다** — `PDB_DBA` 등 역할 69개 + `… ANY TABLE` 직접 권한. 인터넷에 열린 앱의 접속 계정이 다른 스키마(`OCIENV` 포함)를 쓰고 지울 수 있다. 줄이려면 ADMIN 작업(oci-ksh-infra 쪽 계정 정의)이고, 앱이 실제로 쓰는 것(`DBMS_CLOUD_AI*`·`V$SQL`·`DBMS_VECTOR*`·`CTX_DDL`·그래프·Duality DDL)을 먼저 추려야 한다 | 4-41 |
 
 ## 7. 새 세션 첫 단계 권장

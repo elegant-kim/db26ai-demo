@@ -1,6 +1,7 @@
 """④ Property Graph 라우터 — /api/env/* (2026-11-28, 옛 /api/graph/* 를 대체).
 
-OCI 환경(표 6개 + 그래프 ENV_GRAPH)을 읽는다. 출처는 `source=sample|real`, 가림은 `mask`. 정본은 app/envgraph.py.
+OCI 환경(표 6개 + 그래프 ENV_GRAPH)을 읽는다. 출처는 `source=sample|real`, 가림은 `mask`. 정본은 app/envgraph.py,
+자연어 질문(/ask*)은 app/envask.py.
 """
 import logging
 
@@ -8,6 +9,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app import envask as ea
 from app import envgraph as eg
 from app.database import get_pool
 from app.redact import redact
@@ -37,6 +39,19 @@ class CompareRequest(BaseModel):
     source: str = "sample"
     query_index: int = 0
     mask: bool | None = None
+
+
+class AskSetupRequest(BaseModel):
+    source: str = "sample"
+    recreate: bool = False
+
+
+class AskRequest(BaseModel):
+    source: str = "sample"
+    mode: str = "pgq"          # pgq = 그래프(SQL/PGQ) · sql = 표(SQL)
+    question: str = ""
+    mask: bool | None = None
+    use_hint: bool = True
 
 
 async def _run(fn, *args, **kwargs):
@@ -69,6 +84,30 @@ async def env_overview(source: str = "sample", mask: bool | None = None):
 async def env_resources(source: str = "sample", mask: bool | None = None):
     """리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서."""
     return await _run(eg.resources, source, eg.effective_mask(source, mask))
+
+
+@router.get("/changes")
+async def env_changes(source: str = "sample", mask: bool | None = None):
+    """변경 이력 — 수집 회차별 생김·바뀜·지워짐과 바뀐 항목의 전·후."""
+    return await _run(eg.changes, source, eg.effective_mask(source, mask))
+
+
+@router.get("/ask/meta")
+async def env_ask_meta(source: str = "sample"):
+    """질문 — 질문용 프로필(그래프·표) 유무, 모델, 덧붙이는 안내문, 예시 질문(이름은 데이터에서 고른다)."""
+    return await _run(ea.meta, source)
+
+
+@router.post("/ask/setup")
+async def env_ask_setup(req: AskSetupRequest):
+    """질문용 Select AI 프로필 ENV_<출처>_PGQ · ENV_<출처>_SQL 을 만든다(recreate 면 지우고 다시)."""
+    return await _run(ea.setup, req.source, req.recreate)
+
+
+@router.post("/ask")
+async def env_ask(req: AskRequest):
+    """자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV)."""
+    return await _run(ea.ask, req.source, req.mode, req.question, eg.effective_mask(req.source, req.mask), req.use_hint)
 
 
 @router.get("/graph/seed")

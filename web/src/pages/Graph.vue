@@ -2,11 +2,12 @@
 /**
  * ④ Property Graph — OCI 환경을 그래프로 (2026-11-28 개편).
  * 옛 화면(SH 표 위의 SALES_GRAPH — 그래프 관리·SQL vs SQL/PGQ·관계 탐색·시각화)을 대체한다.
- * 출처(샘플/실제)와 가림은 페이지 공통 — 서브탭 셋이 같은 값을 본다.
+ * 출처(샘플/실제)와 가림은 페이지 공통 — 서브탭이 같은 값을 본다.
+ * 서브탭(2026-11-30): 현황 → 그래프 탐색 → 변경 이력 → 질문(Select AI → SQL/PGQ) → SQL/PGQ(정의·JOIN vs MATCH). 요청서 화면 1~5 순서.
  */
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { LayoutDashboard, Orbit, GitCompareArrows, EyeOff } from 'lucide-vue-next'
+import { LayoutDashboard, Orbit, GitCompareArrows, EyeOff, History, MessageSquareText } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
 import Segmented from '@/components/demo/Segmented.vue'
@@ -18,10 +19,14 @@ import type { EnvSource } from '@/lib/graph'
 import GraphStatus from './graph/GraphStatus.vue'
 import GraphExplore from './graph/GraphExplore.vue'
 import GraphPgq from './graph/GraphPgq.vue'
+import GraphHistory from './graph/GraphHistory.vue'
+import GraphAsk from './graph/GraphAsk.vue'
 
 const TABS = [
   { id: 'status', label: '현황', icon: LayoutDashboard },
   { id: 'explore', label: '그래프 탐색', icon: Orbit },
+  { id: 'history', label: '변경 이력', icon: History },
+  { id: 'ask', label: '질문', icon: MessageSquareText },
   { id: 'pgq', label: 'SQL/PGQ', icon: GitCompareArrows },
 ] as const
 type TabId = (typeof TABS)[number]['id']
@@ -64,6 +69,8 @@ const realInfo = computed(() => g.meta?.sources.find((s) => s.id === 'real') ?? 
     <KeepAlive>
       <GraphStatus v-if="sub === 'status'" @explore="(id: string) => { set('explore'); void g.expand(id) }" />
       <GraphExplore v-else-if="sub === 'explore'" />
+      <GraphHistory v-else-if="sub === 'history'" @explore="(id: string) => { set('explore'); void g.expand(id) }" />
+      <GraphAsk v-else-if="sub === 'ask'" />
       <GraphPgq v-else />
     </KeepAlive>
   </div>

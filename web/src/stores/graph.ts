@@ -2,10 +2,10 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { errorMessage } from '@/lib/api'
 import {
-  comparePgq, createSampleGraph, dropSampleGraph, expandNode, getEnvMeta, getEnvOverview, getEnvResources, getGraphDef, getGraphFull, getGraphSeed,
-  getPgqQueries, impactOf,
-  type ActionResult, type EnvEdge, type EnvMeta, type EnvNeighbor, type EnvNode, type EnvOverview, type EnvResources, type EnvSource,
-  type PgqCompare, type PgqGraphDef, type PgqQueryDef,
+  askEnv, comparePgq, createSampleGraph, dropSampleGraph, expandNode, getAskMeta, getEnvChanges, getEnvMeta, getEnvOverview, getEnvResources,
+  getGraphDef, getGraphFull, getGraphSeed, getPgqQueries, impactOf, setupAsk,
+  type ActionResult, type AskAnswer, type AskMeta, type AskMode, type AskSetupResult, type EnvChanges, type EnvEdge, type EnvMeta, type EnvNeighbor,
+  type EnvNode, type EnvOverview, type EnvResources, type EnvSource, type PgqCompare, type PgqGraphDef, type PgqQueryDef,
 } from '@/lib/graph'
 
 const SOURCE_KEY = 'db26ai.graph.source'
@@ -56,6 +56,7 @@ export const useGraphStore = defineStore('graph', () => {
     nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null
     queryLog.value = []; seeded.value = false; fullLoaded.value = false; anchorId.value = null
     compareResults.value = {}; graphDef.value = null; manageResult.value = null
+    changes.value = null; askMeta.value = null; answers.value = []; askSetup.value = null
   }
   function setSource(s: EnvSource) {
     if (s === source.value || !meta.value?.sources.find((x) => x.id === s)?.available) return
@@ -72,7 +73,7 @@ export const useGraphStore = defineStore('graph', () => {
   // ── 현황 · 목록 ──
   const overview = ref<EnvOverview | null>(null)
   const resources = ref<EnvResources | null>(null)
-  const busy = ref<'' | 'status' | 'seed' | 'expand' | 'impact' | 'full' | 'compare' | 'graph' | 'create' | 'drop'>('')
+  const busy = ref<'' | 'status' | 'seed' | 'expand' | 'impact' | 'full' | 'compare' | 'graph' | 'create' | 'drop' | 'history' | 'ask' | 'askmeta' | 'setup'>('')
 
   async function loadStatus(force = false) {
     await init()
@@ -180,6 +181,43 @@ export const useGraphStore = defineStore('graph', () => {
     } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
   }
 
+  // ── 변경 이력 ──
+  const changes = ref<EnvChanges | null>(null)
+  async function loadChanges(force = false) {
+    await init()
+    if (!force && changes.value) return
+    busy.value = 'history'
+    try { changes.value = await getEnvChanges(source.value, mask.value); lastError.value = null }
+    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+  }
+
+  // ── 질문 (Select AI → SQL/PGQ · SQL) ──
+  const askMeta = ref<AskMeta | null>(null)
+  const askMode = ref<AskMode>('pgq')
+  const useHint = ref(true)
+  const answers = ref<AskAnswer[]>([])            // 이번 화면에서 물은 것 — 최근 것이 위
+  const askSetup = ref<AskSetupResult | null>(null)
+  async function loadAsk(force = false) {
+    await init()
+    if (!force && askMeta.value) return
+    busy.value = 'askmeta'
+    try { askMeta.value = await getAskMeta(source.value); lastError.value = null }
+    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+  }
+  async function setupAskProfiles(recreate = false) {
+    busy.value = 'setup'
+    try { askSetup.value = await setupAsk(source.value, recreate); askMeta.value = await getAskMeta(source.value); lastError.value = null }
+    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+  }
+  async function ask(question: string, mode: AskMode = askMode.value) {
+    busy.value = 'ask'
+    try {
+      const a = await askEnv(source.value, mode, question, mask.value, useHint.value)
+      answers.value = [{ ...a, at: Date.now() }, ...answers.value].slice(0, 12)
+      lastError.value = null
+    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+  }
+
   // ── SQL/PGQ ──
   const compareQueries = ref<PgqQueryDef[]>([])
   const compareIndex = ref(0)
@@ -221,5 +259,6 @@ export const useGraphStore = defineStore('graph', () => {
     nodes, nodeList, edges, selectedId, center, neighbors, impact, queryLog, lastQuery, seeded, fullLoaded, anchorId, includeSystem, includeCompartment,
     seed, expand, showImpact, clearImpact, full,
     compareQueries, compareIndex, compareResults, currentCompare, graphDef, manageResult, loadPgq, compare, manageGraph,
+    changes, loadChanges, askMeta, askMode, useHint, answers, askSetup, loadAsk, setupAskProfiles, ask,
   }
 })

@@ -41,6 +41,32 @@ export interface EnvGraphData extends EnvQuery { nodes: EnvNode[]; edges: EnvEdg
 export interface EnvExpand extends EnvGraphData { center: EnvNode; neighbors?: EnvNeighbor[]; masked: boolean }
 export interface EnvImpact extends EnvGraphData { center: EnvNode; origin: EnvNode[]; hops: number; direction: 'in' | 'out' }
 
+// ── 변경 이력 (2026-11-30) ──
+export type ChangeType = 'CREATED' | 'UPDATED' | 'DELETED'
+export interface EnvChangeField { field: string; before: unknown; after: unknown }
+export interface EnvChangeItem {
+  run_id: number; change_type: ChangeType; type: string | null; name: string; ocid: string | null
+  node_id: string | null; project: string | null; project_name: string | null; fields: EnvChangeField[]
+}
+export interface EnvRunRow { run_id: number; collected_at: string | null; scope_root: string | null; resource_count: number | null; note: string | null; created: number; updated: number; deleted: number }
+export interface EnvChanges extends EnvQuery { source: EnvSource; masked: boolean; runs: EnvRunRow[]; items: EnvChangeItem[]; totals: Record<ChangeType, number>; count: number }
+
+// ── 질문 (2026-11-30) — 정본 app/envask.py ──
+export type AskMode = 'pgq' | 'sql'
+export interface AskMeta {
+  source: EnvSource; ready: boolean; base_profile: string | null; model: string | null; max_rows: number
+  profiles: { mode: AskMode; name: string; exists: boolean; status: string | null }[]
+  hints: Record<AskMode, string>; examples: { mode: AskMode; q: string }[]
+}
+export interface AskAnswer {
+  source: EnvSource; mode: AskMode; question: string; profile: string; model: string | null; hint_used: boolean; masked: boolean
+  stage: 'generate' | 'check' | 'run' | 'done'; error?: string; sql?: string
+  columns?: string[]; data?: Record<string, unknown>[]; row_count?: number; truncated?: boolean
+  gen_ms: number | null; run_ms?: number; log_id: number | null
+  at?: number      // 화면에서 붙이는 시각(목록 key)
+}
+export interface AskSetupResult { created: string[]; message: string; base_profile: string; sql_executed: string | null }
+
 export interface PgqQueryDef { index: number; label: string; why: string }
 export interface PgqCompare { label: string; why: string; sql: Rows; pgq: Rows }
 export interface PgqGraphDef { exists: boolean; error: string | null; writable: boolean; ddl: string; note: string | null }
@@ -58,6 +84,12 @@ export const expandNode = (s: EnvSource, id: string, mask: boolean | null, o: { 
   api.post<EnvExpand>('/api/env/graph/expand', { source: s, id, mask, ...o }).then((r) => r.data)
 export const impactOf = (s: EnvSource, id: string, mask: boolean | null, o: { hops: number; direction: 'in' | 'out'; include_system: boolean }) =>
   api.post<EnvImpact>('/api/env/graph/impact', { source: s, id, mask, ...o }).then((r) => r.data)
+
+export const getEnvChanges = (s: EnvSource, mask: boolean | null) => api.get<EnvChanges>('/api/env/changes', q(s, mask)).then((r) => r.data)
+export const getAskMeta = (s: EnvSource) => api.get<AskMeta>('/api/env/ask/meta', { params: { source: s } }).then((r) => r.data)
+export const setupAsk = (s: EnvSource, recreate = false) => api.post<AskSetupResult>('/api/env/ask/setup', { source: s, recreate }).then((r) => r.data)
+export const askEnv = (s: EnvSource, mode: AskMode, question: string, mask: boolean | null, useHint: boolean) =>
+  api.post<AskAnswer>('/api/env/ask', { source: s, mode, question, mask, use_hint: useHint }).then((r) => r.data)
 
 export const getPgqQueries = () => api.get<{ compare: PgqQueryDef[] }>('/api/env/pgq/queries').then((r) => r.data.compare)
 export async function comparePgq(s: EnvSource, index: number, mask: boolean | null): Promise<PgqCompare> {
@@ -77,6 +109,8 @@ export const REL_LABEL: Record<string, string> = {
 export const RULE_LABEL: Record<string, string> = {
   DRIFT: '코드와 다름', UNMANAGED: '코드 밖', CROSS_PROJECT: '다른 프로젝트 설정', NO_PURPOSE: 'Purpose 없음', EXPIRED: '기한 지남', RUNNING_COST: '가동 비용',
 }
+export const CHANGE_LABEL: Record<ChangeType, string> = { CREATED: '생김', UPDATED: '바뀜', DELETED: '지워짐' }
+export const CHANGE_TONE: Record<ChangeType, 'positive' | 'warm' | 'negative'> = { CREATED: 'positive', UPDATED: 'warm', DELETED: 'negative' }
 export const MANAGED_LABEL: Record<string, string> = { terraform: 'Terraform', orm: 'RM 스택', manual: '수작업', system: '자동 생성' }
 export const MANAGED_TONE: Record<string, 'positive' | 'info' | 'warm' | 'default'> = { terraform: 'positive', orm: 'info', manual: 'warm', system: 'default' }
 /** 프로젝트 → 범주 색 토큰. 순서는 처음 본 순서라 화면 세 곳에서 같은 색이 된다 */

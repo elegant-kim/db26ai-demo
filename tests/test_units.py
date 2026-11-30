@@ -300,3 +300,48 @@ class TestEnvGraph:
             assert "{T}env_graph" in q["pgq"] and "{T}env_relation" in q["sql"] and "GRAPH_TABLE" not in q["sql"]
             assert "ORDER BY" in q["sql"] and "ORDER BY" in q["pgq"], "정렬이 없으면 다른 행이 뜬다"
 
+
+class TestEnvAsk:
+    """④ 질문(app/envask.py) — Select AI 가 만든 문장을 실행하기 전 거름망, 예시 질문의 조사, 변경 항목 가림. DB 없이 돈다."""
+
+    def test_실행해도_되는_문장만_통과한다(self):
+        from app.envask import check_sql
+        ok = ["SELECT * FROM env_change WHERE change_type = 'UPDATED'",
+              "WITH x AS (SELECT ocid FROM env_resource) SELECT * FROM x;",
+              'SELECT a FROM GRAPH_TABLE("OCIENV"."ENV_GRAPH" MATCH (b IS OCI_RESOURCE) -[e IS RELATES]->{1,3} (a) COLUMNS (a.DISPLAY_NAME AS a))',
+              # LLM 이 지은 그래프 변수·별칭이 사전 뷰 접두어로 시작해도 통과해야 한다(2026-11-30 실제로 걸렸던 문장)
+              'SELECT n FROM GRAPH_TABLE("OCIENV"."ENV_GRAPH" MATCH (user_res IS "OCI_RESOURCE") -[e IS "RELATES"]-> (t) COLUMNS (user_res."DISPLAY_NAME" AS n, 1 AS all_count))']
+        for s in ok:
+            assert check_sql(s) is None, s
+        bad = ["DELETE FROM env_resource", "SELECT 1 FROM dual", "SELECT * FROM env_resource; DROP TABLE env_run",
+               "SELECT * FROM dba_users, env_resource", "SELECT * FROM env_run, all_credentials", "SELECT * FROM user_cloud_ai_profiles, env_run", "SELECT UTL_HTTP.REQUEST('http://x') FROM env_resource",
+               "SELECT * FROM env_resource FOR UPDATE", "SELECT * FROM v$session, env_resource", "SELECT * FROM sys.obj$, env_run"]
+        for s in bad:
+            assert check_sql(s), s
+
+    def test_Select_AI_의_실패_설명은_문장으로_보지_않는다(self):
+        from app.envask import extract_sql
+        assert extract_sql("Sorry, unfortunately a valid SELECT statement could not be generated …\n```sql\nSELECT 1\n```") is None
+        assert extract_sql("  SELECT a FROM env_run;  ") == "SELECT a FROM env_run" and extract_sql(None) is None
+
+    def test_예시_질문의_조사(self):
+        from app.envask import josa
+        assert josa("corp-adb-main", "을", "를") == "을" and josa("ksh-adb-atp-01", "이", "가") == "이"      # main(메인) · 01(일)
+        assert josa("ksh-vm-02", "을", "를") == "를" and josa("데이터", "을", "를") == "를" and josa("서브넷", "을", "를") == "을"
+
+    def test_프로필_이름(self):
+        from app import envgraph as eg
+        from app.envask import profile_name
+        assert profile_name("sample", "pgq") == "ENV_SAMPLE_PGQ" and profile_name("real", "sql") == "ENV_REAL_SQL"
+        for src, mode in (("other", "pgq"), ("sample", "graph")):
+            with pytest.raises(eg.EnvError):
+                profile_name(src, mode)
+
+    def test_바뀐_항목은_이름까지_가린다(self):
+        from app.envgraph import change_fields
+        raw = '{"whitelisted_ips": {"before": ["203.0.113.10", "ex.subnet.app"], "after": []}, "tags.Oracle-Tags.CreatedBy": {"before": null, "after": "kim@example.com"}}'
+        plain = change_fields(raw, False)
+        assert plain[0] == {"field": "tags.Oracle-Tags.CreatedBy", "before": None, "after": "kim@example.com"}
+        masked = change_fields(raw, True)
+        assert masked[0]["after"] == "•••@•••" and masked[1]["before"][0] == "203.x.x.x"
+        assert change_fields(None, True) == [] and change_fields({"x": 1}, False) == [{"field": "x", "before": None, "after": 1}]
