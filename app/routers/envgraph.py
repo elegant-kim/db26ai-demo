@@ -165,6 +165,6 @@ async def env_pgq_graph_drop():
 
 
 @router.get("/recent-queries")
-async def env_recent():
-    """V$SQL 에서 ENV_GRAPH 관련 최근 실행 쿼리."""
-    return await _run(eg.recent_sql)
+async def env_recent(scope: str = "graph"):
+    """V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링)."""
+    return await _run(eg.recent_sql, "all" if scope == "all" else "graph")

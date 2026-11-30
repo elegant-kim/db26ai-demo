@@ -8,7 +8,7 @@
  * 3D 는 탐색용, 정확히 읽는 것은 패널의 표다. WebGL 이 없으면 패널만으로 같은 탐색을 한다(이웃 이름을 눌러 이동).
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Orbit, RotateCcw, Maximize2, Radar, X, ArrowRight, ArrowLeft, MousePointerClick, Scan } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -26,6 +26,7 @@ import { useGraphStore } from '@/stores/graph'
 
 const g = useGraphStore()
 const route = useRoute()
+const router = useRouter()
 const g3 = ref<InstanceType<typeof Graph3D> | null>(null)
 const map2d = ref<InstanceType<typeof GraphMap2D> | null>(null)
 const unsupported = ref<string | null>(null)
@@ -59,13 +60,34 @@ const projectOptions = computed(() => {
 const hops = ref('2')
 const direction = ref<'in' | 'out'>('in')
 
+// 생산성 › OCI 환경 모니터링의 [그래프] — `?source=…&focus=<노드 id>` 로 들어오면 그 출처로 바꾸고 그 리소스를 펼친다.
+// 페이지가 KeepAlive 로 남아 있어 마운트는 처음 한 번뿐이다 — 주소를 지켜보다가 처리한다. 출처 바꾸기 → 시작 화면 → 펼치기를 한 줄로
+// 이어야 한다: 따로 하면 늦게 끝난 시작 화면 읽기가 펼친 노드를 지운다. 그동안 아래의 출처 감시는 쉰다(navigating).
+let navigating = false
+watch(() => [route.path, route.query.focus, route.query.source], async () => {
+  const focus = typeof route.query.focus === 'string' ? route.query.focus : ''
+  const qs = route.query.source
+  if (route.path !== '/graph' || (!focus && qs !== 'sample' && qs !== 'real')) return
+  navigating = true
+  try {
+    await g.init()
+    if (qs === 'sample' || qs === 'real') g.setSource(qs, false)      // 잠깐 넘어온 것 — 이 화면의 기본값(샘플)은 그대로 둔다
+    await g.seed()
+    if (view.value === '2d') await ensureFull()
+    if (focus) await pick(focus)
+  } finally { navigating = false }
+  const { focus: _f, source: _s, ...rest } = route.query
+  void router.replace({ query: rest })
+}, { immediate: true })
+
 onMounted(async () => {
+  if (route.query.focus || route.query.source) return      // 위 감시가 처리한다
   await g.seed()
   if (view.value === '2d') await ensureFull()
   // `?run=1` — 시연·캡처용: 전체를 펼친 모습으로 시작한다 (설계서 05 §3.3)
   else if (route.query.run !== undefined && g.nodeList.length <= 8) { await g.full(); setTimeout(() => g3.value?.fit(), 1800) }
 })
-watch(() => [g.source, g.mask], async () => { project.value = ''; await g.seed(); if (view.value === '2d') await ensureFull() })
+watch(() => [g.source, g.mask], async () => { if (navigating) return; project.value = ''; await g.seed(); if (view.value === '2d') await ensureFull() })
 
 // ── 그리기 규칙: 색 = 프로젝트, 크기 = 종류의 무게, 선 색 = 관계 종류 ──
 const BIG = new Set(['Vcn', 'AutonomousDatabase', 'Instance', 'Vault', 'LoadBalancer', 'OrmStack'])

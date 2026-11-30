@@ -345,3 +345,23 @@ class TestEnvAsk:
         masked = change_fields(raw, True)
         assert masked[0]["after"] == "•••@•••" and masked[1]["before"][0] == "203.x.x.x"
         assert change_fields(None, True) == [] and change_fields({"x": 1}, False) == [{"field": "x", "before": None, "after": 1}]
+
+
+class TestOciMonitorMove:
+    """2026-12-01 — ④ 의 현황·변경 이력이 ⑤ 생산성 › OCI 환경 모니터링으로 옮겨 갔다. 기능 지도의 링크가 없는 서브탭을 가리키면 사람이 길을 잃는다."""
+
+    def test_기능_지도_링크는_있는_서브탭만_가리킨다(self):
+        from urllib.parse import parse_qs, urlparse
+
+        from app.feature_registry import FEATURES
+        subs = {"/graph": {"explore", "ask", "pgq"}, "/productivity": {"lockfree", "priority", "oci"}}
+        parts = {"status", "resources", "history", "ask"}
+        for f in FEATURES:
+            url = urlparse(f["path"])
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path in subs and "sub" in q:
+                assert q["sub"] in subs[url.path], f"{f['name']} → {f['path']}: 없는 서브탭"
+            if q.get("sub") == "oci":
+                assert q.get("part") in parts, f"{f['name']} → {f['path']}: 안쪽 나눔(part)이 없거나 틀렸다"
+        oci = [f for f in FEATURES if "sub=oci" in f["path"]]
+        assert {parse_qs(urlparse(f["path"]).query)["part"][0] for f in oci} == parts, "모니터링 네 나눔이 다 기능 지도에 있어야 한다"

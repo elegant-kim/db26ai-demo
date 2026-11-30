@@ -1,95 +1,37 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { errorMessage } from '@/lib/api'
+import { createEnvSource } from '@/lib/envSource'
 import {
-  askEnv, comparePgq, createSampleGraph, dropSampleGraph, expandNode, getAskMeta, getEnvChanges, getEnvMeta, getEnvOverview, getEnvResources,
-  getGraphDef, getGraphFull, getGraphSeed, getPgqQueries, impactOf, setupAsk,
-  type ActionResult, type AskAnswer, type AskMeta, type AskMode, type AskSetupResult, type EnvChanges, type EnvEdge, type EnvMeta, type EnvNeighbor,
-  type EnvNode, type EnvOverview, type EnvResources, type EnvSource, type PgqCompare, type PgqGraphDef, type PgqQueryDef,
+  comparePgq, createSampleGraph, dropSampleGraph, expandNode, getGraphDef, getGraphFull, getGraphSeed, getPgqQueries, impactOf,
+  type ActionResult, type EnvEdge, type EnvNeighbor, type EnvNode, type PgqCompare, type PgqGraphDef, type PgqQueryDef,
 } from '@/lib/graph'
 
-const SOURCE_KEY = 'db26ai.graph.source'
 const edgeKey = (e: EnvEdge) => `${e.source}|${e.target}|${e.type}`
 
 export interface QueryLog { title: string; sql: string; binds?: Record<string, string>; elapsedMs: number; rows: number }
 export interface ImpactState { originId: string; originName: string; hops: number; direction: 'in' | 'out'; ids: Set<string>; hopsById: Record<string, number>; list: EnvNode[] }
 
 /**
- * Property Graph 탭 상태 — 출처(샘플/실제)·가림, 현황·목록 캐시, 그래프 탐색(노드·간선·선택·영향 범위), SQL/PGQ 비교.
+ * Property Graph 탭 상태 — 출처(샘플/실제)·가림, 그래프 탐색(노드·간선·선택·영향 범위), SQL/PGQ 비교.
+ * 현황·리소스·변경 이력은 2026-12-01 부터 생산성 › OCI 환경 모니터링(stores/ocimon.ts)이 갖는다. 질문은 컴포넌트(EnvAsk)가 상태를 갖는다.
  * 탭을 오가도 탐색하던 그래프가 남는다. 출처나 가림을 바꾸면 전부 비우고 다시 읽는다(같은 화면에 두 출처가 섞이면 안 된다).
  */
 export const useGraphStore = defineStore('graph', () => {
-  // ── 출처·가림 ──
-  const meta = ref<EnvMeta | null>(null)
-  const source = ref<EnvSource>('sample')
-  const maskOverride = ref<Partial<Record<EnvSource, boolean>>>({})
-  const lastError = ref<string | null>(null)
-
-  const sourceInfo = computed(() => meta.value?.sources.find((s) => s.id === source.value) ?? null)
-  const maskLocked = computed(() => source.value === 'real' && !!meta.value?.mask.locked)
-  const mask = computed(() => {
-    if (maskLocked.value) return true
-    const o = maskOverride.value[source.value]
-    return o ?? (source.value === 'real' ? (meta.value?.mask.real_default ?? true) : false)
-  })
-
-  let metaInflight: Promise<void> | null = null
-  function init(): Promise<void> {
-    if (meta.value) return Promise.resolve()
-    if (metaInflight) return metaInflight
-    metaInflight = getEnvMeta()
-      .then((m) => {
-        meta.value = m
-        let want: EnvSource = m.default_source
-        try { const s = localStorage.getItem(SOURCE_KEY); if (s === 'sample' || s === 'real') want = s } catch { /* 저장소를 못 쓰는 환경 — 기본값으로 */ }
-        const ok = (id: EnvSource) => m.sources.find((x) => x.id === id)?.available
-        source.value = ok(want) ? want : (ok('sample') ? 'sample' : want)
-        lastError.value = null
-      })
-      .catch((e) => { lastError.value = errorMessage(e) })
-      .finally(() => { metaInflight = null })
-    return metaInflight
-  }
+  // ── 출처·가림 (기본 샘플 — 고객 시연) ──
+  const env = createEnvSource('db26ai.graph.source', 'sample', resetData)
+  const { meta, source, sourceInfo, mask, maskLocked, lastError, init, setSource, setMask } = env
 
   function resetData() {
-    overview.value = null; resources.value = null
     nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null
     queryLog.value = []; seeded.value = false; fullLoaded.value = false; anchorId.value = null
     compareResults.value = {}; graphDef.value = null; manageResult.value = null
-    changes.value = null; askMeta.value = null; answers.value = []; askSetup.value = null
-  }
-  function setSource(s: EnvSource) {
-    if (s === source.value || !meta.value?.sources.find((x) => x.id === s)?.available) return
-    source.value = s
-    try { localStorage.setItem(SOURCE_KEY, s) } catch { /* noop */ }
-    resetData()
-  }
-  function setMask(v: boolean) {
-    if (maskLocked.value || v === mask.value) return
-    maskOverride.value = { ...maskOverride.value, [source.value]: v }
-    resetData()
   }
 
-  // ── 현황 · 목록 ──
-  const overview = ref<EnvOverview | null>(null)
-  const resources = ref<EnvResources | null>(null)
-  const busy = ref<'' | 'status' | 'seed' | 'expand' | 'impact' | 'full' | 'compare' | 'graph' | 'create' | 'drop' | 'history' | 'ask' | 'askmeta' | 'setup'>('')
+  const busy = ref<'' | 'seed' | 'expand' | 'impact' | 'full' | 'compare' | 'graph' | 'create' | 'drop'>('')
 
-  async function loadStatus(force = false) {
-    await init()
-    if (!force && overview.value && resources.value) return
-    busy.value = 'status'
-    try {
-      const [o, r] = await Promise.all([getEnvOverview(source.value, mask.value), getEnvResources(source.value, mask.value)])
-      overview.value = o; resources.value = r; lastError.value = null
-    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
-  }
-
-  /** 프로젝트 키 순서 — 색 배정의 기준. 현황이 있으면 그 순서, 없으면 그래프에 나온 순서 */
-  const projectKeys = computed(() => {
-    if (overview.value) return overview.value.projects.map((p) => p.project_key)
-    return Object.values(nodes.value).filter((n) => n.kind === 'project').map((n) => n.project)
-  })
+  /** 프로젝트 키 순서 — 색 배정의 기준. 시작 화면(seed)이 리소스 수 순으로 주고, 모니터링 현황도 같은 순서라 두 화면의 색이 같다 */
+  const projectKeys = computed(() => Object.values(nodes.value).filter((n) => n.kind === 'project').map((n) => n.project))
 
   // ── 그래프 탐색 ──
   const nodes = ref<Record<string, EnvNode>>({})
@@ -181,43 +123,6 @@ export const useGraphStore = defineStore('graph', () => {
     } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
   }
 
-  // ── 변경 이력 ──
-  const changes = ref<EnvChanges | null>(null)
-  async function loadChanges(force = false) {
-    await init()
-    if (!force && changes.value) return
-    busy.value = 'history'
-    try { changes.value = await getEnvChanges(source.value, mask.value); lastError.value = null }
-    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
-  }
-
-  // ── 질문 (Select AI → SQL/PGQ · SQL) ──
-  const askMeta = ref<AskMeta | null>(null)
-  const askMode = ref<AskMode>('pgq')
-  const useHint = ref(true)
-  const answers = ref<AskAnswer[]>([])            // 이번 화면에서 물은 것 — 최근 것이 위
-  const askSetup = ref<AskSetupResult | null>(null)
-  async function loadAsk(force = false) {
-    await init()
-    if (!force && askMeta.value) return
-    busy.value = 'askmeta'
-    try { askMeta.value = await getAskMeta(source.value); lastError.value = null }
-    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
-  }
-  async function setupAskProfiles(recreate = false) {
-    busy.value = 'setup'
-    try { askSetup.value = await setupAsk(source.value, recreate); askMeta.value = await getAskMeta(source.value); lastError.value = null }
-    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
-  }
-  async function ask(question: string, mode: AskMode = askMode.value) {
-    busy.value = 'ask'
-    try {
-      const a = await askEnv(source.value, mode, question, mask.value, useHint.value)
-      answers.value = [{ ...a, at: Date.now() }, ...answers.value].slice(0, 12)
-      lastError.value = null
-    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
-  }
-
   // ── SQL/PGQ ──
   const compareQueries = ref<PgqQueryDef[]>([])
   const compareIndex = ref(0)
@@ -254,11 +159,9 @@ export const useGraphStore = defineStore('graph', () => {
   }
 
   return {
-    meta, source, sourceInfo, mask, maskLocked, lastError, busy, init, setSource, setMask,
-    overview, resources, loadStatus, projectKeys,
+    meta, source, sourceInfo, mask, maskLocked, lastError, busy, init, setSource, setMask, projectKeys,
     nodes, nodeList, edges, selectedId, center, neighbors, impact, queryLog, lastQuery, seeded, fullLoaded, anchorId, includeSystem, includeCompartment,
     seed, expand, showImpact, clearImpact, full,
     compareQueries, compareIndex, compareResults, currentCompare, graphDef, manageResult, loadPgq, compare, manageGraph,
-    changes, loadChanges, askMeta, askMode, useHint, answers, askSetup, loadAsk, setupAskProfiles, ask,
   }
 })

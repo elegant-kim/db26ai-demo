@@ -768,6 +768,19 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - NL2SQL 셀렉트에서 `ENV_*` 프로필을 뺐다(`select_ai.list_profiles`) — 그 탭은 결과를 가리지 않는다
 - 남은 것·알아 둘 것: LLM 이라 같은 질문에 다른 문장이 나온다(화면이 문장을 보여 주고 [다시 묻기]). NL2SQL 「SQL 직접 실행」 은 `OCIENV` 표를 가리지 않고 보여 준다(앱 계정 과권한과 같은 뿌리, 과제 19). 변경 이력은 다음 수집(주 1회) 뒤에야 실제 데이터로 확인된다
 
+## 4-44. ④ 에서 「현황」 을 떼어 ⑤ 생산성 › OCI 환경 모니터링으로 (2026-12-01, Opus 5.5) — 사용자 결정
+
+- 사용자 판단: Property Graph 메뉴는 그래프 기능 소개여야 하고, OCI 인프라는 그 **예시** 다. 컴파트먼트 현황(인벤토리·점검·태그)은 운영 화면이라 취지에 어긋난다.
+  내 첫 제안(생산성 자리에 별도 메뉴 「OCI 환경」)에서 사용자가 **생산성 메뉴는 그대로 두고 세 번째 서브탭** 으로 바꿨다(이름도 사용자: 「OCI 환경 모니터링」). 변경 이력은 그래프와 무관해 모니터링으로, 질문은 반으로 나눴다(내 의견, 사용자 동의)
+- **④ Property Graph**: 그래프 탐색(첫 서브탭, 머리글에 "예시 데이터는 OCI 인프라") → 질문(그래프로만 — `EnvAsk` mode=pgq) → SQL/PGQ. 기본 데이터 샘플
+- **⑤ 생산성**: Lock-Free Reservations → Priority Transactions → **OCI 환경 모니터링**(`productivity/OciMonitor.vue`). 안쪽 나눔 `?part=` 현황 · 리소스(옛 현황 아랫부분을 따로) · 변경 이력 · 질문(표로만 — `EnvAsk` mode=sql). 기본 데이터 **실제**, 샘플·시연 모드 스위치는 이 서브탭 안에만. 머리글 설명·「실행 쿼리 확인」(scope=all) 이 서브탭에 따라 바뀐다
+- 출처·가림 상태는 `lib/envSource.ts`(`createEnvSource`) 를 두 스토어가 따로 쓴다(`stores/graph.ts` 기본 샘플 · `stores/ocimon.ts` 기본 실제, localStorage 키도 따로). 질문은 컴포넌트(`components/demo/EnvAsk.vue`)가 상태를 갖는다
+- [그래프] 연결: 모니터링 → `/graph?sub=explore&source=…&focus=<노드 id>`. 그래프 탐색이 **주소를 감시** 해 출처 바꾸기 → 시작 화면 → 펼치기를 한 흐름으로 처리하고 주소에서 지운다. 넘어온 출처는 기억하지 않는다(④ 의 기본 샘플 유지). 첫 구현은 `onMounted` 에서 처리해 **두 번째부터 안 됐다** — 페이지가 KeepAlive 라 마운트가 한 번뿐(개발노하우 3.4)
+- 옛 링크 `/graph?sub=status|history` → 라우터 `beforeEach` 가 `/productivity?sub=oci&part=…` 로. 기능 지도의 ④ 항목 2개를 ⑤ 로 옮기고 모니터링 네 나눔을 넣었다(단위 테스트가 링크를 검사)
+- 서버: `GET /api/env/recent-queries?scope=all` 하나만 추가. DB·데이터·나머지 API 는 그대로
+- 확인(로컬): 옛 링크 이동 · 실제 환경 기본 · 프로젝트 행 → 리소스(paf 7/86) · [그래프] 두 번 연속(캐시된 페이지) · 변경 이력(실제 0건 문구 / 샘플 6) · 질문 예시가 각 화면에 한 방식씩 · ④ 기본값 샘플 유지
+- 남은 결정(사용자): 고객 시연 때 모니터링 숨기기 설정 · 운영 가림 lock 유지/on · 생산성 머리글 제목
+
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
 `app/presets.py` + `GET/POST/PUT/DELETE /api/nl2sql/presets` · `sql/setup/72_poc_prompt_preset_seed.sql`(옛 하드코딩 27건 → `%SH%` 14 · `%SSB%` 10 · NULL 3, 표가 비어 있을 때만).

@@ -752,13 +752,14 @@ async def sample_graph(pool, action: str) -> dict:
         return {"error": err, "sql_executed": sql}
 
 
-async def recent_sql(pool) -> dict:
-    """V$SQL 에서 ENV_GRAPH 관련 최근 쿼리."""
-    sql = """SELECT sql_id, SUBSTR(sql_text, 1, 200) AS sql_text,
+async def recent_sql(pool, scope: str = "graph") -> dict:
+    """V$SQL 최근 쿼리 — graph: ENV_GRAPH 를 읽은 것(Property Graph) · all: ENV_ 표·그래프 아무거나(생산성 › OCI 환경 모니터링)."""
+    like = "%ENV\\_%" if scope == "all" else "%ENV\\_GRAPH%"
+    sql = f"""SELECT sql_id, SUBSTR(sql_text, 1, 200) AS sql_text,
        executions, elapsed_time/1000 AS elapsed_ms,
        TO_CHAR(last_active_time, 'HH24:MI:SS') AS last_active
 FROM v$sql
-WHERE UPPER(sql_text) LIKE '%ENV\\_GRAPH%' ESCAPE '\\'
+WHERE UPPER(sql_text) LIKE '{like}' ESCAPE '\\'
   AND sql_text NOT LIKE '%v$sql%'
 ORDER BY last_active_time DESC NULLS LAST
 FETCH FIRST 10 ROWS ONLY"""

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 변경 이력 — 수집 회차마다 생김·바뀜·지워짐(ENV_CHANGE). 요청서 화면 4 (2026-11-30).
+ * OCI 환경 모니터링 › 변경 이력 — 수집 회차마다 생김·바뀜·지워짐(ENV_CHANGE). 요청서 화면 4 (2026-11-30, 12-01 Property Graph 에서 옮김).
  * 위: 회차 표(누르면 그 회차만) · 아래: 변경 내역(바뀜은 항목마다 전 → 후). 지금 있는 리소스는 [그래프] 로 탐색에서 연다.
  * 0행이어도 깨지지 않는다 — 실제 환경은 주 1회 수집이라 두 번째 수집부터 쌓인다.
  */
@@ -16,14 +16,14 @@ import EmptyState from '@/components/demo/EmptyState.vue'
 import { fmtDateTime, fmtNum } from '@/lib/format'
 import { CHANGE_LABEL, CHANGE_TONE, type ChangeType } from '@/lib/graph'
 import { typeLabel } from '@/lib/graphMap'
-import { useGraphStore } from '@/stores/graph'
+import { useOciMonStore } from '@/stores/ocimon'
 
 const emit = defineEmits<{ explore: [string] }>()
-const g = useGraphStore()
-onMounted(() => { void g.loadChanges() })
-watch(() => [g.source, g.mask], () => { runSel.value = null; void g.loadChanges(true) })
+const o = useOciMonStore()
+onMounted(() => { void o.loadChanges() })
+watch(() => [o.source, o.mask], () => { runSel.value = null; void o.loadChanges(true) })
 
-const d = computed(() => g.changes)
+const d = computed(() => o.changes)
 const runSel = ref<number | null>(null)
 const kind = ref<'' | ChangeType>('')
 const inRun = computed(() => (d.value?.items ?? []).filter((i) => runSel.value == null || i.run_id === runSel.value))
@@ -46,8 +46,8 @@ function show(v: unknown): string {
 
 <template>
   <div class="flex flex-col gap-5">
-    <div v-if="g.lastError" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ g.lastError }}</div>
-    <LoadingBlock v-if="g.busy === 'history' && !d" compact label="변경 이력을 읽는 중…" />
+    <div v-if="o.lastError" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ o.lastError }}</div>
+    <LoadingBlock v-if="o.busy === 'history' && !d" compact label="변경 이력을 읽는 중…" />
 
     <template v-if="d">
       <Card title="수집 회차" subtitle="수집할 때마다 지난 회차와 비교해 생김·바뀜·지워짐을 남깁니다 — 행을 누르면 그 회차만 봅니다" :icon="History">
@@ -96,7 +96,7 @@ function show(v: unknown): string {
               <span v-if="i.project_name" class="text-xs" style="color: var(--text-muted);">· {{ i.project_name }}</span>
               <span class="text-xs font-mono" style="color: var(--text-muted);">· #{{ i.run_id }}</span>
               <span class="flex-1"></span>
-              <Button v-if="i.node_id" variant="ghost" size="sm" title="그래프 탐색에서 이 리소스를 펼칩니다" @click="emit('explore', i.node_id)"><Orbit :size="13" :stroke-width="1.75" /> 그래프</Button>
+              <Button v-if="i.node_id" variant="ghost" size="sm" title="Property Graph 의 그래프 탐색에서 이 리소스를 펼칩니다" @click="emit('explore', i.node_id)"><Orbit :size="13" :stroke-width="1.75" /> 그래프</Button>
               <span v-else-if="i.change_type === 'DELETED'" class="text-xs" style="color: var(--text-muted);">지금은 없는 리소스</span>
             </div>
             <div v-if="i.fields.length" class="mt-1.5 flex flex-col gap-0.5 text-xs">

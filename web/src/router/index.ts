@@ -19,6 +19,15 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
+// 2026-12-01: Property Graph 의 「현황」·「변경 이력」 은 생산성 › OCI 환경 모니터링으로 옮겼다 — 옛 링크(기능 지도·문서·북마크)를 그쪽으로 보낸다
+router.beforeEach((to) => {
+  const sub = to.query.sub
+  if (to.path === '/graph' && (sub === 'status' || sub === 'history')) {
+    const { sub: _old, ...rest } = to.query
+    return { path: '/productivity', query: { ...rest, sub: 'oci', part: sub } }
+  }
+})
+
 router.afterEach((to) => {
   const m = MENUS.find((x) => x.id === to.meta.menu)
   document.title = m ? `${m.title} · Oracle AI Database 26ai 데모` : 'Oracle AI Database 26ai 데모'
