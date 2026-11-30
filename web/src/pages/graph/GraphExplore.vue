@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /**
- * 그래프 탐색 — 3D 로 돌려 보다가 노드를 누르면 그 노드를 중심으로 이웃이 펼쳐진다.
+ * 그래프 탐색 — 3D 로 돌려 보다가(또는 2D 평면에서) 노드를 누르면 그 노드를 중심으로 이웃이 펼쳐진다.
+ * 보기(3D/2D)는 데이터 출처(샘플/실제)와 따로 고른다 — 같은 데이터를 두 보기로 견줘야 무엇이 어색한지 가려진다(2026-11-30).
+ * 고른 보기는 브라우저에 기억하고, `?view=2d|3d` 로 링크에서 정할 수 있다.
  * 누를 때마다 SQL/PGQ 한 문장이 DB 에서 돈다 — 오른쪽 패널이 그 문장과 결과(이웃 표)를 보여 준다.
  * 3D 는 탐색용, 정확히 읽는 것은 패널의 표다. WebGL 이 없으면 패널만으로 같은 탐색을 한다(이웃 이름을 눌러 이동).
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Orbit, RotateCcw, Maximize2, Radar, X, ArrowRight, ArrowLeft, MousePointerClick } from 'lucide-vue-next'
+import { Orbit, RotateCcw, Maximize2, Radar, X, ArrowRight, ArrowLeft, MousePointerClick, Scan } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -24,6 +26,20 @@ const route = useRoute()
 const g3 = ref<InstanceType<typeof Graph3D> | null>(null)
 const unsupported = ref<string | null>(null)
 const autoRotate = ref(true)
+const VIEW_KEY = 'db26ai.graph.view'
+function initialView(): '3d' | '2d' {
+  const q = route.query.view
+  if (q === '2d' || q === '3d') return q
+  try { const s = localStorage.getItem(VIEW_KEY); if (s === '2d' || s === '3d') return s } catch { /* 저장소를 못 쓰는 환경 — 기본값으로 */ }
+  return '3d'
+}
+const view = ref<'3d' | '2d'>(initialView())
+function setView(v: string) {
+  if (v !== '2d' && v !== '3d') return
+  view.value = v
+  try { localStorage.setItem(VIEW_KEY, v) } catch { /* noop */ }
+  setTimeout(() => g3.value?.fit(), 1200)      // 그래프를 다시 띄운다(:key) — 자리를 잡은 뒤 전체가 보이게
+}
 const hops = ref('2')
 const direction = ref<'in' | 'out'>('in')
 
@@ -77,15 +93,18 @@ const impactByHop = computed(() => {
 
 <template>
   <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-5 items-start">
-    <!-- 왼쪽: 3D -->
-    <Card title="그래프 탐색" subtitle="끌어서 돌리고 · 휠로 확대 · 노드를 누르면 그 노드를 중심으로 이웃이 펼쳐집니다" :icon="Orbit">
+    <!-- 왼쪽: 그래프 (3D 또는 2D) -->
+    <Card title="그래프 탐색" :subtitle="view === '3d' ? '끌어서 돌리고 · 휠로 확대 · 노드를 누르면 그 노드를 중심으로 이웃이 펼쳐집니다' : '끌어서 옮기고 · 휠로 확대 · 노드를 누르면 그 노드를 중심으로 이웃이 펼쳐집니다'" :icon="view === '3d' ? Orbit : Scan">
       <template #actions>
         <Button variant="secondary" size="sm" :busy="g.busy === 'full'" title="모든 리소스와 관계를 한 번에" @click="showAll"><Maximize2 :size="13" :stroke-width="1.75" /> 전체 펼치기</Button>
         <Button variant="ghost" size="sm" :busy="g.busy === 'seed'" title="프로젝트만 남기고 처음부터" @click="reset"><RotateCcw :size="13" :stroke-width="1.75" /> 처음으로</Button>
       </template>
 
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
-        <Toggle v-model="autoRotate" label="자동 회전" />
+        <span class="inline-flex items-center gap-2 text-xs" style="color: var(--text-muted);">보기
+          <Segmented size="sm" :options="[{ value: '3d', label: '3D 입체', hint: '지구본처럼 돌려 본다' }, { value: '2d', label: '2D 평면', hint: '같은 그래프를 평면에 펼친다 — 돌리지 않고 끌어서 옮긴다' }]" :model-value="view" @update:model-value="setView" />
+        </span>
+        <Toggle v-if="view === '3d'" v-model="autoRotate" label="자동 회전" />
         <Toggle v-model="g.includeSystem" label="자동 생성 포함" hint="OCI 가 자동으로 만든 리소스(VNIC·부트 볼륨·DNS) — 다음 펼치기부터 적용" />
         <Toggle v-model="g.includeCompartment" label="컴파트먼트 포함" hint="컴파트먼트 노드와 IN_COMPARTMENT 관계 — 모든 리소스가 이어져 그림이 뭉칩니다. 다음 펼치기부터 적용" />
         <span class="flex-1"></span>
@@ -96,7 +115,7 @@ const impactByHop = computed(() => {
       <div v-if="unsupported" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">
         {{ unsupported }} 오른쪽 패널에서 이웃 이름을 눌러 같은 탐색을 할 수 있습니다 — 실행되는 SQL/PGQ 는 같습니다.
       </div>
-      <Graph3D v-else ref="g3" :nodes="g3nodes" :links="g3links" :selected-id="g.selectedId" :highlight="g.impact?.ids ?? null" :anchor-id="g.anchorId"
+      <Graph3D v-else ref="g3" :key="view" :dims="view === '2d' ? 2 : 3" :nodes="g3nodes" :links="g3links" :selected-id="g.selectedId" :highlight="g.impact?.ids ?? null" :anchor-id="g.anchorId"
         :auto-rotate="autoRotate" :height="620" @node-click="pick" @grab="autoRotate = false" @unsupported="(m: string) => unsupported = m" />
 
       <!-- 범례 -->
