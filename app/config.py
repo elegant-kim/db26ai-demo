@@ -42,5 +42,9 @@ class Settings:
     ENV_SCHEMA: str = os.getenv("ENV_SCHEMA", "")
     ENV_MASK: str = os.getenv("ENV_MASK", "on")
 
+    # ⑥ DB성능관리 — 고객 자료(AWR 수집 결과 csv.zip) 올리기 (2026-12-03). 기본 꺼짐: 고객 자료는 로컬에서만 다룬다.
+    # 로컬 Mac 의 .env 에서만 on 으로 켠다. 꺼져 있으면 화면은 합성 표본만 보여 준다(설계서 07 §1).
+    PERF_UPLOAD: str = os.getenv("PERF_UPLOAD", "off")
+
 
 settings = Settings()

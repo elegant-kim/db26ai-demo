@@ -22,7 +22,8 @@ GROUPS = [
     ("③ JSON Relational Duality", ["/duality/"]),
     ("④ Property Graph", ["/graph/"]),
     ("⑤ 개발생산성 향상", ["/productivity/"]),
-    ("⑥ DB성능관리 › 시스템 분석 (AWR)", ["/awr/"]),
+    ("⑥ DB성능관리 › 시스템 분석 (AWR HTML)", ["/awr/"]),
+    ("⑥ DB성능관리 › 시스템 분석 (AWR 수집 결과 csv.zip)", ["/perf/"]),
     ("⑦ Select AI Agent", ["/agent/"]),
     ("매뉴얼", ["/guide/"]),
 ]

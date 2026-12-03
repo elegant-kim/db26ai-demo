@@ -804,3 +804,23 @@ class TestAgent:
         assert x["success"] and x["tasks"] and x["log"] and x["log"]["ID"] == r["log_id"]
         assert client.get("/api/agent/history/00000000-0000-0000-0000-000000000000").status_code == 404
 
+
+
+class TestPerfBundle:
+    """⑥ DB성능관리 › 시스템 분석 — AWR 수집 결과(csv.zip). 올리기는 PERF_UPLOAD=on 인 서버에서만."""
+
+    def test_표본_묶음은_어느_서버에서나_열린다(self, client):
+        d = client.get("/api/perf/bundle/sample").json()
+        assert d["success"] is True and d["sample"] is True
+        assert [s["id"] for s in d["view"]["screens"]] == ["overview", "load", "wait", "sql", "memory", "ash"]
+
+    def test_올리기는_설정을_따른다(self, client):
+        meta = client.get("/api/perf/meta").json()
+        from app.perf_sample import build_sample_zip
+        r = client.post("/api/perf/bundle", files={"file": ("sample.zip", build_sample_zip(), "application/zip")})
+        if meta["upload_enabled"]:
+            assert r.status_code == 200 and r.json()["view"]["meta"]["db_name"] == "DEMODB"
+            bad = client.post("/api/perf/bundle", files={"file": ("x.zip", b"not a zip", "application/zip")})
+            assert bad.status_code == 400 and "zip" in bad.json()["error"]
+        else:
+            assert r.status_code == 403 and "꺼져" in r.json()["error"]

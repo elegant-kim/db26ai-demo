@@ -5,8 +5,16 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 Chart.register(CategoryScale, LinearScale, LineElement, LineController, PointElement, Tooltip, Legend, Filler)
 
 interface Dataset { label: string; data: (number | null)[]; color?: string; width?: number }
-interface Props { labels: string[]; datasets: Dataset[]; height?: string; dualAxis?: boolean; showPoints?: boolean }
-const props = withDefaults(defineProps<Props>(), { height: '240px', dualAxis: false, showPoints: false })
+interface Props { labels: string[]; datasets: Dataset[]; height?: string; dualAxis?: boolean; showPoints?: boolean; stacked?: boolean; fill?: boolean; hideLegend?: boolean }
+const props = withDefaults(defineProps<Props>(), { height: '240px', dualAxis: false, showPoints: false, stacked: false, fill: false, hideLegend: false })
+
+/** #rrggbb → rgba — 쌓은 영역의 채움색(선보다 옅게). hex 가 아니면 그대로 쓴다 */
+function withAlpha(c: string, a: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(c.trim())
+  if (!m) return c
+  const n = parseInt(m[1], 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`
+}
 
 function readVar(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
@@ -28,8 +36,9 @@ function buildConfig(): ChartConfiguration {
     data: {
       labels: props.labels,
       datasets: props.datasets.map((d, i) => ({
-        label: d.label, data: d.data, borderColor: d.color ?? pal[i % pal.length], backgroundColor: 'transparent',
-        borderWidth: d.width ?? 2, pointRadius: props.showPoints ? 2.5 : 0, pointHoverRadius: 4, tension: 0.2, spanGaps: true,
+        label: d.label, data: d.data, borderColor: d.color ?? pal[i % pal.length],
+        backgroundColor: props.fill ? withAlpha(d.color ?? pal[i % pal.length], 0.72) : 'transparent', fill: props.fill ? (props.stacked ? (i === 0 ? 'origin' : '-1') : 'origin') : false,
+        borderWidth: d.width ?? (props.fill ? 1 : 2), pointRadius: props.showPoints ? 2.5 : 0, pointHoverRadius: 4, tension: 0.2, spanGaps: !props.stacked,
         yAxisID: props.dualAxis && i === 1 ? 'y1' : 'y',
       })),
     },
@@ -37,16 +46,16 @@ function buildConfig(): ChartConfiguration {
       responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
       scales: {
         x: { ticks: { color: text, maxTicksLimit: 8, autoSkip: true, maxRotation: 0 }, grid: { color: grid } },
-        y: { ticks: { color: text }, grid: { color: grid } },
+        y: { stacked: props.stacked, beginAtZero: props.stacked, ticks: { color: text }, grid: { color: grid } },
         ...(props.dualAxis ? { y1: { position: 'right' as const, ticks: { color: text }, grid: { display: false } } } : {}),
       },
-      plugins: { legend: { position: 'top', align: 'end', labels: { color: text, boxWidth: 10, font: { size: 11 } } } },
+      plugins: { legend: { display: !props.hideLegend, position: 'top', align: 'end', labels: { color: text, boxWidth: 10, font: { size: 11 } } } },
     },
   }
 }
 function render() { if (!canvasRef.value) return; if (chart) chart.destroy(); chart = new Chart(canvasRef.value, buildConfig()) }
 onMounted(render)
-watch(() => [props.labels, props.datasets, props.dualAxis], render, { deep: true })
+watch(() => [props.labels, props.datasets, props.dualAxis, props.stacked, props.fill], render, { deep: true })
 onBeforeUnmount(() => chart?.destroy())
 </script>
 

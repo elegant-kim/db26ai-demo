@@ -17,7 +17,7 @@ Oracle AI Database 26ai 데모 애플리케이션. **7개 탭**으로 구성(202
 | 3 | **JSON Relational Duality** | Duality View 생성, 관계형↔JSON 비교, CRUD, ETag 동시성 | `duality.py` |
 | 4 | **Property Graph** | **SQL/PGQ — 예: OCI 인프라 관계**(2026-11-28 개편, 11-30 정리) — 그래프 탐색(3D · 2D 구성도, 노드 클릭 = SQL/PGQ 한 문장), 질문(자연어 → Select AI 가 SQL/PGQ 를 만든다), JOIN vs MATCH 비교. 현황·변경 이력은 ⑤ 로 옮겼다 | `envgraph.py` · `envask.py` |
 | 5 | **개발생산성 향상** | Lock-Free Reservations, Priority Transactions 시뮬레이션 + **OCI 환경 모니터링**(2026-11-30, 회사 테넌시 중 내 컴파트먼트 — 현황 · 리소스 · 변경 이력 · 질문(표로). 옛 ④ 「현황」·「변경 이력」 을 옮김) | `productivity.py` · `envgraph.py` |
-| 6 | **DB성능관리** | DBA 가 현장에서 쓰는 진단 · 튜닝 지식과 도구(2026-12-03 0단계, 옛 「기타 부가 기능 / AWR 분석」) — 서브탭 7: 지원 건 · 수집 · **시스템 분석**(지금 동작: AWR HTML 리포트 → LLM 성능 분석) · SQL 튜닝 · 진단·조치 · 보고서 · 지식. 나머지 서브탭은 뼈대. 설계 `docs/design/07` | `awr_analyzer_v2.py` |
+| 6 | **DB성능관리** | DBA 가 현장에서 쓰는 진단 · 튜닝 지식과 도구(2026-12-03 0단계, 옛 「기타 부가 기능 / AWR 분석」) — 서브탭 7: 지원 건 · 수집 · **시스템 분석**(지금 동작 — ① AWR 수집 결과 `csv.zip` → 화면 6개(개요 · 부하 · 대기 · Top SQL · 메모리 · ASH, 2026-12-03 1단계 일부. LLM 없음) ② AWR HTML 리포트 → LLM 성능 분석) · SQL 튜닝 · 진단·조치 · 보고서 · 지식. 나머지 서브탭은 뼈대. 설계 `docs/design/07` | `perf_bundle.py` · `awr_analyzer_v2.py` |
 | 7 | **Select AI Agent** | `DBMS_CLOUD_AI_AGENT` — 툴·에이전트·태스크·팀 정의, `RUN_TEAM` 대화(Thinking·단계 시간), Agent History | `agent.py` |
 
 대상: Oracle 26ai의 AI·컨버지드 기능을 처음 접하는 개발자/DBA.
@@ -91,6 +91,7 @@ scripts/deploy.sh
 | `app/routers/productivity.py` | 56 | ⑤ 개발생산성 3개 엔드포인트 (5-2 에서 분리) |
 | `app/routers/duality.py` | ~135 | ③ Duality 9개 엔드포인트 (5-3 에서 분리) |
 | `app/routers/awr.py` | ~200 | ⑥ DB성능관리 › 시스템 분석의 AWR 3개 엔드포인트 + 세션 캐시 (5-4 에서 분리). **분석은 SSE 가 아니라 JSON 1회** |
+| `app/routers/perf.py` | ~60 | ⑥ 시스템 분석의 **AWR 수집 결과(csv.zip)** 3개 엔드포인트 `/api/perf/*` (2026-12-03 1단계). 올리기는 `PERF_UPLOAD=on` 일 때만(기본 off → 403), 표본은 언제나. **서버는 올린 자료를 남기지 않는다**(메모리에서 읽고 화면 정의만 돌려준다) |
 | `app/routers/nl2sql.py` | ~650 | ① NL2SQL 27개 엔드포인트(ask · profiles · set-profile · annotations 2 · schema-info · explain-plan · execute-sql · env-info · conversations 2 · history 3 · presets 4 · feedback 5 · fewshot 4 · accuracy-scenario) + 요청 모델 + `VALID_ACTIONS` |
 | `app/ai_log.py` | ~130 | AI_QUERY_LOG **읽기** — 이력 표(바인드 필터·페이징)·요약·상세 (2026-09-29 PoC 1-C). 쓰기는 `select_ai.py` |
 | `app/presets.py` | ~90 | AI_PROMPT_PRESET CRUD — 예시 질문 프리셋 (PoC 1-D) |
@@ -107,6 +108,8 @@ scripts/deploy.sh
 | `app/envask.py` | ~270 | ④ 질문(2026-11-30) — 질문용 Select AI 프로필 `ENV_<출처>_PGQ`(object_list = ENV_GRAPH → **SQL/PGQ**)·`ENV_<출처>_SQL`(표 6개) 만들기(모델·크리덴셜은 `OCI_SH_GPTOSS` 복사), 안내문(`GRAPH_HINT`·`TABLE_HINT`)을 붙여 showsql → `check_sql` 거름 → 앱이 실행(200행)·가림. ENV_* 는 NL2SQL 셀렉트에서 뺀다(그쪽은 가리지 않는다) |
 | `app/productivity.py` | 270 | 26ai 개발생산성 기능 시뮬레이션 — Lock-Free Reservations, Priority Transactions |
 | `app/awr_analyzer_v2.py` | 634 | AWR HTML 파싱(23개 섹션), 8개 섹션 분석 보고서, categoryScores/actionItems, 후속 질문 |
+| `app/perf_bundle.py` | ~690 | **AWR 수집 결과(csv.zip) 읽기 → 화면 정의**(2026-12-03). 묶음의 CSV 는 두 모양(표 = 첫 줄이 열 이름 / 차트 = 첫 줄이 `,` 로 시작, 첫 열이 x) · `_inst_NN`(00 = 전체). 화면 하나 = **패널 목록**(`stats`·`kv`·`table`·`line`·`bar`) + 고르기(`pickers` — 인스턴스·묶음·지표)이고 프론트는 그리기만 한다(같은 목록이 뒤에 HTML 리포트가 된다). 파일마다의 라벨·단위·머리줄 바로잡기(`_HEADER_FIX`)가 여기 있다. zip 한도(100MB · 3,000파일 · 풀어서 300MB)와 경로 검사. DB·LLM 을 안 쓴다 |
+| `app/perf_sample.py` | ~340 | **합성 표본 묶음**(지어낸 2노드 RAC `DEMODB`, 25시간, 재현 가능 seed) — 자료 올리기가 꺼진 서버·테스트·캡처용. 수집 스크립트 산출물의 모양(틀린 머리줄 · `.04` 숫자 · 머리줄만 있는 파일)까지 흉내 낸다. **저장소에 있는 유일한 성능 데이터**다 |
 | `app/llm_client.py` | ~250 | 공통 LLM 클라이언트 — **기본 oci = OCI Generative AI 를 DB 의 Select AI chat 프로필(`OCI_CHAT_PROFILE`, gpt-oss-120b, 리소스 주체)로 부른다 — 앱에 LLM 키가 없다** (2026-11-28 Gemini 대체). OpenAI · Anthropic · xAI 는 키가 있을 때만. 옛 `LLM_PROVIDER=google` 은 oci 로 읽힌다 |
 | `app/redact.py` | ~60 | **시크릿 가리기** (2026-11-28) — `redact()` + JSON·SSE·text 응답 미들웨어(main.py). provider=google 오류문의 `?key=<API 키>` 가 화면·이력으로 새던 것 |
 | `app/scheduler.py` | 83 | APScheduler — ADB Keepalive 주간 핑 (OCI Always Free 회수 방지) |
@@ -130,7 +133,7 @@ scripts/deploy.sh
 | `web/src/pages/<tab>/` · `stores/<tab>.ts` · `lib/<tab>.ts` | 이식된 탭마다 이 셋 (graph 5-1 · productivity 5-2). 조립 규칙은 `docs/SESSION_HANDOFF.md` §4-5 — 새 탭은 graph 를 복제해 시작한다 |
 | `web/src/pages/productivity/OciMonitor.vue` · `productivity/oci/` · `stores/ocimon.ts` · `lib/envSource.ts` · `components/demo/EnvAsk.vue` | ⑤ 생산성 3번째 서브탭 **OCI 환경 모니터링**(2026-11-30): 안쪽 나눔 `?part=` 현황(`OciStatus`)·리소스(`OciResources`, 필터는 스토어 — 현황의 프로젝트 행이 걸러서 넘긴다)·변경 이력(`OciHistory`)·질문(`EnvAsk` mode=sql). 출처·가림 상태는 `createEnvSource` 를 화면마다 따로(Property Graph 기본 샘플 · 모니터링 기본 실제, 기억도 따로). [그래프] = `/graph?sub=explore&source=…&focus=<노드 id>` — 그래프 탐색이 **주소를 감시**해 처리한다(페이지가 KeepAlive 라 마운트는 한 번뿐), 넘어온 출처는 기억하지 않는다. 옛 `/graph?sub=status|history` 는 라우터 `beforeEach` 가 이쪽으로 보낸다 |
 | `web/src/components/demo/RecentQueriesPanel.vue` | 「실행 쿼리 확인」 슬라이드 패널 — 전 탭 공통, `endpoint` prop 만 다르다 |
-| `web/src/pages/Perf.vue` · `pages/perf/` · `lib/perf.ts` | ⑥ **DB성능관리**(2026-12-03 0단계, `/perf` — 옛 `/awr` 은 `/perf?sub=analyze` 로 넘긴다). 서브탭 7개의 순서 · 라벨 · 들어올 내용 · 구축 단계 정본은 `lib/perf.ts`(`PERF_TABS`). `PerfAnalyze`(옛 `Awr.vue` — AWR HTML 분석, 부품은 `pages/perf/awr/`, 상태는 `stores/awr.ts`) 만 동작하고 나머지 서브탭은 `PerfPlanned` 가 "무엇이 들어오나 · 구축 몇 단계" 를 보여 준다. 지식 · 스크립트 · 사례 같은 콘텐츠와 고객 자료는 **저장소 밖**(`~/Dev/db_tuning`)에 둔다 — 경계는 `docs/design/07` §4 |
+| `web/src/pages/Perf.vue` · `pages/perf/` · `lib/perf.ts` | ⑥ **DB성능관리**(2026-12-03 0단계, `/perf` — 옛 `/awr` 은 `/perf?sub=analyze&input=html` 로 넘긴다). 서브탭 7개의 순서 · 라벨 · 들어올 내용 · 구축 단계 정본은 `lib/perf.ts`(`PERF_TABS`). `PerfAnalyze` 만 동작한다 — 입력 둘을 `?input=bundle|html` 로 가른다(기본 bundle): **bundle** = AWR 수집 결과 csv.zip(`pages/perf/bundle/` `BundleUpload`·`BundleView`·`BundlePanel`, `stores/perfBundle.ts`, `lib/perfBundle.ts` — 화면은 `&screen=overview|load|wait|sql|memory|ash`, 패널은 서버가 준 목록을 그대로 그린다. 대기 클래스 색은 토큰 `--wait-*`, 누적 영역은 `LineChart` 의 `stacked`·`fill`), **html** = 옛 AWR HTML 분석(부품 `pages/perf/awr/`, 상태 `stores/awr.ts`). 나머지 서브탭은 `PerfPlanned` 가 "무엇이 들어오나 · 구축 몇 단계" 를 보여 준다. 지식 · 스크립트 · 사례 같은 콘텐츠와 고객 자료는 **저장소 밖**(`~/Dev/db_tuning`)에 둔다 — 경계는 `docs/design/07` §4 |
 | `web/src/pages/*.vue` | 7 페이지 전부 이식 완료(각 `pages/<tab>/` + `stores/<tab>.ts` + `lib/<tab>.ts`). `/` 는 `/nl2sql` 로 리다이렉트 |
 | `web/src/pages/graph/` · `stores/graph.ts` · `lib/graph.ts` · `components/demo/Graph3D.vue` | ④ 서브탭 3: **그래프 탐색**(`GraphExplore` — 3D, 노드 클릭 → `expand`, 영향 범위, 오른쪽에 방금 실행한 SQL/PGQ) → **질문**(`components/demo/EnvAsk.vue` mode=pgq — 자연어 → SQL/PGQ, 안내문 보기·끄기) → **SQL/PGQ**(`GraphPgq` — DDL·샘플 그래프 생성/삭제·JOIN vs MATCH). 출처(샘플/실제)·시연 모드는 페이지 공통. `Graph3D` 는 `3d-force-graph`(three.js)를 **이 서브탭에서만 지연 로드**(gzip 약 400KB), 색은 토큰 이름(`--cat-1..8`)으로 받아 푼다. WebGL 이 없으면 오른쪽 패널만으로 같은 탐색. **보기 [3D 입체 | 2D 구성도]**(2026-11-30, 데이터 출처와 따로 고른다 — `localStorage['db26ai.graph.view']`, `&view=2d`): 2D 는 `GraphMap2D.vue`(Cytoscape.js, 지연 로드 gzip 약 143KB) + `lib/graphMap.ts` — **관계의 무게를 나눠 그린다**: 기댄다(USES·ACL_ALLOWS·GRANTS_ACCESS·MANAGED_BY)만 선, 포함(IN_SUBNET·IN_VAULT·IN_VCN)은 상자 안의 상자, 부속(라우트 테이블·게이트웨이·공인 IP·시크릿…)은 「부속 N개」 로 접고, 프로젝트는 필터 버튼(다른 프로젝트 것은 점선). 자리는 힘 배치가 아니라 상자 채우기(`place()`)로 정한다 — 같은 데이터면 같은 자리. 옛 `?sub=manage/compare/pattern/viz` 는 자동 매핑 |
 | `web/src/pages/vector/` | 서브탭 4 = 시연 순서 (2026-09-09 재편): **환경**(`VectorEnv`) → **적재**(`VectorLoad` — 단계별 실행 SQL·표본 펼침) → **검색·RAG**(`VectorSearch`, 모드 5) → **내부**(`VectorInternals` = 실행계획·테이블·`VectorEmbedding` 관리). 옛 `?sub=docs/store/embedding` 은 자동 매핑 |
@@ -251,7 +254,12 @@ scripts/deploy.sh
 - `POST /api/agent/run` {team_name, prompt, conversation_id?} — `RUN_TEAM` → 답 · team_exec_id · tasks · tools(Thinking) · sql · log_id · conversation_id
 - `GET /api/agent/history` · `/history/{exec_id}` — `USER_AI_AGENT_TEAM_HISTORY` ⋈ `AI_QUERY_LOG.exec_id` ⋈ 피드백
 
-### ⑥ DB성능관리 › 시스템 분석 — AWR (`app/routers/awr.py`)
+### ⑥ DB성능관리 › 시스템 분석 — AWR 수집 결과 csv.zip (`app/routers/perf.py`, 2026-12-03)
+- `GET /api/perf/meta` — `upload_enabled`(= `PERF_UPLOAD=on`) · `max_mb` · 파서 기준 버전 · 검증 상태 문구
+- `GET /api/perf/bundle/sample` — 합성 표본 묶음의 화면 정의(올리기가 꺼진 서버에서도 열린다). 응답 `{success, filename, sample:true, elapsed_ms, view}`
+- `POST /api/perf/bundle` — multipart `file`(.zip) → 같은 모양. 꺼져 있으면 **403**, zip 이 아니거나 묶음을 못 읽으면 400. `view = {meta, screens[]}` · `screens[] = {id, label, pickers[], panels[]}` · 패널 `type: stats|kv|table|line|bar` + `src`(근거 파일) + `tags`(고르기에 걸리는 값). 정본 `app/perf_bundle.py`
+
+### ⑥ DB성능관리 › 시스템 분석 — AWR HTML (`app/routers/awr.py`)
 - `POST /api/awr/analyze` — AWR HTML 업로드 + LLM 분석 (**JSON 1회 응답, 30~120초** — SSE 아님. 2026-09-05 정정)
 - `POST /api/awr/followup` — 후속 질문
 - `GET /api/awr/source/{session_id}` — AWR 원본 HTML 반환
@@ -344,6 +352,9 @@ OCI_CHAT_PROFILE=OCI_CHAT_PROFILE      # RAG·AWR 이 부르는 DB 의 chat 전�
 # ④ Property Graph — OCI 환경 (2026-11-28). 샘플 환경은 항상 있고, 아래 둘은 "실제 환경" 용
 ENV_SCHEMA=                            # 수집된 실제 리소스 표의 스키마(예: OCIENV, 읽기 권한만). 비우면 실제 환경 꺼짐
 ENV_MASK=on                            # 실제 환경의 OCID·IP·이메일 가림 — on(기본 가림) · lock(항상) · off
+
+# ⑥ DB성능관리 — AWR 수집 결과(csv.zip) 올리기 (2026-12-03). 고객 자료는 로컬에서만 다룬다
+PERF_UPLOAD=off                        # 기본 off(운영 VM — 합성 표본만 열린다). 로컬 Mac 에서만 on
 ```
 
 ## Key Oracle DB Dependencies
@@ -460,7 +471,7 @@ AWR 분석은 SSE 가 아니라 분석 후 JSON 1회 — 화면의 진행 표시
 - ④ Property Graph 의 **새 표·관계 종류가 필요하면 직접 바꾸지 않는다** — 계약은 oci-ksh-infra 쪽(`sql/07a_ocienv_schema.sql`)이고 사용자를 통해 요청한다. 샘플(`sql/seed/env_sample/`)은 그 계약을 따라간다. `OCIENV` 에는 쓰지 않고, 화면은 OCID 모양(`ex.` 접두어 등)·`rel_id`·`finding_id` 에 기대지 않는다
 - ④ 의 **가림은 응답 전체로 검증한다** — 리소스 이름에도 OCID 가 들어 있다. 가림 관련 코드를 고치면 실제 환경(`source=real`)의 모든 엔드포인트 응답을 OCID·IP·이메일 정규식으로 훑어 0건인지 본다(개발노하우 3.4)
 - ⑥ DB성능관리에 올리는 것은 **코드와 설계서뿐** — 참고 자료 · 고객 사례 · 수집 스크립트 원본은 저장소 밖(`~/Dev/db_tuning`)에 두고, 화면 문구에도 고객 이름 · 자료 원문을 옮기지 않는다(`docs/design/07` §4)
-- **딥링크 규약 3층**: `?sub=` 서브탭 · `&run=1` mount 직후 기본 동작 · `&slide=VS-12` 장표 뷰어(꼬리표 또는 `deck:page`). (④ 그래프 탐색은 `&view=2d|3d` 와 `&source=…&focus=<노드 id>`, ⑤ OCI 환경 모니터링은 안쪽 나눔 `&part=status|resources|history|ask`.) 시연 대본의 링크 하나가 화면+결과+장표를 연다
+- **딥링크 규약 3층**: `?sub=` 서브탭 · `&run=1` mount 직후 기본 동작 · `&slide=VS-12` 장표 뷰어(꼬리표 또는 `deck:page`). (④ 그래프 탐색은 `&view=2d|3d` 와 `&source=…&focus=<노드 id>`, ⑤ OCI 환경 모니터링은 안쪽 나눔 `&part=status|resources|history|ask`, ⑥ 시스템 분석은 `&input=bundle|html` 과 `&screen=<화면 id>` — bundle 의 `&run=1` 은 합성 표본을 연다.) 시연 대본의 링크 하나가 화면+결과+장표를 연다
 - 새 화면의 기본 프로필 우선순위는 `stores/nl2sql.ts` 의 `PREFER` (OCI_SH 우선 — 서버의 `select_ai.DEFAULT_PROFILE_PREFER` 와 같게. 2026-11-28 Gemini → OCI Generative AI, GROQ 는 2026-10-11 제거)
 - AWR 결과 탭과 벡터 검색 세션 탭은 같은 `SessionTabs` 컴포넌트를 쓴다
 - 저장소는 **GitHub 공개(PUBLIC)** — 커밋 전 시크릿 검사 필수 (`docs/개발노하우.md` 참조)

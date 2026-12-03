@@ -35,6 +35,21 @@
   --cat-6: #d6336c;
   --cat-7: #5c6b7f;
   --cat-8: #8a9a2b;
+  /* Wait class 색 — DB성능관리의 대기 · ASH 차트. DBA 가 익숙한 배색(CPU 초록 · User I/O 파랑 · Concurrency 암적 …)을 따른다. 캔버스가 읽으므로 hex 로만. */
+  --wait-cpu: #2fa84f;
+  --wait-bgcpu: #8fd19e;
+  --wait-scheduler: #b7d97a;
+  --wait-user-io: #1c6fd1;
+  --wait-system-io: #35a7d6;
+  --wait-concurrency: #8c2f2a;
+  --wait-application: #d64a3a;
+  --wait-commit: #f08a24;
+  --wait-configuration: #7a5a3a;
+  --wait-administrative: #6f7a3a;
+  --wait-network: #9a8a6a;
+  --wait-queueing: #c2b280;
+  --wait-cluster: #b9a8c9;
+  --wait-other: #e389b9;
   --graph-bg: #f3f6fb;
   --graph-dim: #c9d1dc;
 
@@ -108,6 +123,20 @@
   --cat-6: #ff6b9d;
   --cat-7: #9aa7bd;
   --cat-8: #c3d455;
+  --wait-cpu: #4fd170;
+  --wait-bgcpu: #2f7a45;
+  --wait-scheduler: #c8e88f;
+  --wait-user-io: #5aa2ff;
+  --wait-system-io: #6fd0f5;
+  --wait-concurrency: #c4605a;
+  --wait-application: #ff7a66;
+  --wait-commit: #ffad4d;
+  --wait-configuration: #b08a62;
+  --wait-administrative: #a3b060;
+  --wait-network: #c2b08a;
+  --wait-queueing: #ddd0a0;
+  --wait-cluster: #cdbde0;
+  --wait-other: #f5a6cf;
   --graph-bg: #0b1020;
   --graph-dim: #2c3550;
 

@@ -42,11 +42,10 @@ export const PERF_TABS: PerfTabDef[] = [
   },
   {
     id: 'analyze', label: '시스템 분석', icon: Activity, phase: 0,
-    desc: 'AWR 로 시스템 전체를 봅니다 — 지금은 AWR HTML 리포트 한 건을 LLM 이 읽어 8개 보고서 · 카테고리 점수 · 액션아이템으로 정리합니다.',
+    desc: 'AWR 로 시스템 전체를 봅니다 — AWR 수집 결과(csv.zip)를 올리면 구간 전체를 화면 6개로, AWR HTML 리포트 한 건은 LLM 이 읽어 보고서로 정리합니다.',
     items: [
-      { name: '개요 · 부하 · 대기', desc: '구간 · 인스턴스 · 파라미터, Load Profile 시계열과 AAS 대 코어 수, 대기 클래스와 Top 이벤트의 흐름' },
-      { name: 'Top SQL · 메모리 · ASH', desc: '기준별 Top SQL 과 추이, SGA · PGA Advisory, 시간대별 대기 클래스와 SQL × 이벤트' },
-      { name: 'Exadata', desc: '셀 CPU · 디스크 · 지연, Smart I/O(스토리지 인덱스 · 플래시 캐시 · 오프로드), 셀 간 편차' },
+      { name: 'HTML 분석 리포트', desc: '지금 화면에 보이는 표 · 차트를 파일 하나로 내려받기 — 메일로 보내거나 보고서에 붙일 수 있게' },
+      { name: 'Exadata', desc: '셀 CPU · 디스크 · 지연, Smart I/O(스토리지 인덱스 · 플래시 캐시 · 오프로드), 셀 간 편차 — 실제 Exadata 수집 결과로 확인한 뒤 연다' },
       { name: '비교', desc: '두 구간(장애 대 평시, 이관 전 대 후)의 지표별 증감과 새로 나타난 SQL · 이벤트' },
       { name: '판정은 규칙, 설명은 LLM', desc: '기준값을 데이터로 둔 규칙이 발견사항을 만들고, 발견사항마다 지표 사전 · 진단 플로우 · 보고서로 이어진다' },
     ],

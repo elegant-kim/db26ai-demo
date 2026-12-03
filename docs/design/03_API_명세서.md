@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **101개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **104개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -126,13 +126,21 @@
 | `POST` | `/api/productivity/priority-tx` | — | 26ai Priority Transactions 를 시뮬레이션한다 (우선순위 트랜잭션이 낮은 순위를 선점). | `app/routers/productivity.py:33` |
 | `GET` | `/api/productivity/recent-queries` | — | V$SQL 에서 개발생산성 시뮬레이션 관련 최근 실행 쿼리를 조회한다. | `app/routers/productivity.py:46` |
 
-## ⑥ DB성능관리 › 시스템 분석 (AWR)
+## ⑥ DB성능관리 › 시스템 분석 (AWR HTML)
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `POST` | `/api/awr/analyze` | multipart 파일 | AWR HTML 파일 업로드 → 파싱 (23개 섹션) → LLM 분석 (8개 섹션 보고서) | `app/routers/awr.py:36` |
 | `POST` | `/api/awr/followup` | AWRFollowupRequest | AWR 분석 결과에 대한 후속 질문 | `app/routers/awr.py:122` |
 | `GET` | `/api/awr/source/{session_id}` | — | AWR HTML 원문 보기 | `app/routers/awr.py:160` |
+
+## ⑥ DB성능관리 › 시스템 분석 (AWR 수집 결과 csv.zip)
+
+| Method | 경로 | 요청 | 설명 | 구현 |
+|---|---|---|---|---|
+| `POST` | `/api/perf/bundle` | multipart 파일 | AWR 수집 결과(csv.zip) → 화면 정의(개요 · 부하 · 대기 · Top SQL · 메모리 · ASH). | `app/routers/perf.py:43` |
+| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 묶음 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. | `app/routers/perf.py:35` |
+| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 파서가 기준으로 삼은 수집 스크립트 버전. | `app/routers/perf.py:28` |
 
 ## ⑦ Select AI Agent
 

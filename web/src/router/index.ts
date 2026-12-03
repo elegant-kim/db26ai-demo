@@ -11,7 +11,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/productivity', component: () => import('@/pages/Productivity.vue'), meta: { menu: 'productivity' } },
   { path: '/perf', component: () => import('@/pages/Perf.vue'), meta: { menu: 'perf' } },
   // 2026-12-03: 「AWR 분석」 → 「DB성능관리」. 옛 주소(북마크 · 문서 · `?load=`)는 시스템 분석 서브탭으로 보낸다
-  { path: '/awr', redirect: (to) => ({ path: '/perf', query: { ...to.query, sub: 'analyze' } }) },
+  { path: '/awr', redirect: (to) => ({ path: '/perf', query: { ...to.query, sub: 'analyze', input: 'html' } }) },
   { path: '/agent', component: () => import('@/pages/Agent.vue'), meta: { menu: 'agent' } },
   { path: '/manual', component: () => import('@/pages/Manual.vue'), meta: { menu: 'manual' } },
   // 디자인 토대 검증 화면 (5-0). 메뉴에는 없다 — URL 로만 진입.

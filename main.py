@@ -14,6 +14,7 @@ from app.routers import awr as awr_router
 from app.routers import duality as duality_router
 from app.routers import envgraph as envgraph_router
 from app.routers import nl2sql as nl2sql_router
+from app.routers import perf as perf_router
 from app.routers import productivity as productivity_router
 from app.routers import vector as vector_router
 from app.routes import router as api_router
@@ -45,6 +46,7 @@ app.include_router(envgraph_router.router)   # ④ Property Graph = OCI 환경 �
 app.include_router(productivity_router.router)
 app.include_router(duality_router.router)
 app.include_router(awr_router.router)
+app.include_router(perf_router.router)      # ⑥ DB성능관리 › 시스템 분석 — AWR 수집 결과(csv.zip) (1단계, 2026-12-03)
 app.include_router(nl2sql_router.router)
 app.include_router(vector_router.router)
 app.include_router(agent_router.router)   # ⑦ Select AI Agent (Phase 4, 2026-09-30)
