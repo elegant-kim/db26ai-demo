@@ -788,7 +788,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - 사용자 결정(2026-12-03): 혼자 쓴다(고객 자료는 로컬 Mac 에서만, 운영 서버는 자료 올리기를 끈다) · Diagnostics Pack 이 있는 사이트만 · 보고서는 md/html(PPT 는 만들지 않는다) · 구축 우선순위 Health Check → 긴급 지원 → SQL 튜닝.
 - **바뀐 것(프론트 + 레지스트리만, 서버 API 는 그대로)**: 메뉴 id `awr` → `perf`, 경로 `/perf`, 옛 `/awr` 은 `/perf?sub=analyze` 로 넘김(쿼리 유지). `pages/Perf.vue` + `pages/perf/PerfAnalyze.vue`(옛 `Awr.vue`) · `PerfPlanned.vue` · `pages/perf/awr/`(옛 `pages/awr/`) · `lib/perf.ts`(서브탭 정본 `PERF_TABS`). 기능 레지스트리 탭 키 `extra` → `perf`(화면 메뉴 id 와 같아져 `tabToMenuId` 의 예외가 없어졌다).
 - 서브탭: 지원 건 · 수집 · **시스템 분석**(동작 — 옛 AWR HTML 분석 그대로, 아래에 "앞으로 더해질 것" 카드) · SQL 튜닝 · 진단·조치 · 보고서 · 지식. 동작하지 않는 서브탭은 들어올 내용과 구축 단계를 보여 준다. 기본 진입은 `analyze`(「지원 건」 이 생기면 바꾼다).
-- 확인: `npm run build` · pytest(단위, 통합은 서버가 꺼져 있어 skip) · ruff 통과. 화면은 vite 개발 서버로 확인(21시대라 DB 가 꺼져 있었다) — `/awr` → `/perf?sub=analyze` 이동 · 서브탭 7개 · 머리글 설명 전환. **AWR 업로드 → 분석 한 바퀴와 `/api/guide/features` 는 DB · 서버가 켜진 뒤 다시 본다.** 1280px 폭에서 상단 메뉴가 27px 넘친다(가로 스크롤이 된다 — 라벨이 2글자 길어진 만큼, 그 전에도 10px 쯤 넘쳤다).
+- 확인: `npm run build` · pytest 139개(단위 + 통합) · ruff 통과. 화면: `/awr` → `/perf?sub=analyze` 이동(쿼리 유지) · 서브탭 7개 · 머리글 설명 전환. AWR 한 바퀴: 데모 DB 자체의 AWR 리포트(`DBMS_WORKLOAD_REPOSITORY.AWR_REPORT_HTML`, 508KB)를 `/api/awr/analyze` 에 올려 38초에 점수 7개 · 액션 5개, 그 응답을 `&load=` 로 새 화면에서 열어 확인. `/api/guide/features` 의 `perf` 묶음 5건. **정정: 첫 커밋(`544f225`) 메시지의 "DB 가 꺼진 시각이라 못 봤다" 는 틀렸다** — 로컬 서버가 안 떠 있었을 뿐이고 DB 는 확인하지 않고 일정표만 믿었다. 실제 ADB 에는 2026-12-03 현재 자동 시작·정지 일정이 없다(OCI 조회: 일정 0건, 태그 `AutoStop=no`). 남은 관찰: 26ai AWR 리포트에서 파서가 23개 섹션 중 11개만 찾았고 메모리 · Host CPU 는 "정보 없음" 으로 채점됐다 — AWR HTML 파서를 최근 버전 리포트로 검증하는 일이 남았다(과제 20). 1280px 폭에서 상단 메뉴가 27px 넘친다(가로 스크롤이 된다 — 라벨이 길어진 만큼, 그 전에도 10px 쯤 넘쳤다).
 - 다음: **1단계 = ③ 시스템 분석에 AWR 수집 결과(csv.zip) 올리기 · 8개 화면 · HTML 리포트**. 시험 파서(`~/Dev/db_tuning/30_실험/도구/`)가 데모 DB 표본의 데이터 있는 CSV 179개를 읽었다. Exadata 쪽 CSV 는 머리줄만 확인 — 실제 표본이 오면 맞춘다.
 
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
@@ -887,7 +887,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | ~~18~~ | **해소(4-43, 2026-11-30)** — 변경 이력·질문 서브탭. 원문: ~~④ 변경 이력 서브탭(`ENV_CHANGE`) · 자연어 질문(ENV 표 전용 Select AI 프로필) — 요청서 5단계. 수집 자동화(데이터 쪽 4단계)로 이력이 쌓인 뒤가 자연스럽다~~ | 4-41 |
 | 19 | **앱 계정 DEMO26AI 의 권한이 과하다** — `PDB_DBA` 등 역할 69개 + `… ANY TABLE` 직접 권한. 인터넷에 열린 앱의 접속 계정이 다른 스키마(`OCIENV` 포함)를 쓰고 지울 수 있다. 줄이려면 ADMIN 작업(oci-ksh-infra 쪽 계정 정의)이고, 앱이 실제로 쓰는 것(`DBMS_CLOUD_AI*`·`V$SQL`·`DBMS_VECTOR*`·`CTX_DDL`·그래프·Duality DDL)을 먼저 추려야 한다 | 4-41 |
 | 20 | **⑥ DB성능관리 1~6단계** — 설계 `docs/design/07` §5. 기다리는 자료(사용자가 구한다): 실제 Exadata 의 AWR 수집 결과 csv.zip · 최근 EXAchk 결과 · 최근 OS 수집 로그 · 19c 실행계획/SQL Monitor 표본 · 최근 Health Check 보고서. 목록과 받는 곳은 저장소 밖 `~/Dev/db_tuning/10_참고자료/T7/00_자료상태.md` | 4-45 |
-| 21 | 0단계 뒤 미확인: AWR 업로드 → 분석 한 바퀴, `/api/guide/features` 의 `perf` 묶음(둘 다 DB · 서버가 켜져야 한다) · 운영 VM 배포 | 4-45 |
+| ~~21~~ | **해소(2026-12-03 같은 날)** — AWR 업로드 → 분석 한 바퀴 · `/api/guide/features` · 운영 VM 배포 확인. 원문: 0단계 뒤 미확인분 | 4-45 |
 
 ## 7. 새 세션 첫 단계 권장
 
