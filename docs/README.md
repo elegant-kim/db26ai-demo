@@ -44,6 +44,7 @@ docs/
 │   ├── 04_DB_설계서.md          테이블 · 인덱스 · Duality · Graph · Oracle 제약
 │   ├── 05_SPA_이식_설계서.md    결정 10건 · IA 매핑 · 레이어 · 공존/롤백 · 탭별 분해 (Phase 4-1)
 │   ├── 06_디자인_시스템.md      토큰·타이포·레이아웃·컴포넌트 스펙 · 편차 분류 (Phase 4-2)
+│   ├── 07_DB성능관리_설계서.md  ⑥ 「DB성능관리」 — 서브탭 7개 · 원칙 · 저장소 밖 콘텐츠와의 경계 · 구축 순서 (2026-12-03)
 │   └── captures/               investhub 실제 화면 기준선 5장 + db26ai 현재 1장
 │
 ├── 🎞 slides/             장표(PPT/PDF) — README(준비 규칙)·src/sample.pdf 만 추적, 나머지 gitignore (2026-09-29)

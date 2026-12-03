@@ -126,7 +126,7 @@
 | `POST` | `/api/productivity/priority-tx` | — | 26ai Priority Transactions 를 시뮬레이션한다 (우선순위 트랜잭션이 낮은 순위를 선점). | `app/routers/productivity.py:33` |
 | `GET` | `/api/productivity/recent-queries` | — | V$SQL 에서 개발생산성 시뮬레이션 관련 최근 실행 쿼리를 조회한다. | `app/routers/productivity.py:46` |
 
-## ⑥ 기타 부가 기능 (AWR)
+## ⑥ DB성능관리 › 시스템 분석 (AWR)
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|

@@ -1,7 +1,7 @@
 # db26ai-demo — 세션 핸드오프
 
 > **목적:** 새 대화창에서, 또는 몇 달 뒤에 다시 열었을 때 **끊김 없이 이어가기 위한 인수인계.**
-> **최종 갱신:** 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 이어서 **SSH 키 복구(직렬 콘솔) + 운영 배포 — 4-39**: 운영도 OCI 로 동작. 마지막으로 **Gemini 잔재 삭제 — 4-40**(프로필 2·크리덴셜·ACE·`.env` 의 Google 키·잔재 빈 표). 그리고 **④ Property Graph 를 OCI 환경 그래프로 전면 개편 — 4-41**(현황 · 3D 그래프 탐색 · SQL/PGQ, 샘플 환경). 열린 것: 실제 환경 `OCIENV` 전환(과제 17 — 데이터 쪽 SQL 실행 대기) · 변경 이력·자연어 질문 화면(과제 18) · 누출된 Google 키 폐기(과제 13, 사용자) · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
+> **최종 갱신:** 2026-12-03 (**메뉴 「AWR 분석」 → 「DB성능관리」 0단계 — 4-45.**) · 그 전 2026-11-28 (**LLM 을 Gemini → OCI Generative AI 로 전부 대체(리소스 주체, 오사카) — 4-38.** 그 전 같은 날: 이관 잔재로 깨진 Few-shot·피드백·Agent 복구 + API 키 누출 차단 — 4-37. 이어서 **SSH 키 복구(직렬 콘솔) + 운영 배포 — 4-39**: 운영도 OCI 로 동작. 마지막으로 **Gemini 잔재 삭제 — 4-40**(프로필 2·크리덴셜·ACE·`.env` 의 Google 키·잔재 빈 표). 그리고 **④ Property Graph 를 OCI 환경 그래프로 전면 개편 — 4-41**(현황 · 3D 그래프 탐색 · SQL/PGQ, 샘플 환경). 열린 것: 실제 환경 `OCIENV` 전환(과제 17 — 데이터 쪽 SQL 실행 대기) · 변경 이력·자연어 질문 화면(과제 18) · 누출된 Google 키 폐기(과제 13, 사용자) · 아침 헬스 적체 재발 방지(과제 14). 그 전: 4-35 회사 ADB·VM 이관, 4-36 Groq 제거. 보류: Vector P6·P7·④ Select AI RAG, VM 시크릿 위치(과제 11)) · **정본 소스:** `~/Dev/db26ai-demo/db26ai-demo` · **운영:** https://193-122-126-219.sslip.io
 > **함께 읽기:** `CLAUDE.md`(자동 로드) · `docs/개발노하우.md`(자동 로드) · `docs/ROADMAP.md`(작업 계획)
 >
 > **이 파일이 존재하는 이유:** 2026-04에 멈춘 이 프로젝트를 2026-09에 다시 열었을 때,
@@ -15,7 +15,7 @@
 ## 1. 한 줄 요약
 
 Oracle AI Database 26ai 기능 데모 앱. **FastAPI(:8247) + Oracle ADB 26ai + Vue 3/TS/Vite SPA(`web/`, 빌드 산출물 `web/dist` 서빙)**.
-7개 탭(NL2SQL / Vector Search / JSON Duality / Property Graph / 개발생산성 / AWR 분석 / Select AI Agent) + 매뉴얼.
+7개 탭(NL2SQL / Vector Search / JSON Duality / Property Graph / 개발생산성 / DB성능관리(옛 AWR 분석) / Select AI Agent) + 매뉴얼.
 **운영은 OCI VM `ksh-vm-demo-01`**(systemd `db26ai` + Caddy HTTPS, 2026-10-11 부터), **DB 는 회사 ADB `kshatp01` 의 앱 스키마 `DEMO26AI`**. Mac 은 개발 전용(launchd 선택). **.py 저장 시 uvicorn 이 스스로 재기동**(reload=True) — `.env`·`web/dist` 변경만 수동 `kickstart`.
 
 ## 2. 운영 빠른 참조
@@ -781,6 +781,16 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - 확인(로컬): 옛 링크 이동 · 실제 환경 기본 · 프로젝트 행 → 리소스(paf 7/86) · [그래프] 두 번 연속(캐시된 페이지) · 변경 이력(실제 0건 문구 / 샘플 6) · 질문 예시가 각 화면에 한 방식씩 · ④ 기본값 샘플 유지
 - 사용자 결정(남은 것 없음): **운영 가림은 지금처럼 `ENV_MASK=lock`(항상 가림)** — 2026-11-30. **생산성 머리글 제목 「개발생산성 향상」 은 그대로, 고객 시연 때 모니터링을 숨기는 설정은 만들지 않는다** — 2026-12-01. 셋 다 다시 제안하지 않는다
 
+## 4-45. ⑥ 「AWR 분석」 → 「DB성능관리」 0단계 — 이름 · 경로 · 서브탭 7개 뼈대 (2026-12-03, Fable 5.2) — 사용자 요청
+
+- 사용자 요청: AWR 분석 메뉴를 **실제 프로젝트를 지원하는 DB 엔지니어가 현장에서 참고 · 활용하는 DBA 전용 KMS** 로 넓힌다(Exadata 포함). 제안서 v2 를 승인받고 0단계만 했다.
+- **요건 · 참고 자료 · 제안서는 이 저장소 밖 `~/Dev/db_tuning`** — `00_요건/`(인계 프롬프트, 제안서 `03_…v2…md` 가 현재 판) · `10_참고자료/`(덱 · 수집 스크립트 · 외장 디스크에서 가져온 자료 164개를 상태별 폴더 4개로, 색인 `T7/00_자료상태.md`) · `20_KMS/`(콘텐츠, 아직 비어 있음) · `30_실험/`(시험 파서 · 데모 DB 표본). 고객 사례와 외부에 못 내보내는 자료가 있어 **공개 저장소에는 코드와 `docs/design/07` 만** 둔다.
+- 사용자 결정(2026-12-03): 혼자 쓴다(고객 자료는 로컬 Mac 에서만, 운영 서버는 자료 올리기를 끈다) · Diagnostics Pack 이 있는 사이트만 · 보고서는 md/html(PPT 는 만들지 않는다) · 구축 우선순위 Health Check → 긴급 지원 → SQL 튜닝.
+- **바뀐 것(프론트 + 레지스트리만, 서버 API 는 그대로)**: 메뉴 id `awr` → `perf`, 경로 `/perf`, 옛 `/awr` 은 `/perf?sub=analyze` 로 넘김(쿼리 유지). `pages/Perf.vue` + `pages/perf/PerfAnalyze.vue`(옛 `Awr.vue`) · `PerfPlanned.vue` · `pages/perf/awr/`(옛 `pages/awr/`) · `lib/perf.ts`(서브탭 정본 `PERF_TABS`). 기능 레지스트리 탭 키 `extra` → `perf`(화면 메뉴 id 와 같아져 `tabToMenuId` 의 예외가 없어졌다).
+- 서브탭: 지원 건 · 수집 · **시스템 분석**(동작 — 옛 AWR HTML 분석 그대로, 아래에 "앞으로 더해질 것" 카드) · SQL 튜닝 · 진단·조치 · 보고서 · 지식. 동작하지 않는 서브탭은 들어올 내용과 구축 단계를 보여 준다. 기본 진입은 `analyze`(「지원 건」 이 생기면 바꾼다).
+- 확인: `npm run build` · pytest(단위, 통합은 서버가 꺼져 있어 skip) · ruff 통과. 화면은 vite 개발 서버로 확인(21시대라 DB 가 꺼져 있었다) — `/awr` → `/perf?sub=analyze` 이동 · 서브탭 7개 · 머리글 설명 전환. **AWR 업로드 → 분석 한 바퀴와 `/api/guide/features` 는 DB · 서버가 켜진 뒤 다시 본다.** 1280px 폭에서 상단 메뉴가 27px 넘친다(가로 스크롤이 된다 — 라벨이 2글자 길어진 만큼, 그 전에도 10px 쯤 넘쳤다).
+- 다음: **1단계 = ③ 시스템 분석에 AWR 수집 결과(csv.zip) 올리기 · 8개 화면 · HTML 리포트**. 시험 파서(`~/Dev/db_tuning/30_실험/도구/`)가 데모 DB 표본의 데이터 있는 CSV 179개를 읽었다. Exadata 쪽 CSV 는 머리줄만 확인 — 실제 표본이 오면 맞춘다.
+
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
 `app/presets.py` + `GET/POST/PUT/DELETE /api/nl2sql/presets` · `sql/setup/72_poc_prompt_preset_seed.sql`(옛 하드코딩 27건 → `%SH%` 14 · `%SSB%` 10 · NULL 3, 표가 비어 있을 때만).
@@ -876,6 +886,8 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | ~~17~~ | **해소(4-41, 2026-11-28)** — 스키마 생성 → 실제 데이터 86행 → `.env`(VM `ENV_MASK=lock`, Mac `on`) → 운영 재기동. 원문: **④ 실제 환경(`OCIENV`) 전환**. 그때 확인할 것: 15행 조회 · 그래프 질의 · `tags` JSON 모양 · 컴파트먼트 노드/`IN_COMPARTMENT` 숨김 · 시연 모드 기본값(운영은 `ENV_MASK=lock` 권장) | 4-41 |
 | ~~18~~ | **해소(4-43, 2026-11-30)** — 변경 이력·질문 서브탭. 원문: ~~④ 변경 이력 서브탭(`ENV_CHANGE`) · 자연어 질문(ENV 표 전용 Select AI 프로필) — 요청서 5단계. 수집 자동화(데이터 쪽 4단계)로 이력이 쌓인 뒤가 자연스럽다~~ | 4-41 |
 | 19 | **앱 계정 DEMO26AI 의 권한이 과하다** — `PDB_DBA` 등 역할 69개 + `… ANY TABLE` 직접 권한. 인터넷에 열린 앱의 접속 계정이 다른 스키마(`OCIENV` 포함)를 쓰고 지울 수 있다. 줄이려면 ADMIN 작업(oci-ksh-infra 쪽 계정 정의)이고, 앱이 실제로 쓰는 것(`DBMS_CLOUD_AI*`·`V$SQL`·`DBMS_VECTOR*`·`CTX_DDL`·그래프·Duality DDL)을 먼저 추려야 한다 | 4-41 |
+| 20 | **⑥ DB성능관리 1~6단계** — 설계 `docs/design/07` §5. 기다리는 자료(사용자가 구한다): 실제 Exadata 의 AWR 수집 결과 csv.zip · 최근 EXAchk 결과 · 최근 OS 수집 로그 · 19c 실행계획/SQL Monitor 표본 · 최근 Health Check 보고서. 목록과 받는 곳은 저장소 밖 `~/Dev/db_tuning/10_참고자료/T7/00_자료상태.md` | 4-45 |
+| 21 | 0단계 뒤 미확인: AWR 업로드 → 분석 한 바퀴, `/api/guide/features` 의 `perf` 묶음(둘 다 DB · 서버가 켜져야 한다) · 운영 VM 배포 | 4-45 |
 
 ## 7. 새 세션 첫 단계 권장
 

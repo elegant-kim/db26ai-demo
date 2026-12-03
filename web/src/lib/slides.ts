@@ -47,6 +47,6 @@ export function pathBelongsTo(featurePath: string, routePath: string, routeSub: 
   const [p, q = ''] = featurePath.split('?')
   if (p !== routePath) return false
   const fsub = new URLSearchParams(q).get('sub')
-  if (!fsub) return true                       // 서브탭을 안 가린 기능(예: /awr)은 그 페이지 어디서나
+  if (!fsub) return true                       // 서브탭을 안 가린 기능(예: /duality)은 그 페이지 어디서나
   return routeSub == null ? true : fsub === routeSub
 }

@@ -50,5 +50,5 @@ export const awrFollowup = (session_id: string, question: string, provider?: str
 export const awrSourceUrl = (session_id: string, section?: string) =>
   `/api/awr/source/${encodeURIComponent(session_id)}${section ? `?section=${encodeURIComponent(section)}` : ''}`
 
-/** 저장해 둔 분석 응답(JSON) 을 그대로 세션으로 연다 — 시연·캡처용 (`/awr?load=<url>`) */
+/** 저장해 둔 분석 응답(JSON) 을 그대로 세션으로 연다 — 시연·캡처용 (`/perf?sub=analyze&load=<url>`) */
 export const loadAwrJson = (url: string) => api.get<AnalyzeResult>(url).then((r) => r.data)

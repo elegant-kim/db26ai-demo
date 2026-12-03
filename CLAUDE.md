@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Oracle AI Database 26ai 데모 애플리케이션. **7개 탭**으로 구성(2026-09-30 ⑦ 추가):
+Oracle AI Database 26ai 데모 애플리케이션. **7개 탭**으로 구성(2026-09-30 ⑦ 추가, 2026-12-03 ⑥ 을 「DB성능관리」 로 넓히는 중):
 
 | # | 탭 라벨 (화면 그대로) | 내용 | 모듈 |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Oracle AI Database 26ai 데모 애플리케이션. **7개 탭**으로 구성(202
 | 3 | **JSON Relational Duality** | Duality View 생성, 관계형↔JSON 비교, CRUD, ETag 동시성 | `duality.py` |
 | 4 | **Property Graph** | **SQL/PGQ — 예: OCI 인프라 관계**(2026-11-28 개편, 11-30 정리) — 그래프 탐색(3D · 2D 구성도, 노드 클릭 = SQL/PGQ 한 문장), 질문(자연어 → Select AI 가 SQL/PGQ 를 만든다), JOIN vs MATCH 비교. 현황·변경 이력은 ⑤ 로 옮겼다 | `envgraph.py` · `envask.py` |
 | 5 | **개발생산성 향상** | Lock-Free Reservations, Priority Transactions 시뮬레이션 + **OCI 환경 모니터링**(2026-11-30, 회사 테넌시 중 내 컴파트먼트 — 현황 · 리소스 · 변경 이력 · 질문(표로). 옛 ④ 「현황」·「변경 이력」 을 옮김) | `productivity.py` · `envgraph.py` |
-| 6 | **기타 부가 기능** | AWR HTML 리포트 업로드 → LLM 성능 분석 | `awr_analyzer_v2.py` |
+| 6 | **DB성능관리** | DBA 가 현장에서 쓰는 진단 · 튜닝 지식과 도구(2026-12-03 0단계, 옛 「기타 부가 기능 / AWR 분석」) — 서브탭 7: 지원 건 · 수집 · **시스템 분석**(지금 동작: AWR HTML 리포트 → LLM 성능 분석) · SQL 튜닝 · 진단·조치 · 보고서 · 지식. 나머지 서브탭은 뼈대. 설계 `docs/design/07` | `awr_analyzer_v2.py` |
 | 7 | **Select AI Agent** | `DBMS_CLOUD_AI_AGENT` — 툴·에이전트·태스크·팀 정의, `RUN_TEAM` 대화(Thinking·단계 시간), Agent History | `agent.py` |
 
 대상: Oracle 26ai의 AI·컨버지드 기능을 처음 접하는 개발자/DBA.
@@ -90,7 +90,7 @@ scripts/deploy.sh
 | `app/routers/envgraph.py` | ~170 | ④ Property Graph 17개 엔드포인트 `/api/env/*` (2026-11-28, 옛 `/api/graph/*` 대체). 탭마다 라우터는 `app/routers/` 에 모인다 |
 | `app/routers/productivity.py` | 56 | ⑤ 개발생산성 3개 엔드포인트 (5-2 에서 분리) |
 | `app/routers/duality.py` | ~135 | ③ Duality 9개 엔드포인트 (5-3 에서 분리) |
-| `app/routers/awr.py` | ~200 | ⑥ AWR 3개 엔드포인트 + 세션 캐시 (5-4 에서 분리). **분석은 SSE 가 아니라 JSON 1회** |
+| `app/routers/awr.py` | ~200 | ⑥ DB성능관리 › 시스템 분석의 AWR 3개 엔드포인트 + 세션 캐시 (5-4 에서 분리). **분석은 SSE 가 아니라 JSON 1회** |
 | `app/routers/nl2sql.py` | ~650 | ① NL2SQL 27개 엔드포인트(ask · profiles · set-profile · annotations 2 · schema-info · explain-plan · execute-sql · env-info · conversations 2 · history 3 · presets 4 · feedback 5 · fewshot 4 · accuracy-scenario) + 요청 모델 + `VALID_ACTIONS` |
 | `app/ai_log.py` | ~130 | AI_QUERY_LOG **읽기** — 이력 표(바인드 필터·페이징)·요약·상세 (2026-09-29 PoC 1-C). 쓰기는 `select_ai.py` |
 | `app/presets.py` | ~90 | AI_PROMPT_PRESET CRUD — 예시 질문 프리셋 (PoC 1-D) |
@@ -130,6 +130,7 @@ scripts/deploy.sh
 | `web/src/pages/<tab>/` · `stores/<tab>.ts` · `lib/<tab>.ts` | 이식된 탭마다 이 셋 (graph 5-1 · productivity 5-2). 조립 규칙은 `docs/SESSION_HANDOFF.md` §4-5 — 새 탭은 graph 를 복제해 시작한다 |
 | `web/src/pages/productivity/OciMonitor.vue` · `productivity/oci/` · `stores/ocimon.ts` · `lib/envSource.ts` · `components/demo/EnvAsk.vue` | ⑤ 생산성 3번째 서브탭 **OCI 환경 모니터링**(2026-11-30): 안쪽 나눔 `?part=` 현황(`OciStatus`)·리소스(`OciResources`, 필터는 스토어 — 현황의 프로젝트 행이 걸러서 넘긴다)·변경 이력(`OciHistory`)·질문(`EnvAsk` mode=sql). 출처·가림 상태는 `createEnvSource` 를 화면마다 따로(Property Graph 기본 샘플 · 모니터링 기본 실제, 기억도 따로). [그래프] = `/graph?sub=explore&source=…&focus=<노드 id>` — 그래프 탐색이 **주소를 감시**해 처리한다(페이지가 KeepAlive 라 마운트는 한 번뿐), 넘어온 출처는 기억하지 않는다. 옛 `/graph?sub=status|history` 는 라우터 `beforeEach` 가 이쪽으로 보낸다 |
 | `web/src/components/demo/RecentQueriesPanel.vue` | 「실행 쿼리 확인」 슬라이드 패널 — 전 탭 공통, `endpoint` prop 만 다르다 |
+| `web/src/pages/Perf.vue` · `pages/perf/` · `lib/perf.ts` | ⑥ **DB성능관리**(2026-12-03 0단계, `/perf` — 옛 `/awr` 은 `/perf?sub=analyze` 로 넘긴다). 서브탭 7개의 순서 · 라벨 · 들어올 내용 · 구축 단계 정본은 `lib/perf.ts`(`PERF_TABS`). `PerfAnalyze`(옛 `Awr.vue` — AWR HTML 분석, 부품은 `pages/perf/awr/`, 상태는 `stores/awr.ts`) 만 동작하고 나머지 서브탭은 `PerfPlanned` 가 "무엇이 들어오나 · 구축 몇 단계" 를 보여 준다. 지식 · 스크립트 · 사례 같은 콘텐츠와 고객 자료는 **저장소 밖**(`~/Dev/db_tuning`)에 둔다 — 경계는 `docs/design/07` §4 |
 | `web/src/pages/*.vue` | 7 페이지 전부 이식 완료(각 `pages/<tab>/` + `stores/<tab>.ts` + `lib/<tab>.ts`). `/` 는 `/nl2sql` 로 리다이렉트 |
 | `web/src/pages/graph/` · `stores/graph.ts` · `lib/graph.ts` · `components/demo/Graph3D.vue` | ④ 서브탭 3: **그래프 탐색**(`GraphExplore` — 3D, 노드 클릭 → `expand`, 영향 범위, 오른쪽에 방금 실행한 SQL/PGQ) → **질문**(`components/demo/EnvAsk.vue` mode=pgq — 자연어 → SQL/PGQ, 안내문 보기·끄기) → **SQL/PGQ**(`GraphPgq` — DDL·샘플 그래프 생성/삭제·JOIN vs MATCH). 출처(샘플/실제)·시연 모드는 페이지 공통. `Graph3D` 는 `3d-force-graph`(three.js)를 **이 서브탭에서만 지연 로드**(gzip 약 400KB), 색은 토큰 이름(`--cat-1..8`)으로 받아 푼다. WebGL 이 없으면 오른쪽 패널만으로 같은 탐색. **보기 [3D 입체 | 2D 구성도]**(2026-11-30, 데이터 출처와 따로 고른다 — `localStorage['db26ai.graph.view']`, `&view=2d`): 2D 는 `GraphMap2D.vue`(Cytoscape.js, 지연 로드 gzip 약 143KB) + `lib/graphMap.ts` — **관계의 무게를 나눠 그린다**: 기댄다(USES·ACL_ALLOWS·GRANTS_ACCESS·MANAGED_BY)만 선, 포함(IN_SUBNET·IN_VAULT·IN_VCN)은 상자 안의 상자, 부속(라우트 테이블·게이트웨이·공인 IP·시크릿…)은 「부속 N개」 로 접고, 프로젝트는 필터 버튼(다른 프로젝트 것은 점선). 자리는 힘 배치가 아니라 상자 채우기(`place()`)로 정한다 — 같은 데이터면 같은 자리. 옛 `?sub=manage/compare/pattern/viz` 는 자동 매핑 |
 | `web/src/pages/vector/` | 서브탭 4 = 시연 순서 (2026-09-09 재편): **환경**(`VectorEnv`) → **적재**(`VectorLoad` — 단계별 실행 SQL·표본 펼침) → **검색·RAG**(`VectorSearch`, 모드 5) → **내부**(`VectorInternals` = 실행계획·테이블·`VectorEmbedding` 관리). 옛 `?sub=docs/store/embedding` 은 자동 매핑 |
@@ -250,7 +251,7 @@ scripts/deploy.sh
 - `POST /api/agent/run` {team_name, prompt, conversation_id?} — `RUN_TEAM` → 답 · team_exec_id · tasks · tools(Thinking) · sql · log_id · conversation_id
 - `GET /api/agent/history` · `/history/{exec_id}` — `USER_AI_AGENT_TEAM_HISTORY` ⋈ `AI_QUERY_LOG.exec_id` ⋈ 피드백
 
-### ⑥ 기타 부가 기능 (AWR) (`app/routers/awr.py`)
+### ⑥ DB성능관리 › 시스템 분석 — AWR (`app/routers/awr.py`)
 - `POST /api/awr/analyze` — AWR HTML 업로드 + LLM 분석 (**JSON 1회 응답, 30~120초** — SSE 아님. 2026-09-05 정정)
 - `POST /api/awr/followup` — 후속 질문
 - `GET /api/awr/source/{session_id}` — AWR 원본 HTML 반환
@@ -458,6 +459,7 @@ AWR 분석은 SSE 가 아니라 분석 후 JSON 1회 — 화면의 진행 표시
 - 프로필 이름에 'RETAIL' 이 들어가면 유통 시연용 세트(`POC_*`), 'SH' 면 SH 세트의 Annotation 을 적용 (`web/src/lib/annotations.ts`, RETAIL 검사가 먼저). **예시 질문은 2026-09-29 부터 DB 의 `AI_PROMPT_PRESET`** 이 정본(프로필 이름 LIKE 패턴 `%SH%`·`%SSB%`·NULL) — 화면에서 추가·수정·삭제. `lib/nl2sql.ts` 의 `EXAMPLE_QUESTIONS` 는 API 실패 시 폴백 + 시드(72번) 원천
 - ④ Property Graph 의 **새 표·관계 종류가 필요하면 직접 바꾸지 않는다** — 계약은 oci-ksh-infra 쪽(`sql/07a_ocienv_schema.sql`)이고 사용자를 통해 요청한다. 샘플(`sql/seed/env_sample/`)은 그 계약을 따라간다. `OCIENV` 에는 쓰지 않고, 화면은 OCID 모양(`ex.` 접두어 등)·`rel_id`·`finding_id` 에 기대지 않는다
 - ④ 의 **가림은 응답 전체로 검증한다** — 리소스 이름에도 OCID 가 들어 있다. 가림 관련 코드를 고치면 실제 환경(`source=real`)의 모든 엔드포인트 응답을 OCID·IP·이메일 정규식으로 훑어 0건인지 본다(개발노하우 3.4)
+- ⑥ DB성능관리에 올리는 것은 **코드와 설계서뿐** — 참고 자료 · 고객 사례 · 수집 스크립트 원본은 저장소 밖(`~/Dev/db_tuning`)에 두고, 화면 문구에도 고객 이름 · 자료 원문을 옮기지 않는다(`docs/design/07` §4)
 - **딥링크 규약 3층**: `?sub=` 서브탭 · `&run=1` mount 직후 기본 동작 · `&slide=VS-12` 장표 뷰어(꼬리표 또는 `deck:page`). (④ 그래프 탐색은 `&view=2d|3d` 와 `&source=…&focus=<노드 id>`, ⑤ OCI 환경 모니터링은 안쪽 나눔 `&part=status|resources|history|ask`.) 시연 대본의 링크 하나가 화면+결과+장표를 연다
 - 새 화면의 기본 프로필 우선순위는 `stores/nl2sql.ts` 의 `PREFER` (OCI_SH 우선 — 서버의 `select_ai.DEFAULT_PROFILE_PREFER` 와 같게. 2026-11-28 Gemini → OCI Generative AI, GROQ 는 2026-10-11 제거)
 - AWR 결과 탭과 벡터 검색 세션 탭은 같은 `SessionTabs` 컴포넌트를 쓴다

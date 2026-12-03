@@ -1,0 +1,28 @@
+<script setup lang="ts">
+/**
+ * ⑥ DB성능관리 — 옛 「AWR 분석」(2026-12-03 0단계). 서브탭 7개 = 지원 한 건의 시간 순서 + 지식.
+ * 지금 동작하는 것은 「시스템 분석」(AWR HTML 리포트 AI 분석)뿐이고, 나머지는 들어올 내용과 구축 단계를 보여 준다.
+ */
+import { computed } from 'vue'
+import PageHeader from '@/components/demo/PageHeader.vue'
+import SubTabs from '@/components/demo/SubTabs.vue'
+import { useSubTab } from '@/composables/useSubTab'
+import { PERF_TABS, PERF_TAB_IDS, PERF_DEFAULT_TAB, perfTab, type PerfTabId } from '@/lib/perf'
+import PerfAnalyze from './perf/PerfAnalyze.vue'
+import PerfPlanned from './perf/PerfPlanned.vue'
+
+const { sub, set } = useSubTab<PerfTabId>(PERF_TAB_IDS, PERF_DEFAULT_TAB)
+const tabs = PERF_TABS.map((t) => ({ id: t.id, label: t.label, icon: t.icon }))
+const desc = computed(() => perfTab(sub.value).desc)
+</script>
+
+<template>
+  <div class="flex flex-col gap-5">
+    <PageHeader menu="perf" :desc="desc" />
+    <SubTabs :tabs="tabs" :model-value="sub" @update:model-value="(v: string) => set(v as PerfTabId)" />
+    <KeepAlive>
+      <PerfAnalyze v-if="sub === 'analyze'" />
+      <PerfPlanned v-else :key="sub" :tab="sub" />
+    </KeepAlive>
+  </div>
+</template>

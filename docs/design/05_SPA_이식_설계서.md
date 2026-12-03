@@ -174,7 +174,7 @@ web/
 | `/duality` | Duality | `?sub=views\|compare\|crud\|etag` | |
 | `/graph` | Graph | `?sub=status\|explore\|pgq` | 2026-11-28 개편 — 옛 `manage\|compare`→`pgq`, `pattern\|viz`→`explore` 로 자동 매핑 |
 | `/productivity` | Productivity | `?sub=lockfree\|priority` | |
-| `/awr` | Awr | | 세션탭은 스토어 |
+| `/perf` | Perf | `?sub=cases\|collect\|analyze\|sql\|diagnose\|report\|knowledge` | 2026-12-03 「AWR 분석」 → 「DB성능관리」(설계 `07`). 기본 진입 = analyze. 옛 `/awr` 은 `/perf?sub=analyze` 로 넘긴다(쿼리 유지 — `&load=`). AWR 세션탭은 스토어 |
 | `/manual` | Manual | `?sub=features\|guide\|status\|slides&doc=user-guide` | 기능 레지스트리 `path` 가 여기로 승격. `slides` = 장표 덱 목록·앵커 표 (2026-09-29) |
 | (전 페이지) | — | `&slide=VS-12` 또는 `&slide=deck:3` | **장표 뷰어 딥링크** (2026-09-29 P5). `SlideViewer` 가 URL 과 양방향 동기화 — 쪽을 넘기면 쿼리가 따라가고, 닫으면 지워진다. 없는 꼬리표면 쿼리를 지우고 조용히 넘어간다 |
 | `/legacy` | (FastAPI 가 Jinja 서빙) | `#tab` | 이식 기간 한정 |

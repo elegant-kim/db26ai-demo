@@ -24,7 +24,7 @@ TAB_LABELS = {
     "duality": "JSON Relational Duality",
     "graph": "Property Graph",
     "productivity": "개발생산성 향상",
-    "extra": "기타 부가 기능",
+    "perf": "DB성능관리",
     "agent": "Select AI Agent",
 }
 
@@ -184,19 +184,22 @@ _F = [
   "시뮬레이션이(또는 모니터링 화면이) 실제로 어떤 SQL 을 돌렸는지 확인할 때.",
   "/productivity?sub=lockfree", "v$sql 실행 쿼리"),
 
- # ── ⑥ 기타 부가 기능 ──────────────────────────────────────
- ("extra", "AWR 리포트 분석", "AWR HTML 업로드 → 23개 섹션 파싱 → LLM 이 8개 섹션 보고서 생성",
+ # ── ⑥ DB성능관리 (2026-12-03 0단계 — 옛 「기타 부가 기능 / AWR 분석」) ─────────
+ ("perf", "서브탭 7개 — 지원 한 건의 순서", "지원 건 → 수집 → 시스템 분석 → SQL 튜닝 → 진단·조치 → 보고서 → 지식. 지금 동작하는 것은 「시스템 분석」 이고 나머지는 들어올 내용과 구축 단계를 보여 준다",
+  "DBA 가 현장에서 진단 · 튜닝할 때 참고하는 지식과 도구를 한 메뉴로 모으는 중이다. 설계는 docs/design/07_DB성능관리_설계서.md. 옛 주소 /awr 은 이쪽으로 넘어온다.",
+  "/perf", "db 성능관리 perf 진단 튜닝 health check 지원 건 수집 보고서 지식 kms"),
+ ("perf", "AWR 리포트 분석", "AWR HTML 업로드 → 23개 섹션 파싱 → LLM 이 8개 섹션 보고서 생성",
   "실제 DB 성능 리포트를 AI 가 읽고 진단하게 할 때. 최대 20MB.",
-  "/awr", "awr 성능 분석 리포트 튜닝"),
- ("extra", "카테고리 점수 · 액션 아이템", "7개 카테고리 0-100점 + 우선순위별 조치 목록",
+  "/perf?sub=analyze", "awr 성능 분석 리포트 튜닝 시스템 분석"),
+ ("perf", "카테고리 점수 · 액션 아이템", "7개 카테고리 0-100점 + 우선순위별 조치 목록",
   "\"어디가 문제인가\"를 한눈에 볼 때. 각 액션에 근거(evidence)가 붙는다.",
-  "/awr", "score 점수 action item 액션 우선순위"),
- ("extra", "후속 질문", "분석 결과에 대해 이어서 질문",
+  "/perf?sub=analyze", "score 점수 action item 액션 우선순위"),
+ ("perf", "후속 질문", "분석 결과에 대해 이어서 질문",
   "보고서만으로 부족할 때. 원본 AWR 을 컨텍스트로 답한다.",
-  "/awr", "followup 후속 질문"),
- ("extra", "AWR 원본 보기", "업로드한 AWR HTML 원문을 그대로 열람",
+  "/perf?sub=analyze", "followup 후속 질문"),
+ ("perf", "AWR 원본 보기", "업로드한 AWR HTML 원문을 그대로 열람",
   "AI 분석의 근거를 원문에서 확인할 때.",
-  "/awr", "source 원본 html"),
+  "/perf?sub=analyze", "source 원본 html"),
 
  # ── ⑦ Select AI Agent (Phase 4, 2026-09-30) ──────────────────
  ("agent", "정의 — 팀 · 에이전트 · 태스크 · 툴", "DBMS_CLOUD_AI_AGENT 로 만든 객체 4종의 목록과 속성 JSON. 「샘플 팀 만들기」가 SQL 툴 → 에이전트 → 태스크 → 팀(sequential)을 PL/SQL 4개로 만든다(고른 OCI 프로필 그대로)",

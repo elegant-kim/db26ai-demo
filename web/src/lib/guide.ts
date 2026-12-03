@@ -11,5 +11,5 @@ export const getGuideDocs = () => api.get<{ success: boolean; guides: DocMeta[];
 export const getGuideDoc = (key: string) => api.get<{ success: boolean; error?: string } & GuideDoc>(`/api/guide/docs/${encodeURIComponent(key)}`).then((r) => r.data)
 export const getFeatures = () => api.get<{ success: boolean; groups: FeatureGroup[]; total: number }>('/api/guide/features').then((r) => r.data)
 
-/** 레지스트리의 탭 id → 새 화면 메뉴 id (레거시 'extra' 탭이 AWR 페이지) */
-export const tabToMenuId = (tab: string): MenuId => (tab === 'extra' ? 'awr' : (tab as MenuId))
+/** 레지스트리의 탭 id → 화면 메뉴 id. 2026-12-03 부터 둘이 같다(옛 'extra' → 'perf') */
+export const tabToMenuId = (tab: string): MenuId => tab as MenuId
