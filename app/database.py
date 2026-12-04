@@ -1,3 +1,5 @@
+import asyncio
+
 import oracledb
 
 from app.config import settings
@@ -53,15 +55,32 @@ async def connect_standalone(call_timeout_ms: int = 300000):
     return conn
 
 
-async def check_connection() -> bool:
-    """DB 연결 상태를 확인한다."""
+_ping_task: asyncio.Task | None = None   # 지금 돌고 있는 연결 확인 — 한 번에 하나만
+
+
+async def _ping() -> bool:
     try:
-        if pool is None:
-            return False
         async with pool.acquire() as conn:
             async with conn.cursor() as cursor:
                 await cursor.execute("SELECT 1 FROM dual")
                 await cursor.fetchone()
         return True
     except Exception:
+        return False
+
+
+async def check_connection(timeout: float = 8.0) -> bool:
+    """DB 연결 상태. timeout 초 안에 답이 없으면 False 를 돌려준다 — 확인 자체는 취소하지 않고 끝까지 가며, 그동안 오는 호출은 같은 확인을 기다린다.
+
+    응답 없는 망(패킷을 버리는 방화벽)에서는 접속 재시도(retry_count · retry_delay)가 몇 분 걸린다. 그동안 30초마다 오는 /api/health 가
+    끝나지 않고 쌓이면 브라우저의 서버당 연결(6개)을 다 차지해 DB 를 안 쓰는 화면(참고-KMS)까지 밀린다(2026-12-04 실측: 60초 넘게 무응답).
+    """
+    global _ping_task
+    if pool is None:
+        return False
+    if _ping_task is None or _ping_task.done():
+        _ping_task = asyncio.ensure_future(_ping())
+    try:
+        return await asyncio.wait_for(asyncio.shield(_ping_task), timeout)
+    except TimeoutError:
         return False

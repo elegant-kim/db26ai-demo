@@ -52,26 +52,27 @@ app.include_router(vector_router.router)
 app.include_router(agent_router.router)   # ⑦ Select AI Agent (Phase 4, 2026-09-30)
 
 
+_background: set[asyncio.Task] = set()   # 실행 중인 백그라운드 태스크 — 참조를 쥐고 있어야 도중에 수거되지 않는다
+
+
 @app.on_event("startup")
 async def startup():
     try:
-        await init_pool()
+        await init_pool()   # 풀 객체만 만든다 — 접속은 기다리지 않는다
         print("✓ 데이터베이스 연결 풀이 초기화되었습니다.")
 
-        # Vector Search 테이블 초기화
+        # DB 를 기다리는 일은 전부 백그라운드로: 벡터 테이블 준비 → 커넥션 풀 워밍(ONNX 모델은 커넥션마다 최초 1회 로드에
+        # 수 초가 걸린다 — warm_embedding_pool docstring). 기동이 DB 접속을 기다리면 DB 에 닿지 않는 곳에서 서버가 아무 응답도
+        # 못 한다 — 2026-12-04 실측: 패킷을 버리는 망(응답 없는 호스트)에서 120초 넘게 무응답이라 DB 없이 도는 참고-KMS 까지 막혔다.
+        # 이름을 못 찾는 망(DNS 실패)에서는 1.1초 만에 열렸다.
         pool = await get_pool()
         if pool is not None:
-            try:
-                await init_vector_tables(pool)
-                print("✓ Vector Search 테이블이 초기화되었습니다.")
-            except Exception as e:
-                print(f"⚠ Vector Search 테이블 초기화 실패 (무시됨): {e}")
-
-        # 커넥션 풀 워밍 — ONNX 모델은 커넥션마다 최초 1회 로드에 수 초가 걸린다.
-        # 서버 기동을 막지 않도록 백그라운드 태스크로 돌린다(사용자가 첫 클릭을
-        # 하기 전에 끝난다). 자세한 배경은 warm_embedding_pool docstring 참조.
-        if pool is not None:
-            async def _warm():
+            async def _prepare_db():
+                try:
+                    await init_vector_tables(pool)
+                    print("✓ Vector Search 테이블이 초기화되었습니다.")
+                except Exception as e:
+                    print(f"⚠ Vector Search 테이블 초기화 실패 (무시됨): {e}")
                 try:
                     r = await warm_embedding_pool(pool)
                     if r.get("skipped"):
@@ -82,7 +83,9 @@ async def startup():
                 except Exception as e:
                     print(f"⚠ 커넥션 풀 워밍 실패 (무시됨): {e}")
 
-            asyncio.create_task(_warm())
+            task = asyncio.create_task(_prepare_db())
+            _background.add(task)
+            task.add_done_callback(_background.discard)
 
         # ADB Keepalive 스케줄러 시작 (주 1회 SELECT 1 핑)
         try:

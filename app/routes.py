@@ -121,8 +121,10 @@ async def health():
 
 @router.get("/llm/providers")
 async def llm_providers():
-    """사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다"""
-    return {"success": True, "providers": await get_available_providers(await get_pool()), "default": effective_provider()}
+    """사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다.
+    DB 에 닿지 않으면 model 을 비워 바로 답한다 — 30초마다 불리는 자리라 접속을 기다리면 요청이 쌓인다(check_connection)."""
+    pool = await get_pool() if await check_connection() else None
+    return {"success": True, "providers": await get_available_providers(pool), "default": effective_provider()}
 
 
 # === 인앱 매뉴얼 (「매뉴얼」 탭) ===

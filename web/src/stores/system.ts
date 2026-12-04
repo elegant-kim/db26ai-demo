@@ -15,7 +15,15 @@ export const useSystemStore = defineStore('system', () => {
   const lastError = ref<string | null>(null)
   const fetchedAt = ref<number | null>(null)
 
-  async function refresh() {
+  // 갱신은 한 번에 하나 — 앞의 것이 끝나지 않았으면 새로 부르지 않고 그 결과를 같이 기다린다.
+  // DB 에 닿지 않는 동안 30초 폴링이 쌓이면 브라우저의 서버당 연결(6개)을 다 차지했다(2026-12-04, 서버 쪽은 check_connection).
+  let inflight: Promise<void> | null = null
+  function refresh(): Promise<void> {
+    if (!inflight) inflight = load().finally(() => { inflight = null })
+    return inflight
+  }
+
+  async function load() {
     loading.value = true
     try {
       const [h, p, e] = await Promise.all([
