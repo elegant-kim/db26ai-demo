@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import close_pool, get_pool, init_pool
+from app.database import close_pool, get_pool, init_pool, set_warming
 from app.redact import RedactSecretsMiddleware
 from app.routers import agent as agent_router
 from app.routers import awr as awr_router
@@ -68,11 +68,14 @@ async def startup():
         pool = await get_pool()
         if pool is not None:
             async def _prepare_db():
+                met = False   # DB 를 만났나 — 워밍 동안의 상태 확인(set_warming)은 만난 뒤에만 "닿음" 으로 답한다
                 try:
                     await init_vector_tables(pool)
+                    met = True
                     print("✓ Vector Search 테이블이 초기화되었습니다.")
                 except Exception as e:
                     print(f"⚠ Vector Search 테이블 초기화 실패 (무시됨): {e}")
+                set_warming(met)
                 try:
                     r = await warm_embedding_pool(pool)
                     if r.get("skipped"):
@@ -82,6 +85,8 @@ async def startup():
                               f"({r['model']}, {r['elapsed_ms']}ms)")
                 except Exception as e:
                     print(f"⚠ 커넥션 풀 워밍 실패 (무시됨): {e}")
+                finally:
+                    set_warming(False)
 
             task = asyncio.create_task(_prepare_db())
             _background.add(task)

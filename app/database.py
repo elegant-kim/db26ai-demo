@@ -56,6 +56,13 @@ async def connect_standalone(call_timeout_ms: int = 300000):
 
 
 _ping_task: asyncio.Task | None = None   # 지금 돌고 있는 연결 확인 — 한 번에 하나만
+_warming = False                          # 커넥션 풀 워밍 중(기동 직후) — set_warming
+
+
+def set_warming(on: bool) -> None:
+    """워밍이 커넥션을 전부 쥐고 있는 동안이라고 알린다 — main.py 가 벡터 테이블 준비(= 방금 DB 를 만났다) 뒤에만 켠다."""
+    global _warming
+    _warming = on
 
 
 async def _ping() -> bool:
@@ -78,6 +85,10 @@ async def check_connection(timeout: float = 8.0) -> bool:
     global _ping_task
     if pool is None:
         return False
+    if _warming:
+        # 워밍은 커넥션을 max 개 다 쥐고 ONNX 모델을 올린다 — 그동안 확인이 기다릴 커넥션이 없어 8초를 넘기고, DB 가 멀쩡한데
+        # "연결 안 됨" 이 떴다(2026-12-04 운영 VM: 재기동 뒤 워밍 68초 동안). 워밍은 DB 를 만난 뒤에만 켜지므로 닿는 것으로 본다.
+        return True
     if _ping_task is None or _ping_task.done():
         _ping_task = asyncio.ensure_future(_ping())
     try:

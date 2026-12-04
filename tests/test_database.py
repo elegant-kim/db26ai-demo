@@ -65,3 +65,17 @@ async def test_닿으면_True_풀이_없으면_False(monkeypatch):
     assert await database.check_connection() is True
     monkeypatch.setattr(database, "pool", None)
     assert await database.check_connection() is False
+
+
+async def test_워밍_중에는_커넥션을_기다리지_않고_닿는_것으로_본다(monkeypatch):
+    # 워밍이 커넥션을 다 쥐고 있으면 확인이 기다릴 커넥션이 없다 — 운영 VM 에서 재기동 뒤 68초 동안 "연결 안 됨" 이 떴다
+    fake = _Hanging()
+    monkeypatch.setattr(database, "pool", fake)
+    monkeypatch.setattr(database, "_ping_task", None)
+    database.set_warming(True)
+    try:
+        assert await database.check_connection(timeout=0.05) is True and fake.calls == 0
+    finally:
+        database.set_warming(False)
+    assert await database.check_connection(timeout=0.05) is False      # 워밍이 끝나면 다시 실제로 확인한다
+    database._ping_task.cancel()
