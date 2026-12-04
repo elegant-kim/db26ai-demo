@@ -1,6 +1,6 @@
-// ⑥ DB성능관리 › 1.수집 — 무엇을 받아야 하나(요청 목록)와 보내는 안내문. 일의 종류마다 받는 것이 다르다.
+// ⑥ DB성능관리 › 0.수집-가이드 — 무엇을 받아야 하나(요청 목록)와 보내는 안내문. 일의 종류마다 받는 것이 다르다.
 // 여기 글은 이 저장소에서 쓴 일반 절차다 — 고객 이름 · 접속 정보 · 수집 스크립트 원본은 넣지 않는다(docs/design/07 §4).
-// `reads`: 「2.분석」 이 지금 읽는가 — yes(읽는다) · next(다음 단계에서 읽는다) · ext(외부 분석 프로그램의 결과로 받을 예정) · no(사람이 본다)
+// `reads`: 「1.분석」 이 지금 읽는가 — yes(읽는다) · next(다음 단계에서 읽는다) · ext(외부 분석 프로그램의 결과로 받을 예정) · no(사람이 본다)
 
 export type CollectKind = 'hc' | 'awr'
 export type Reads = 'yes' | 'next' | 'ext' | 'no'
@@ -28,7 +28,7 @@ export interface CollectDef {
 }
 
 export const READS_LABEL: Record<Reads, { label: string; tone: 'positive' | 'info' | 'default' | 'warm' }> = {
-  yes: { label: '2.분석이 읽음', tone: 'positive' },
+  yes: { label: '1.분석이 읽음', tone: 'positive' },
   next: { label: '다음 단계에서 읽음', tone: 'info' },
   ext: { label: '외부 프로그램 결과로', tone: 'warm' },
   no: { label: '사람이 봄', tone: 'default' },
@@ -138,6 +138,6 @@ SELECT snap_id, instance_number, begin_interval_time, end_interval_time
 export const RECEIVE_RULES: CollectRule[] = [
   { title: '한 DB 의 리포트는 한 폴더에', desc: '인스턴스가 여럿이어도 한 폴더에 둔다. 다른 DB 의 리포트가 섞이면 리포트가 많은 DB 하나만 읽고 나머지는 "걸러 낸 것" 에 적는다' },
   { title: '파일 이름을 바꾸지 않는다', desc: '수집 스크립트가 붙인 이름에 인스턴스 · 스냅샷 번호(로그는 호스트 이름)가 들어 있다' },
-  { title: '받으면 바로 「2.분석」 에 넣어 본다', desc: '개요의 「인스턴스 · 받은 리포트」 에 빠진 구간이, 「읽으면서 걸러 낸 것」 에 못 읽은 파일이 나온다 — 빠진 것은 그날 다시 요청한다' },
+  { title: '받으면 바로 「1.분석」 에 넣어 본다', desc: '개요의 「인스턴스 · 받은 리포트」 에 빠진 구간이, 「읽으면서 걸러 낸 것」 에 못 읽은 파일이 나온다 — 빠진 것은 그날 다시 요청한다' },
   { title: '스냅샷마다 한 장인지 본다', desc: '개요의 간격이 스냅샷 주기(보통 60분)와 같아야 한다. 몇 시간을 한 장으로 합친 리포트는 추이를 그릴 수 없다' },
 ]

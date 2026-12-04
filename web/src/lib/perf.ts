@@ -1,6 +1,6 @@
 // ⑥ DB성능관리 — 서브탭 정본(순서 · 라벨 · 무엇이 들어오나 · 언제 만드나). 설계는 docs/design/07.
 // 2026-12-04 재편: 하는 일은 둘이다 — **정기 점검(Health Check)** 과 **급한 AWR 분석**. (SQL 튜닝은 그 뒤.)
-// 서브탭 번호 = 일의 순서: 1.수집 → 2.분석 → 3.진단결과 → 4.보고서. 「참고-KMS」 는 그 모두가 가리키는 기준 · 지식.
+// 서브탭 번호 = 일의 순서: 0.수집-가이드 → 1.분석 → 2.진단결과 → 3.보고서. 「참고-KMS」 는 그 모두가 가리키는 기준 · 지식.
 // 옛 7개(지원 건 · 수집 · 시스템 분석 · SQL 튜닝 · 진단·조치 · 보고서 · 지식)의 주소는 라우터가 새 서브탭으로 넘긴다.
 import {
   PackageOpen, Activity, ScanSearch, Stethoscope, FileText, Library, type LucideIcon,
@@ -23,15 +23,15 @@ export interface PerfTabDef {
 
 export const PERF_TABS: PerfTabDef[] = [
   {
-    id: 'collect', label: '1.수집', icon: PackageOpen, phase: 0,
+    id: 'collect', label: '0.수집-가이드', icon: PackageOpen, phase: 0,
     desc: '무엇을 받아야 하는지 — 정기 점검과 급한 AWR 분석은 받는 것이 다릅니다. 요청 목록과 그대로 보낼 안내문이 있습니다.',
     items: [
       { name: '수집 스크립트 내려받기', desc: '안내문에 첨부하는 스크립트(AWR · 자원 로그)를 여기서 받는다 — 스크립트는 저장소 밖 콘텐츠 폴더에 두고 「참고-KMS」 와 같이 연결한다' },
-      { name: '받은 것 점검표', desc: '「2.분석」 에 넣은 자료를 요청 목록과 맞춰 본다 — 무엇이 왔고 무엇이 빠졌나(자원 로그 · EXAchk 읽기가 붙은 뒤)' },
+      { name: '받은 것 점검표', desc: '「1.분석」 에 넣은 자료를 요청 목록과 맞춰 본다 — 무엇이 왔고 무엇이 빠졌나(자원 로그 · EXAchk 읽기가 붙은 뒤)' },
     ],
   },
   {
-    id: 'analyze', label: '2.분석', icon: Activity, phase: 0,
+    id: 'analyze', label: '1.분석', icon: Activity, phase: 0,
     desc: '받은 자료를 넣으면 시간 흐름으로 풀어 봅니다 — AWR 리포트 여러 장(스냅샷마다 한 장) 또는 AWR 수집 결과(csv.zip). 종류는 알아서 구분하고, LLM 을 거치지 않습니다.',
     items: [
       { name: '서버 자원 로그 · EXAchk 결과 읽기', desc: 'AWR 과 같이 넣으면 같은 화면에 「OS 자원」 · 「EXAchk」 가 붙는다 — 정기 점검의 나머지 두 기둥' },
@@ -41,7 +41,7 @@ export const PERF_TABS: PerfTabDef[] = [
     ],
   },
   {
-    id: 'findings', label: '3.진단결과', icon: Stethoscope, phase: 3,
+    id: 'findings', label: '2.진단결과', icon: Stethoscope, phase: 3,
     desc: '규칙이 찾은 것을 보고 채택 · 기각을 정합니다. 판단은 사람이 합니다.',
     items: [
       { name: '규칙이 찾은 것', desc: '항목마다 무엇이 · 얼마나 · 어느 구간에서(근거) + 기준값과 그 출처 · 기준 버전 · 검증 상태. 채택 · 기각 · 직접 추가' },
@@ -51,7 +51,7 @@ export const PERF_TABS: PerfTabDef[] = [
     ],
   },
   {
-    id: 'report', label: '4.보고서', icon: FileText, phase: 4,
+    id: 'report', label: '3.보고서', icon: FileText, phase: 4,
     desc: '채택한 진단결과와 관련 차트로 보고서 초안을 만듭니다.',
     items: [
       { name: '정기 점검 결과서', desc: '점검 개요 → 시스템 자원 사용 현황 → DB 관점 사용 현황 → 구성 점검(EXAchk) → 진단결과 정리와 권고' },
@@ -61,10 +61,10 @@ export const PERF_TABS: PerfTabDef[] = [
     ],
   },
   {
-    id: 'kms', label: '참고-KMS', icon: Library, phase: 5,
-    desc: '진단결과가 기대는 기준과 지식입니다. DB 가 꺼져 있어도 읽을 수 있게 파일에서 읽습니다.',
+    id: 'kms', label: '참고-KMS', icon: Library, phase: 0,
+    desc: '받은 참고 자료가 앱의 어디에 쓰이는지와, 자료에서 뽑아 정리한 지식 문서입니다. DB 가 꺼져 있어도 읽을 수 있게 파일에서 읽습니다.',
     items: [
-      { name: '판정 기준', desc: '진단결과를 만드는 규칙과 기준값 — 보고 고칠 수 있다. 항목마다 출처 · 기준 버전 · 검증 상태' },
+      { name: '판정 기준 보기 · 고치기', desc: '진단결과를 만드는 규칙과 기준값 — 항목마다 출처 · 기준 버전 · 검증 상태. 「2.진단결과」 와 같이 만든다(지금은 후보를 지식 문서로 적어 두었다)' },
       { name: '지표 · 대기 이벤트', desc: '뜻, 정상 범위, 높을 때 확인할 것, 권고안과 근거 문서' },
       { name: '스크립트', desc: 'SQL 원문 보기 · 복사, 데모 DB 에서 실행해 결과 모양 확인' },
     ],
@@ -81,7 +81,7 @@ export const PERF_TABS: PerfTabDef[] = [
 ]
 
 export const PERF_TAB_IDS = PERF_TABS.map((t) => t.id)
-/** 지금 쓸 수 있는 서브탭이 「2.분석」 이라 기본으로 연다 */
+/** 지금 쓸 수 있는 서브탭이 「1.분석」 이라 기본으로 연다 */
 export const PERF_DEFAULT_TAB: PerfTabId = 'analyze'
 export const perfTab = (id: PerfTabId): PerfTabDef => PERF_TABS.find((t) => t.id === id)!
 

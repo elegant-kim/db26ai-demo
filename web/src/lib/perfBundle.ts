@@ -1,4 +1,4 @@
-// ⑥ DB성능관리 › 2.분석 — 넣은 자료(AWR 리포트 여러 장 · AWR 수집 결과 csv.zip)의 화면 정의(패널 목록)는 서버가 만든다
+// ⑥ DB성능관리 › 1.분석 — 넣은 자료(AWR 리포트 여러 장 · AWR 수집 결과 csv.zip)의 화면 정의(패널 목록)는 서버가 만든다
 // (app/perf_awrset.py · app/perf_bundle.py, 종류는 app/perf_intake.py 가 알아본다).
 // 화면은 패널을 그리기만 한다 — 어떤 값을 어떤 제목 · 단위로 보여 줄지는 읽는 쪽 한 곳이 안다.
 import { api } from './api'

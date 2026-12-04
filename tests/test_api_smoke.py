@@ -807,7 +807,7 @@ class TestAgent:
 
 
 class TestPerfBundle:
-    """⑥ DB성능관리 › 2.분석 — AWR 수집 결과(csv.zip). 올리기는 PERF_UPLOAD=on 인 서버에서만."""
+    """⑥ DB성능관리 › 1.분석 — AWR 수집 결과(csv.zip). 올리기는 PERF_UPLOAD=on 인 서버에서만."""
 
     def test_표본_묶음은_어느_서버에서나_열린다(self, client):
         d = client.get("/api/perf/bundle/sample").json()
@@ -844,3 +844,32 @@ class TestPerfBundle:
             assert bad.status_code == 400
         else:
             assert r.status_code == 403
+
+
+class TestPerfKms:
+    """⑥ DB성능관리 › 참고-KMS — 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있다. 연결되지 않은 서버는 안내와 표본만."""
+
+    def test_표본은_어느_서버에서나_열린다(self, client):
+        d = client.get("/api/perf/kms", params={"sample": 1}).json()
+        assert d["success"] and d["connected"] and d["sample"] and d["problems"] == []
+        assert d["summary"]["materials"] == 6 and {u["state"] for u in d["uses"]} == {"done", "next", "plan", "later"}
+        doc = client.get(f"/api/perf/kms/doc/{d['docs'][0]['id']}", params={"sample": 1}).json()
+        assert doc["success"] and doc["content"] and doc["verified"] == "미검증"
+
+    def test_실제_콘텐츠는_연결된_곳에서만(self, client):
+        d = client.get("/api/perf/kms").json()
+        assert d["success"] and d["sample"] is False
+        if d["connected"]:      # 콘텐츠 폴더가 연결된 로컬 — 색인이 어긋남 없이 읽힌다
+            assert d["summary"]["materials"] > 0 and d["problems"] == []
+            assert sum(d["summary"]["by_state"].values()) == d["summary"]["materials"]
+        else:
+            assert d["reason"] and "materials" not in d
+
+    def test_프록시를_거친_요청에는_실제_콘텐츠를_주지_않는다(self, client):
+        d = client.get("/api/perf/kms", headers={"X-Forwarded-For": "203.0.113.9"}).json()
+        assert d["connected"] is False and "materials" not in d
+
+    def test_없는_문서와_경로_탈출은_404(self, client):
+        assert client.get("/api/perf/kms/doc/없는문서").status_code == 404
+        assert client.get("/api/perf/kms/doc/%2e%2e%2fkms").status_code == 404
+        assert client.get("/api/perf/kms/doc/없는문서", params={"sample": 1}).status_code == 404

@@ -6,7 +6,7 @@ import { getPerfMeta, loadSampleBundle, uploadBundle, type BundleResult, type Bu
 export interface BundleSession { id: number; filename: string; sample: boolean; timestamp: string; elapsedMs: number; view: BundleView }
 
 /**
- * 「2.분석」 에 넣은 자료(AWR 리포트 여러 장 · AWR 수집 결과 csv.zip). 서버는 올린 파일을 남기지 않고 화면 정의를 한 번에 돌려준다 —
+ * 「1.분석」 에 넣은 자료(AWR 리포트 여러 장 · AWR 수집 결과 csv.zip). 서버는 올린 파일을 남기지 않고 화면 정의를 한 번에 돌려준다 —
  * 그 결과를 여기(브라우저 메모리)만 들고 있다. 새로 고치면 사라진다(고객 자료를 저장소에 남기지 않는다).
  */
 export const usePerfBundleStore = defineStore('perfBundle', () => {

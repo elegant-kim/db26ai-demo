@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **104개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **106개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -138,9 +138,11 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py): AWR 수집 결과(csv.zip) · AWR HTML 리포트 여러 장(.html 들 또는 그 zip). | `app/routers/perf.py:61` |
-| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 여러 장). | `app/routers/perf.py:48` |
-| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:41` |
+| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py): AWR 수집 결과(csv.zip) · AWR HTML 리포트 여러 장(.html 들 또는 그 zip). | `app/routers/perf.py:62` |
+| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 여러 장). | `app/routers/perf.py:49` |
+| `GET` | `/api/perf/kms` | raw JSON | 참고-KMS 색인 — 자료가 앱의 어디에 쓰이나(쓰임 ↔ 자료) + 지식 문서 목록. `sample=1` 이면 지어낸 표본. | `app/routers/perf.py:115` |
+| `GET` | `/api/perf/kms/doc/{doc_id}` | raw JSON | 지식 문서 한 건 — 머리말(출처 · 기준 버전 · 검증 상태)과 본문(Markdown). | `app/routers/perf.py:129` |
+| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:42` |
 
 ## ⑦ Select AI Agent
 

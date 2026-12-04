@@ -45,6 +45,9 @@
         <string>ko_KR.UTF-8</string>
         <key>PYTHONUNBUFFERED</key>
         <string>1</string>
+        <!-- ⑥ 참고-KMS 콘텐츠 폴더(저장소 밖). 이 Mac 에서만 — 운영 VM 은 이 파일을 쓰지 않는다 -->
+        <key>KMS_DIR</key>
+        <string>/Users/seunghyunkim/Dev/db_tuning/20_KMS</string>
     </dict>
 
     <key>ThrottleInterval</key>

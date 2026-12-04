@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 「1.수집」 — 무엇을 받아야 하나. 일의 종류(`?kind=hc|awr`)마다 요청 목록 · 보내는 안내문이 다르다(2026-12-04).
+ * 「0.수집-가이드」 — 무엇을 받아야 하나. 일의 종류(`?kind=hc|awr`)마다 요청 목록 · 보내는 안내문이 다르다(2026-12-04).
  * 내용 정본은 lib/perfCollect.ts. 수집 스크립트 원본은 저장소에 없다 — 안내문은 "첨부한 스크립트" 라고만 부른다.
  */
 import { computed } from 'vue'
@@ -30,7 +30,7 @@ const toAnalyze = () => router.push({ path: '/perf', query: { sub: 'analyze' } }
       <span class="text-sm" style="color: var(--text-secondary);">{{ def.summary }}</span>
     </div>
 
-    <Card title="받을 것" :icon="ClipboardList" subtitle="오른쪽 표시는 받은 자료를 「2.분석」 이 지금 읽는지입니다.">
+    <Card title="받을 것" :icon="ClipboardList" subtitle="오른쪽 표시는 받은 자료를 「1.분석」 이 지금 읽는지입니다.">
       <ul class="m-0 p-0 list-none flex flex-col">
         <li v-for="(it, i) in def.items" :key="it.name" class="py-3 grid gap-x-4 gap-y-1 grid-cols-1 md:grid-cols-[11rem_1fr_auto]"
           :style="{ borderTop: i ? '1px solid var(--border-default)' : 'none' }">
@@ -57,7 +57,7 @@ const toAnalyze = () => router.push({ path: '/perf', query: { sub: 'analyze' } }
     </Card>
 
     <Card title="받은 뒤 확인" :icon="PackageCheck">
-      <template #actions><Button variant="secondary" size="sm" @click="toAnalyze">2.분석에 넣기<ArrowRight :size="14" class="ml-1 inline" /></Button></template>
+      <template #actions><Button variant="secondary" size="sm" @click="toAnalyze">1.분석에 넣기<ArrowRight :size="14" class="ml-1 inline" /></Button></template>
       <ul class="m-0 p-0 list-none flex flex-col">
         <li v-for="(r, i) in RECEIVE_RULES" :key="r.title" class="py-2.5 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4"
           :style="{ borderTop: i ? '1px solid var(--border-default)' : 'none' }">

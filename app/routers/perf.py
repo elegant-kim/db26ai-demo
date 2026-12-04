@@ -1,6 +1,6 @@
 """⑥ DB성능관리 라우터 — /api/perf/* (1단계 2026-12-03, AWR HTML 여러 장 2026-12-04).
 
-「2.분석」 에 넣은 자료를 읽어 화면 정의를 돌려준다. 자료 종류는 서버가 알아본다(app/perf_intake.py) —
+「1.분석」 에 넣은 자료를 읽어 화면 정의를 돌려준다. 자료 종류는 서버가 알아본다(app/perf_intake.py) —
 AWR 수집 결과(csv.zip)는 app/perf_bundle.py, AWR HTML 리포트 여러 장은 app/perf_awrset.py 가 읽는다.
 서버는 올린 파일을 남기지 않는다 — 응답 한 번에 화면 전체가 실리고, 브라우저가 들고 있다.
 
@@ -10,7 +10,7 @@ import asyncio
 import logging
 import time
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.config import settings
@@ -25,6 +25,7 @@ from app.perf_bundle import (
     parse_bundle,
 )
 from app.perf_intake import analyze_upload
+from app.perf_kms import kms_dir, load_doc, load_index, sample_doc, sample_index
 from app.perf_sample import build_sample_zip
 
 logger = logging.getLogger(__name__)
@@ -88,3 +89,48 @@ async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFi
         logger.exception("올린 자료를 읽다 실패: %s", label)
         return JSONResponse(status_code=500, content={"success": False, "error": f"자료를 읽다 실패했습니다: {type(e).__name__}: {e}"})
     return {"success": True, "filename": label, "sample": False, "elapsed_ms": round((time.time() - start) * 1000), "view": view}
+
+
+# ── 참고-KMS — 저장소 밖 콘텐츠 폴더(KMS_DIR). 자료 이름에 고객명이 있어 이 컴퓨터의 브라우저에만 준다 ──────────
+
+def _local(request: Request) -> bool:
+    """이 컴퓨터에서 온 요청인가. 프록시를 거쳐 온 요청(X-Forwarded-For)은 주소가 loopback 이어도 아니다."""
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1", "localhost") and not request.headers.get("x-forwarded-for")
+
+
+def _kms_root(request: Request, sample: bool):
+    """(콘텐츠 폴더 또는 None, 연결되지 않은 까닭)."""
+    if sample:
+        return None, ""
+    root = kms_dir()
+    if root is None:
+        return None, "이 서버에는 KMS 콘텐츠 폴더가 연결되어 있지 않습니다. 참고 자료와 지식 문서는 Mac 에서 띄운 앱에서만 보입니다."
+    if not _local(request):
+        return None, "KMS 콘텐츠는 이 앱이 떠 있는 컴퓨터의 브라우저에서만 보입니다(참고 자료 이름에 고객명이 들어 있습니다)."
+    return root, ""
+
+
+@router.get("/kms")
+async def perf_kms(request: Request, sample: bool = False):
+    """참고-KMS 색인 — 자료가 앱의 어디에 쓰이나(쓰임 ↔ 자료) + 지식 문서 목록. `sample=1` 이면 지어낸 표본."""
+    root, reason = _kms_root(request, sample)
+    if root is None:
+        if sample:
+            return {"success": True, **sample_index()}
+        return {"success": True, "connected": False, "sample": False, "reason": reason}
+    try:
+        return {"success": True, **(await asyncio.to_thread(load_index, root))}
+    except ValueError as e:
+        return JSONResponse(status_code=500, content={"success": False, "connected": True, "error": str(e)})
+
+
+@router.get("/kms/doc/{doc_id}")
+async def perf_kms_doc(doc_id: str, request: Request, sample: bool = False):
+    """지식 문서 한 건 — 머리말(출처 · 기준 버전 · 검증 상태)과 본문(Markdown)."""
+    root, reason = _kms_root(request, sample)
+    doc = sample_doc(doc_id) if sample else (await asyncio.to_thread(load_doc, root, doc_id) if root else None)
+    if doc is None:
+        return JSONResponse(status_code=404, content={"success": False, "error": reason or "문서를 찾을 수 없습니다."})
+    return {"success": True, **doc}
+
