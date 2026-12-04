@@ -1,5 +1,9 @@
 <script setup lang="ts">
-/** 묶음 하나 — 화면(개요 · 부하 · 대기 · Top SQL · 메모리 · ASH)을 고르고, 화면마다 고르는 값(인스턴스 · 기준 …)으로 패널을 거른다. */
+/**
+ * 넣은 자료 한 벌 — 화면을 고르고, 화면마다 고르는 값(인스턴스 · 기준 …)으로 패널을 거른다.
+ * 화면 목록은 서버가 자료 종류에 맞춰 준다: AWR 수집 결과(csv.zip) = 개요 · 부하 · 대기 · Top SQL · 메모리 · ASH,
+ * AWR 리포트 여러 장 = 개요 · 부하 · 대기 · Top SQL · 「OS · 메모리」.
+ */
 import { computed, reactive, watch } from 'vue'
 import { TriangleAlert } from 'lucide-vue-next'
 import Segmented from '@/components/demo/Segmented.vue'
@@ -12,7 +16,7 @@ import BundlePanel from './BundlePanel.vue'
 const props = defineProps<{ session: BundleSession }>()
 const view = computed(() => props.session.view)
 // 화면은 주소(?screen=)와 맞춘다 — 대본 링크 하나로 그 화면이 열리게
-const { sub: screenId, set: setScreen } = useSubTab<string>(['overview', 'load', 'wait', 'sql', 'memory', 'ash'], 'overview', 'screen')
+const { sub: screenId, set: setScreen } = useSubTab<string>(['overview', 'load', 'wait', 'sql', 'memory', 'ash', 'os'], 'overview', 'screen')
 const screen = computed(() => view.value.screens.find((s) => s.id === screenId.value) ?? view.value.screens[0])
 
 // 고른 값 — 화면 · 키마다. 처음에는 첫 번째 값
@@ -36,6 +40,7 @@ const groups = computed(() => {
   return out
 })
 const m = computed(() => view.value.meta)
+const isAwr = computed(() => m.value.kind === 'awrhtml')
 </script>
 
 <template>
@@ -45,10 +50,17 @@ const m = computed(() => view.value.meta)
       <span v-if="m.version">{{ m.version }}</span>
       <span v-if="m.begin">{{ m.begin }} ~ {{ m.end }}</span>
       <span>인스턴스 {{ m.instances.length }}개</span>
-      <span style="color: var(--text-muted);">파일 {{ m.files }}개 중 값 있음 {{ m.files_with_data }}개</span>
-      <Badge v-if="session.sample" tone="warm">합성 표본 — 실제 수집 결과가 아닙니다</Badge>
-      <Badge v-if="m.exa_files && !m.exa_files_with_data" tone="default">Exadata 셀 값 없음</Badge>
-      <Badge v-else-if="m.exa_files_with_data" tone="info">Exadata 파일 {{ m.exa_files_with_data }}개 — 화면은 다음 단계</Badge>
+      <template v-if="isAwr">
+        <span>AWR 리포트 {{ m.reports }}장<template v-if="m.interval_min"> · {{ m.interval_min }}분 간격</template></span>
+        <span v-if="m.peak" style="color: var(--text-muted);">피크 {{ m.peak }}</span>
+        <Badge v-if="m.skipped" tone="warm">걸러 낸 파일 {{ m.skipped }}개 — 개요 아래에 목록</Badge>
+      </template>
+      <span v-else style="color: var(--text-muted);">파일 {{ m.files }}개 중 값 있음 {{ m.files_with_data }}개</span>
+      <Badge v-if="session.sample" tone="warm">합성 표본 — 지어낸 숫자입니다</Badge>
+      <template v-if="!isAwr">
+        <Badge v-if="m.exa_files && !m.exa_files_with_data" tone="default">Exadata 셀 값 없음</Badge>
+        <Badge v-else-if="m.exa_files_with_data" tone="info">Exadata 파일 {{ m.exa_files_with_data }}개 — 화면은 다음 단계</Badge>
+      </template>
     </div>
     <div v-if="m.version_mismatch" class="flex items-start gap-2 px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">
       <TriangleAlert :size="16" class="shrink-0 mt-0.5" style="color: var(--accent-warm);" />
@@ -67,6 +79,6 @@ const m = computed(() => view.value.meta)
       </div>
       <BundlePanel v-else :panel="g.items[0]" />
     </template>
-    <p v-if="!panels.length" class="text-sm m-0 py-6 text-center" style="color: var(--text-muted);">이 화면에 보여 줄 값이 묶음에 없습니다.</p>
+    <p v-if="!panels.length" class="text-sm m-0 py-6 text-center" style="color: var(--text-muted);">이 화면에 보여 줄 값이 자료에 없습니다.</p>
   </div>
 </template>

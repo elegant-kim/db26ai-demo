@@ -138,9 +138,9 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/perf/bundle` | multipart 파일 | AWR 수집 결과(csv.zip) → 화면 정의(개요 · 부하 · 대기 · Top SQL · 메모리 · ASH). | `app/routers/perf.py:43` |
-| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 묶음 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. | `app/routers/perf.py:35` |
-| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 파서가 기준으로 삼은 수집 스크립트 버전. | `app/routers/perf.py:28` |
+| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py): AWR 수집 결과(csv.zip) · AWR HTML 리포트 여러 장(.html 들 또는 그 zip). | `app/routers/perf.py:61` |
+| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 여러 장). | `app/routers/perf.py:48` |
+| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:41` |
 
 ## ⑦ Select AI Agent
 

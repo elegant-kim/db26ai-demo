@@ -807,7 +807,7 @@ class TestAgent:
 
 
 class TestPerfBundle:
-    """⑥ DB성능관리 › 시스템 분석 — AWR 수집 결과(csv.zip). 올리기는 PERF_UPLOAD=on 인 서버에서만."""
+    """⑥ DB성능관리 › 2.분석 — AWR 수집 결과(csv.zip). 올리기는 PERF_UPLOAD=on 인 서버에서만."""
 
     def test_표본_묶음은_어느_서버에서나_열린다(self, client):
         d = client.get("/api/perf/bundle/sample").json()
@@ -824,3 +824,23 @@ class TestPerfBundle:
             assert bad.status_code == 400 and "zip" in bad.json()["error"]
         else:
             assert r.status_code == 403 and "꺼져" in r.json()["error"]
+
+    def test_AWR_HTML_여러_장_표본(self, client):
+        d = client.get("/api/perf/bundle/sample", params={"kind": "awr"}).json()
+        assert d["success"] is True and d["sample"] is True
+        assert d["view"]["meta"]["kind"] == "awrhtml" and d["view"]["meta"]["reports"] == 47
+        assert [s["id"] for s in d["view"]["screens"]] == ["overview", "load", "wait", "sql", "os"]
+
+    def test_AWR_HTML_여러_장_올리기는_설정을_따른다(self, client):
+        """파일 여러 개(files) — 종류는 서버가 알아본다."""
+        meta = client.get("/api/perf/meta").json()
+        assert meta["max_files"] >= 100 and meta["awr_basis"]
+        from app.perf_awr_sample import build_sample_reports
+        files = [("files", (n, h.encode(), "text/html")) for n, h in build_sample_reports()[:6]]
+        r = client.post("/api/perf/bundle", files=files)
+        if meta["upload_enabled"]:
+            assert r.status_code == 200 and r.json()["view"]["meta"]["reports"] == 6
+            bad = client.post("/api/perf/bundle", files=[("files", ("a.exe", b"x", "application/octet-stream"))])
+            assert bad.status_code == 400
+        else:
+            assert r.status_code == 403

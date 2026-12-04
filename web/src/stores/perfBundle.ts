@@ -1,12 +1,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { errorMessage } from '@/lib/api'
-import { getPerfMeta, loadSampleBundle, uploadBundle, type BundleResult, type BundleView, type PerfMeta } from '@/lib/perfBundle'
+import { getPerfMeta, loadSampleBundle, uploadBundle, type BundleResult, type BundleView, type PerfMeta, type SampleKind } from '@/lib/perfBundle'
 
 export interface BundleSession { id: number; filename: string; sample: boolean; timestamp: string; elapsedMs: number; view: BundleView }
 
 /**
- * AWR 수집 결과(csv.zip) 묶음. 서버는 올린 파일을 남기지 않고 화면 정의를 한 번에 돌려준다 —
+ * 「2.분석」 에 넣은 자료(AWR 리포트 여러 장 · AWR 수집 결과 csv.zip). 서버는 올린 파일을 남기지 않고 화면 정의를 한 번에 돌려준다 —
  * 그 결과를 여기(브라우저 메모리)만 들고 있다. 새로 고치면 사라진다(고객 자료를 저장소에 남기지 않는다).
  */
 export const usePerfBundleStore = defineStore('perfBundle', () => {
@@ -44,13 +44,20 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     } catch (e) { error.value = errorMessage(e, fallback) } finally { loading.value = false }
   }
 
-  function upload(file: File) {
-    if (!/\.zip$/i.test(file.name)) { error.value = 'zip 파일만 올릴 수 있습니다.'; return Promise.resolve() }
-    const max = (meta.value?.max_mb ?? 100) * 1024 * 1024
-    if (file.size > max) { error.value = `파일이 너무 큽니다(최대 ${meta.value?.max_mb ?? 100}MB).`; return Promise.resolve() }
-    return run(() => uploadBundle(file), '묶음을 읽지 못했습니다.')
+  /** 읽을 만한 파일만 남긴다 — 폴더째 넣으면 .DS_Store 같은 것이 섞여 온다. 걸러 낸 것은 서버가 개요에 적는다 */
+  const READABLE = /\.(zip|html?|log|txt|json)$/i
+  function upload(picked: File[]) {
+    const files = picked.filter((f) => READABLE.test(f.name) && !f.name.startsWith('.'))
+    const m = meta.value
+    if (!files.length) { error.value = 'AWR 리포트(.html) 또는 zip 파일을 넣어 주세요.'; return Promise.resolve() }
+    const maxFiles = m?.max_files ?? 1000
+    if (files.length > maxFiles) { error.value = `파일이 ${files.length}개입니다 — 한 번에 ${maxFiles}개까지입니다. zip 하나로 묶어 넣어 주세요.`; return Promise.resolve() }
+    const maxMb = m?.max_mb ?? 100
+    const big = files.find((f) => /\.zip$/i.test(f.name) && f.size > maxMb * 1024 * 1024)
+    if (big) { error.value = `zip 이 너무 큽니다(${big.name}, 최대 ${maxMb}MB). AWR 리포트라면 zip 대신 폴더째 넣어 주세요.`; return Promise.resolve() }
+    return run(() => uploadBundle(files), '자료를 읽지 못했습니다.')
   }
-  const loadSample = () => run(loadSampleBundle, '표본을 불러오지 못했습니다.')
+  const loadSample = (kind: SampleKind = 'awr') => run(() => loadSampleBundle(kind), '표본을 불러오지 못했습니다.')
 
   function select(i: number) { active.value = i }
   function remove(i: number) {

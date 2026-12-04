@@ -1,0 +1,192 @@
+"""⑥ DB성능관리 › 2.분석 — AWR HTML 리포트 여러 장 읽기 단위 테스트. DB · 서버 없이 돈다.
+
+입력은 app/perf_awr_sample.py 의 합성 표본(지어낸 숫자, 실제 리포트의 표 summary · 머리줄 · 숫자 모양 그대로).
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.perf_awr_sample import MISSING, build_sample_awr_zip, build_sample_reports
+from app.perf_awrset import AwrSet, _ms, _n, _time, parse_awr_files, parse_awr_zip, read_report
+from app.perf_bundle import BundleError
+from app.perf_intake import analyze_upload
+from app.perf_sample import build_sample_zip
+
+
+@pytest.fixture(scope="module")
+def reports():
+    return build_sample_reports()
+
+
+@pytest.fixture(scope="module")
+def view(reports):
+    return parse_awr_files(reports)
+
+
+def _screen(view, sid):
+    return next(s for s in view["screens"] if s["id"] == sid)
+
+
+def _panel(screen, title, **tags):
+    return next(p for p in screen["panels"] if p.get("title") == title and all(p.get("tags", {}).get(k) == v for k, v in tags.items()))
+
+
+class TestValues:
+    def test_AWR_이_찍는_숫자(self):
+        assert _n("3,044,260") == 3044260 and isinstance(_n("3,044,260"), int)
+        assert _n("59.83 (mins)") == 59.83 and _n("1,007.09") == 1007.09 and _n("17.9M") == 17.9e6
+        assert _n("") is None and _n("User I/O") is None and _n(None) is None
+
+    def test_단위가_붙은_시간은_숫자로_읽지_않는다(self):
+        """'113.78us' 를 113.7 로 잘라 읽으면 그럴듯한 틀린 값이 된다 — 평균 대기는 _ms 만 읽는다."""
+        assert _n("113.78us") is None and _n("3.14ms") is None
+        assert _ms("113.78us") == pytest.approx(0.11378) and _ms("3.14ms") == 3.14 and _ms("2.5s") == 2500 and _ms("7") == 7
+
+    def test_스냅샷_시각(self):
+        assert _time("10-Nov-26 09:00:27").strftime("%Y-%m-%d %H:%M:%S") == "2026-11-10 09:00:27"
+        assert _time("2026-11-10 00:00:12") is not None and _time("5월 02 09:00") is None
+
+
+class TestReadReport:
+    def test_한_장에서_꺼내는_것(self, reports):
+        name, html = reports[0]
+        r = read_report(name, html)
+        assert (r["db_name"], r["inst"], r["inst_name"], r["rac"], r["release"]) == ("DEMODB", 1, "DEMODB1", "YES", "19.0.0.0.0")
+        assert r["begin"].hour == 0 and r["begin_snap"] == 1001 and r["end_snap"] == 1002 and 59 < r["elapsed_min"] < 61
+        assert r["cores"] == 12 and r["host"] == "demodb01"
+        assert list(r["load"])[:2] == ["DB Time(s)", "DB CPU(s)"] and r["aas"] == r["load"]["DB Time(s)"]
+        assert "DB CPU" in r["wclass"] and r["top10"][0]["event"] == "DB CPU" and r["fg"] and r["sql_elapsed"] and r["params"]
+
+    def test_평균_활성_세션은_DB_Time_나누기_경과와_맞는다(self, reports):
+        """다른 표 두 곳(스냅샷 정보 · Load Profile)의 값이 서로 맞아야 열을 제대로 읽은 것이다."""
+        for name, html in reports[:10]:
+            r = read_report(name, html)
+            assert r["aas"] == pytest.approx(r["db_time_min"] / r["elapsed_min"], abs=0.06)
+
+    def test_이벤트의_평균_대기는_시간_나누기_횟수와_맞는다(self, reports):
+        r = read_report(*reports[20])
+        for e in r["fg"][:5]:
+            assert e["avg_ms"] == pytest.approx(e["time"] / e["waits"] * 1000, rel=0.05)
+
+    def test_AWR_이_아닌_HTML_은_None(self):
+        assert read_report("x.html", "<html><body><table summary='x'><tr><td>1</td></tr></table></body></html>") is None
+        assert read_report("x.html", "") is None
+
+
+class TestSet:
+    def test_인스턴스와_시간_자리(self, reports):
+        s = AwrSet([read_report(n, h) for n, h in reports])
+        assert s.insts == [1, 2] and len(s.slots) == 24 and s.keys() == ["00", "01", "02"]
+        inst, hour = next(iter(MISSING))
+        assert f"2026-11-10 {hour:02d}:00" not in s.at[inst] and len(s.at[inst]) == 23
+
+    def test_같은_구간이_두_번_오면_한_번만(self, reports):
+        v = parse_awr_files(reports + reports[:3])
+        assert v["meta"]["reports"] == 47
+        notes = _panel(_screen(v, "overview"), "읽으면서 걸러 낸 것")["rows"]
+        assert any("두 번" in r[0] and "3장" in r[1] for r in notes)
+
+    def test_다른_DB_의_리포트는_쓰지_않는다(self, reports):
+        other = [(f"o{i}.html", h.replace("1234567890", "999").replace(">DEMODB<", ">OTHER<")) for i, (_n2, h) in enumerate(reports[:2])]
+        v = parse_awr_files(reports + other)
+        assert v["meta"]["db_name"] == "DEMODB" and v["meta"]["reports"] == 47
+
+
+class TestView:
+    def test_화면과_JSON_직렬화(self, view):
+        assert [s["id"] for s in view["screens"]] == ["overview", "load", "wait", "sql", "os"]
+        m = view["meta"]
+        assert (m["kind"], m["db_name"], m["instances"], m["reports"], m["skipped"]) == ("awrhtml", "DEMODB", ["1", "2"], 47, 0)
+        assert m["begin"] == "2026-11-10 00:00" and m["end"] == "2026-11-11 00:00"
+        json.dumps(view)
+
+    def test_고르는_값마다_보일_패널이_있다(self, view):
+        for s in view["screens"]:
+            for p in s["pickers"]:
+                for o in p["options"]:
+                    assert any(x.get("tags", {}).get(p["key"]) == o["value"] for x in s["panels"]), (s["id"], p["key"], o["value"])
+
+    def test_피크는_낮이고_1번_노드에_쏠려_있다(self, view):
+        ov = _screen(view, "overview")
+        assert view["meta"]["peak"][11:13] in ("13", "14", "15")
+        aas = _panel(ov, "평균 활성 세션 추이")
+        s1, s2 = aas["series"]
+        assert s1["name"] == "DEMODB1" and max(v for v in s1["data"] if v) > 2 * max(v for v in s2["data"] if v)
+
+    def test_빠진_구간은_0_이_아니라_빈칸(self, view):
+        aas = _panel(_screen(view, "overview"), "평균 활성 세션 추이")
+        i = aas["labels"].index("2026-11-10 13:00")
+        assert aas["series"][1]["data"][i] is None and aas["series"][0]["data"][i] is not None
+        row = _panel(_screen(view, "overview"), "인스턴스 · 받은 리포트")["rows"][1]
+        assert row[7] == 23 and row[10] == 1 and "13:00" in row[11]
+
+    def test_전체는_인스턴스의_합(self, view):
+        w = _screen(view, "wait")
+        tot, a, b = (_panel(w, "Wait class — 구간 합계", inst=k)["rows"] for k in ("00", "01", "02"))
+        cpu = [next(r[1] for r in rows if r[0] == "DB CPU") for rows in (tot, a, b)]
+        assert cpu[0] == pytest.approx(cpu[1] + cpu[2], rel=0.01)
+
+    def test_대기_화면_wait_class_는_색_토큰을_단다(self, view):
+        p = _panel(_screen(view, "wait"), "Wait class 별 평균 활성 세션", inst="00")
+        assert p["stacked"] and p["wide"] and {s["name"]: s["color"] for s in p["series"]}["DB CPU"] == "wait-cpu"
+
+    def test_Top_SQL_합계의_산술(self, view, reports):
+        """건당 = 합계 ÷ 실행. 그리고 합계는 리포트의 값을 그대로 더한 것."""
+        rows = _panel(_screen(view, "sql"), "Top SQL — 경과시간 합계", inst="01", metric="elapsed")["rows"]
+        top = rows[0]
+        assert top[3] == pytest.approx(top[1] / top[2], abs=0.001)
+        want = sum(q["value"] for n, h in reports if "_INST_1_" in n for q in read_report(n, h)["sql_elapsed"] if q["sql_id"] == top[0])
+        assert top[1] == pytest.approx(want, abs=0.1)
+
+    def test_호스트_CPU_요약(self, view):
+        rows = _panel(_screen(view, "os"), "호스트 CPU — 인스턴스별")["rows"]
+        assert rows[0][0] == "DEMODB1" and rows[0][2] >= 80 and rows[0][4] >= 1 and rows[1][4] == 0
+
+
+class TestIntake:
+    def test_zip_안의_HTML(self):
+        v = parse_awr_zip(build_sample_awr_zip())
+        assert v["meta"]["reports"] == 47
+
+    def test_종류를_알아본다(self, reports):
+        assert analyze_upload([("a.zip", build_sample_awr_zip())])["meta"]["kind"] == "awrhtml"
+        assert analyze_upload([("b.zip", build_sample_zip())])["meta"]["kind"] == "csvzip"
+        assert analyze_upload((n, h.encode()) for n, h in reports[:4])["meta"]["reports"] == 4
+
+    def test_못_읽는_파일은_걸러_내고_적는다(self, reports):
+        n, h = reports[0]
+        v = analyze_upload([(n, h.encode()), ("sar_20261110.log", b"x"), ("memo.html", b"<html>memo</html>")])
+        assert v["meta"]["reports"] == 1 and v["meta"]["skipped"] == 2
+        notes = {r[0]: r[1] for r in _panel(_screen(v, "overview"), "읽으면서 걸러 낸 것")["rows"]}
+        assert "다음 단계" in notes["sar_20261110.log"] and "AWR 리포트가 아니" in notes["memo.html"]
+
+    def test_거절(self):
+        with pytest.raises(BundleError, match="zip 파일이 아닙니다"):
+            analyze_upload([("x.zip", b"not a zip")])
+        with pytest.raises(BundleError, match="AWR HTML 리포트를 찾지 못했습니다"):
+            analyze_upload([("a.html", b"<html></html>"), ("b.html", b"<html></html>")])
+        with pytest.raises(BundleError, match="파일이 없습니다"):
+            analyze_upload([])
+
+    def test_csv_묶음은_다른_파일과_섞지_않는다(self, reports):
+        n, h = reports[0]
+        with pytest.raises(BundleError, match="하나만 따로"):
+            analyze_upload([(n, h.encode()), ("b.zip", build_sample_zip())])
+
+    def test_리포트_수_상한(self, reports, monkeypatch):
+        monkeypatch.setattr("app.perf_awrset.MAX_REPORTS", 3)
+        with pytest.raises(BundleError, match="너무 많습니다"):
+            parse_awr_files(reports[:5])
+
+
+class TestSample:
+    def test_같은_씨앗이면_같은_묶음(self):
+        assert build_sample_reports(7) == build_sample_reports(7)
+        assert build_sample_reports(7) != build_sample_reports(8)
+
+    def test_실제_리포트의_모양(self, reports):
+        html = reports[0][1]
+        assert 'summary="This table displays load profile"' in html and "DB Time(s):" in html
+        assert "us</td>" in html and "(mins)" in html      # 단위 붙은 평균 대기 · 경과 시간

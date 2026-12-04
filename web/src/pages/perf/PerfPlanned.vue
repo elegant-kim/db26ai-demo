@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 아직 만들지 않은 서브탭의 자리 — 무엇이 들어오고 몇 단계에서 만드는지를 그대로 보여 준다.
- * `title` 을 주면 이미 있는 서브탭 아래에 "앞으로 더해질 것" 으로 붙는다(시스템 분석).
+ * `title` 을 주면 이미 있는 서브탭 아래에 "앞으로 더해질 것" 으로 붙는다(2.분석).
  */
 import { computed } from 'vue'
 import { Hammer } from 'lucide-vue-next'

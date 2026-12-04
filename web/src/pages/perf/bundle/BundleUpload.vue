@@ -1,44 +1,111 @@
 <script setup lang="ts">
-/** AWR 수집 결과(csv.zip) 올리기. 자료 올리기가 꺼진 서버(운영)에서는 표본만 열 수 있다. */
+/**
+ * 자료 넣기 — 입구가 셋이고, 어느 입구로 들어와도 아래 화면은 같다(2026-12-04).
+ *  ① 이 Mac에서 분석: AWR 리포트 여러 장(파일 · 폴더 · zip) 또는 AWR 수집 결과(csv.zip). 종류는 서버가 알아본다.
+ *     자료 올리기가 꺼진 서버(운영)에서는 잠겨 있다 — 고객 자료는 로컬에서만 다룬다.
+ *  ② 외부 프로그램 결과 가져오기: 사내 PC 의 분석 프로그램이 만든 결과 — 프로그램을 확보한 뒤 만든다(자리만).
+ *  ③ 표본으로 보기: 지어낸 숫자의 묶음 둘.
+ */
 import { ref } from 'vue'
-import { UploadCloud, PackageOpen, FlaskConical, Lock } from 'lucide-vue-next'
+import { UploadCloud, FolderInput, FlaskConical, Lock, HardDriveDownload, Laptop } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
+import Badge from '@/components/ui/Badge.vue'
+import { filesFromDrop } from '@/lib/perfBundle'
 import { usePerfBundleStore } from '@/stores/perfBundle'
 
 const store = usePerfBundleStore()
-const input = ref<HTMLInputElement | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+const dirInput = ref<HTMLInputElement | null>(null)
 const over = ref(false)
-function pick(files: FileList | null) { const f = files?.[0]; if (f) void store.upload(f) }
+
+function pick(e: Event) {
+  const el = e.target as HTMLInputElement
+  const files = Array.from(el.files ?? [])
+  el.value = ''
+  if (files.length) void store.upload(files)
+}
+async function drop(e: DragEvent) {
+  over.value = false
+  if (store.loading) return
+  const files = await filesFromDrop(e.dataTransfer)
+  if (files.length) void store.upload(files)
+}
 </script>
 
 <template>
-  <Card title="AWR 수집 결과(csv.zip) 올리기" :icon="PackageOpen"
-    subtitle="수집 스크립트가 AWR 을 CSV 로 내린 묶음을 올리면 개요 · 부하 · 대기 · Top SQL · 메모리 · ASH 화면으로 풀어 줍니다. 서버는 파일을 남기지 않고, 결과는 이 브라우저 탭에만 있습니다.">
-    <template #actions>
-      <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample()"><FlaskConical :size="14" class="mr-1 inline" />표본으로 보기</Button>
-    </template>
-    <div v-if="store.uploadEnabled" class="drop rounded-lg flex flex-col items-center justify-center gap-1.5 px-4 py-8 cursor-pointer text-center" :class="{ over, busy: store.loading }"
-      @click="!store.loading && input?.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="over = false; !store.loading && pick($event.dataTransfer?.files ?? null)">
-      <UploadCloud :size="30" :stroke-width="1.5" style="color: var(--accent-primary);" />
-      <div class="text-sm font-medium" style="color: var(--text-primary);">csv.zip 파일을 놓거나 클릭해서 선택</div>
-      <div class="text-xs" style="color: var(--text-muted);">최대 {{ store.meta?.max_mb ?? 100 }}MB · 읽는 데 몇 초 걸리지 않습니다 · LLM 을 거치지 않습니다</div>
-      <input ref="input" type="file" accept=".zip" class="hidden" @change="pick(($event.target as HTMLInputElement).files); ($event.target as HTMLInputElement).value = ''" />
+  <Card title="자료 넣기" :icon="FolderInput" subtitle="어느 입구로 들어와도 아래 화면은 같습니다. 서버는 파일을 남기지 않고, 결과는 이 브라우저 탭에만 있습니다.">
+    <div class="grid gap-3 grid-cols-1 lg:grid-cols-3">
+      <!-- ① 직접 분석 -->
+      <section class="entry lg:col-span-1 flex flex-col gap-2">
+        <header class="flex items-center gap-2">
+          <Laptop :size="16" :stroke-width="1.75" style="color: var(--accent-primary);" />
+          <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">이 Mac에서 분석</h4>
+        </header>
+        <template v-if="store.uploadEnabled">
+          <div class="drop rounded-lg flex flex-col items-center justify-center gap-1.5 px-3 py-6 cursor-pointer text-center grow" :class="{ over, busy: store.loading }"
+            @click="!store.loading && fileInput?.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="drop">
+            <UploadCloud :size="28" :stroke-width="1.5" style="color: var(--accent-primary);" />
+            <div class="text-sm font-medium" style="color: var(--text-primary);">파일이나 폴더를 끌어다 놓기</div>
+            <div class="text-xs" style="color: var(--text-muted); line-height: 1.5;">AWR 리포트(.html) 여러 장 · 그 폴더 · zip,<br />또는 AWR 수집 결과(csv.zip)</div>
+          </div>
+          <div class="flex gap-2">
+            <Button variant="secondary" size="sm" :disabled="store.loading" @click="fileInput?.click()">파일 선택</Button>
+            <Button variant="secondary" size="sm" :disabled="store.loading" @click="dirInput?.click()">폴더 선택</Button>
+          </div>
+          <input ref="fileInput" type="file" multiple accept=".html,.htm,.zip" class="hidden" @change="pick" />
+          <input ref="dirInput" type="file" webkitdirectory class="hidden" @change="pick" />
+          <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;">
+            한 번에 {{ store.meta?.max_files ?? 1000 }}개 · zip 은 {{ store.meta?.max_mb ?? 100 }}MB 까지. LLM 을 거치지 않습니다.
+            서버 자원 로그 · EXAchk 결과는 다음 단계에서 읽습니다.
+          </p>
+        </template>
+        <div v-else class="rounded-lg flex items-start gap-2.5 px-3 py-3 grow" style="background: var(--bg-surface); border: 1px dashed var(--border-strong);">
+          <Lock :size="16" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--text-muted);" />
+          <div class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">
+            이 서버에서는 자료 넣기가 꺼져 있습니다.
+            <span style="color: var(--text-muted);">고객 자료는 로컬(Mac)에서 띄운 앱에서만 다룹니다 — 여기서는 표본으로 화면을 볼 수 있습니다.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ② 외부 프로그램 결과 -->
+      <section class="entry flex flex-col gap-2" style="opacity: 0.75;">
+        <header class="flex items-center gap-2">
+          <HardDriveDownload :size="16" :stroke-width="1.75" style="color: var(--text-muted);" />
+          <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">외부 프로그램 결과 가져오기</h4>
+          <Badge tone="default">준비 중</Badge>
+        </header>
+        <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
+          고객 자료를 밖으로 꺼낼 수 없을 때 — 사내 PC 에서 도는 분석 프로그램이 만든 결과를 불러와 같은 화면 · 같은 진단결과 · 같은 보고서로 잇습니다.
+        </p>
+        <p class="text-xs m-0" style="color: var(--text-muted);">프로그램을 확보한 뒤 그 결과 모양에 맞춰 만듭니다.</p>
+      </section>
+
+      <!-- ③ 표본 -->
+      <section class="entry flex flex-col gap-2">
+        <header class="flex items-center gap-2">
+          <FlaskConical :size="16" :stroke-width="1.75" style="color: var(--accent-warm);" />
+          <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">표본으로 보기</h4>
+        </header>
+        <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
+          지어낸 숫자로 만든 2노드 RAC 의 하루입니다. 화면을 익히거나 시연할 때 씁니다.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('awr')">AWR 리포트 47장</Button>
+          <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('csv')">AWR 수집 결과(csv.zip)</Button>
+        </div>
+      </section>
     </div>
-    <div v-else class="rounded-lg flex items-start gap-3 px-4 py-4" style="background: var(--bg-surface); border: 1px dashed var(--border-strong);">
-      <Lock :size="18" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--text-muted);" />
-      <div class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">
-        이 서버에서는 자료 올리기가 꺼져 있습니다 — 고객 자료는 로컬에서만 다룹니다.
-        <span style="color: var(--text-muted);">「표본으로 보기」 는 지어낸 숫자로 만든 묶음(2노드 RAC, 24시간)을 엽니다.</span>
-      </div>
-    </div>
-    <p v-if="store.meta" class="text-xs m-0 mt-3" style="color: var(--text-muted); line-height: 1.5;">
-      파서 기준: 수집 스크립트 {{ store.meta.parser_basis }} · 검증 상태: {{ store.meta.verified_note }}
+    <p v-if="store.meta" class="text-xs m-0 mt-3" style="color: var(--text-muted); line-height: 1.6;">
+      읽기 기준과 검증 상태 — AWR 리포트: {{ store.meta.awr_basis }} · {{ store.meta.awr_verified_note }}
+      <br />AWR 수집 결과(csv.zip): 수집 스크립트 {{ store.meta.parser_basis }} · {{ store.meta.verified_note }}
     </p>
   </Card>
 </template>
 
 <style scoped>
+.entry { border: 1px solid var(--border-default); border-radius: 10px; padding: 14px; background: var(--bg-elevated); }
 .drop { border: 2px dashed var(--border-strong); background: var(--bg-surface); transition: border-color 150ms, background 150ms; }
 .drop:hover, .drop.over { border-color: var(--accent-primary); background: var(--accent-primary-soft); }
 .drop.busy { opacity: 0.6; cursor: progress; }

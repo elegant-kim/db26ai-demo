@@ -21,7 +21,7 @@ export const MENUS: MenuDef[] = [
   { id: 'duality', label: 'Duality', title: 'JSON Relational Duality', subtitle: '관계형 ↔ JSON, 하나의 데이터', icon: Braces, path: '/duality' },
   { id: 'graph', label: 'Property Graph', title: 'Property Graph', subtitle: 'SQL/PGQ — 예: OCI 인프라 관계', icon: Network, path: '/graph' },
   { id: 'productivity', label: '생산성', title: '개발생산성 향상', subtitle: 'Lock-Free Reservations · Priority Transactions · OCI 환경 모니터링', icon: Zap, path: '/productivity' },
-  { id: 'perf', label: 'DB성능관리', title: 'DB성능관리', subtitle: '수집 → 분석 → 조치 → 보고, 그리고 지식', icon: Activity, path: '/perf' },
+  { id: 'perf', label: 'DB성능관리', title: 'DB성능관리', subtitle: '정기 점검 · AWR 분석 — 수집 → 분석 → 진단결과 → 보고서', icon: Activity, path: '/perf' },
   { id: 'agent', label: 'AI Agent', title: 'Select AI Agent', subtitle: 'DBMS_CLOUD_AI_AGENT — 툴 · 에이전트 · 팀 · RUN_TEAM', icon: Bot, path: '/agent' },
   { id: 'manual', label: '매뉴얼', title: '매뉴얼', subtitle: '기능 지도 · 사용 설명서 · 현재 상태', icon: BookOpen, path: '/manual' },
 ]

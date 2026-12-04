@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * ⑥ DB성능관리 — 옛 「AWR 분석」(2026-12-03 0단계). 서브탭 7개 = 지원 한 건의 시간 순서 + 지식.
- * 지금 동작하는 것은 「시스템 분석」(AWR HTML 리포트 AI 분석)뿐이고, 나머지는 들어올 내용과 구축 단계를 보여 준다.
+ * ⑥ DB성능관리 — 하는 일은 정기 점검(Health Check)과 급한 AWR 분석(2026-12-04 재편, 옛 「AWR 분석」).
+ * 서브탭 6개 = 일의 순서(1.수집 → 2.분석 → 3.진단결과 → 4.보고서) + 참고-KMS + SQL튜닝. 정본은 lib/perf.ts.
+ * 지금 동작하는 것은 「2.분석」 이고, 나머지는 들어올 내용과 구축 단계를 보여 준다.
  */
 import { computed } from 'vue'
 import PageHeader from '@/components/demo/PageHeader.vue'

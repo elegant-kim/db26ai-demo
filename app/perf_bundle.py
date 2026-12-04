@@ -1,4 +1,4 @@
-"""⑥ DB성능관리 › 시스템 분석 — AWR 수집 결과(csv.zip) 읽기 (1단계, 2026-12-03).
+"""⑥ DB성능관리 › 2.분석 — AWR 수집 결과(csv.zip) 읽기 (1단계, 2026-12-03).
 
 수집 스크립트가 AWR(Exadata 면 셀 통계 포함)을 CSV 수백 개로 내린 묶음을 읽어 **화면 정의(패널 목록)** 로 바꾼다.
 화면과 (뒤에 붙을) HTML 리포트가 같은 패널 목록에서 나온다 — 배치를 두 곳에 적지 않는다.
@@ -683,7 +683,7 @@ def build_view(files: dict[str, dict]) -> dict:
     meta.update({
         "files": len(files), "files_with_data": sum(1 for f in files.values() if f["rows"]),
         "exa_files": len(exa), "exa_files_with_data": sum(1 for p in exa if files[p]["rows"]),
-        "parser_basis": PARSER_BASIS, "verified_note": VERIFIED_NOTE,
+        "kind": "csvzip", "parser_basis": PARSER_BASIS, "verified_note": VERIFIED_NOTE,
         "version_mismatch": bool(meta["collector_version"]) and meta["collector_version"] != PARSER_BASIS,
     })
     return {"meta": meta, "screens": [s for s in screens if s["id"] == "overview" or s["panels"]]}
