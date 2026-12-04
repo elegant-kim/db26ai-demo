@@ -959,6 +959,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 | ~~21~~ | **해소(2026-12-03 같은 날)** — AWR 업로드 → 분석 한 바퀴 · `/api/guide/features` · 운영 VM 배포 확인. 원문: 0단계 뒤 미확인분 | 4-45 |
 | 22 | **⑥ 참고-KMS 남은 것** — ~~앱에서 항목 쓰고 고치기~~(4-51 완료) · 지난판을 화면에서 보고 되돌리기 · 본문 안의 용어를 눌러 뜻 보기 · 판정 기준(5단계). 파일을 손으로 고쳐도 된다(규칙 `_형식.md`, 고친 뒤 `python -m app.perf_kms` · `_sql검사.py`). 콘텐츠를 늘릴 때 받은 자료는 쓸지 말지를 먼저 판단하고 그 판단은 대화에서 말한다(화면에 출처 · 쓰임을 만들지 않는다) | 4-50 · 4-51 |
 | 23 | **빌드의 타입 검사가 비어 있다** — `npm run build` 의 `vue-tsc --noEmit` 은 검사 대상 0개(tsconfig references). `vue-tsc --noEmit -p tsconfig.app.json` 의 기존 오류 5건(Nl2sqlAnswer.vue TS2367 · AwrUpload.vue TS2322 · stores/fewshot.ts TS2339×3 · stores/vector.ts TS2783)을 고친 뒤 빌드 스크립트를 `vue-tsc -b` 나 `-p tsconfig.app.json` 으로 바꾼다 | 4-51 |
+| 24 | **메인 메뉴 「매뉴얼」 현실화 — ⑥ DB성능관리가 마무리되면** (사용자 지시 2026-12-04: 잊을 수 있어 미리 말해 둔다고 했다 — 마무리 때 **먼저 꺼낸다**). 화면(`web/src/pages/Manual.vue` · `pages/manual/`)은 2026-09-29 이후 그대로이고, 그 안에 보이는 가이드 문서(`docs/guides/*.md`) · 기능 지도(`app/feature_registry.py`)는 기능을 바꿀 때마다 고쳐 왔다(마지막 2026-12-04). 메뉴 7개의 지금 모습에 맞춰 화면과 문서를 함께 다시 맞춘다 | 사용자 2026-12-04 |
 
 ## 7. 새 세션 첫 단계 권장
 
