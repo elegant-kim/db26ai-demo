@@ -15,7 +15,7 @@
 | DB 미연결 | `503` + `"데이터베이스에 연결되지 않았습니다."` |
 | 미정의 `/api/*` | `404` JSON (SPA 셸을 주지 않는다 — `main.py` catch-all) |
 | 타임아웃 | DB call 120초 = 프론트엔드 fetch 타임아웃 |
-| SSE | `POST /api/vector/upload`, `POST /api/awr/analyze` 만 `text/event-stream` |
+| SSE | `POST /api/vector/upload` · `/api/nl2sql/fewshot/register` · `/api/nl2sql/accuracy-scenario` · `/api/nl2sql/compare-profiles` 만 `text/event-stream`. AWR 분석(`/api/awr/analyze`)은 JSON 1회 |
 
 ### ⚠ 결과 배열 키가 엔드포인트마다 다르다 (부채 D11)
 
@@ -118,6 +118,28 @@
 | `GET` | `/api/duality/recent-queries` | — | V$SQL 에서 Duality View 관련 최근 실행 쿼리를 조회한다. | `app/routers/duality.py:142` |
 | `GET` | `/api/duality/views` | — | 현재 존재하는 Duality View 목록을 조회한다. | `app/routers/duality.py:64` |
 
+## ④ Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)
+
+| Method | 경로 | 요청 | 설명 | 구현 |
+|---|---|---|---|---|
+| `POST` | `/api/env/ask` | AskRequest | 자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV). | `app/routers/envgraph.py:108` |
+| `GET` | `/api/env/ask/meta` | — | 질문 — 질문용 프로필(그래프·표) 유무, 모델, 덧붙이는 안내문, 예시 질문(이름은 데이터에서 고른다). | `app/routers/envgraph.py:96` |
+| `POST` | `/api/env/ask/setup` | AskSetupRequest | 질문용 Select AI 프로필 ENV_<출처>_PGQ · ENV_<출처>_SQL 을 만든다(recreate 면 지우고 다시). | `app/routers/envgraph.py:102` |
+| `GET` | `/api/env/changes` | — | 변경 이력 — 수집 회차별 생김·바뀜·지워짐과 바뀐 항목의 전·후. | `app/routers/envgraph.py:90` |
+| `POST` | `/api/env/graph/expand` | NodeRequest | 노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ). | `app/routers/envgraph.py:120` |
+| `GET` | `/api/env/graph/full` | — | 전체 펼치기. | `app/routers/envgraph.py:132` |
+| `POST` | `/api/env/graph/impact` | ImpactRequest | 영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지. | `app/routers/envgraph.py:126` |
+| `GET` | `/api/env/graph/seed` | — | 그래프 시작 화면 — 프로젝트 노드. | `app/routers/envgraph.py:114` |
+| `GET` | `/api/env/meta` | — | 출처(샘플/실제) 사용 가능 여부와 가림 설정. | `app/routers/envgraph.py:72` |
+| `GET` | `/api/env/overview` | — | 현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경. | `app/routers/envgraph.py:78` |
+| `POST` | `/api/env/pgq/compare` | CompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다. | `app/routers/envgraph.py:144` |
+| `GET` | `/api/env/pgq/graph` | — | 그래프 정의(DDL)와 존재 여부. | `app/routers/envgraph.py:150` |
+| `POST` | `/api/env/pgq/graph/create` | — | 샘플 그래프 생성 — 앱 스키마의 것만. | `app/routers/envgraph.py:156` |
+| `POST` | `/api/env/pgq/graph/drop` | — | 샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로). | `app/routers/envgraph.py:162` |
+| `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:138` |
+| `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:168` |
+| `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:84` |
+
 ## ⑤ 개발생산성 향상
 
 | Method | 경로 | 요청 | 설명 | 구현 |
@@ -126,7 +148,7 @@
 | `POST` | `/api/productivity/priority-tx` | — | 26ai Priority Transactions 를 시뮬레이션한다 (우선순위 트랜잭션이 낮은 순위를 선점). | `app/routers/productivity.py:33` |
 | `GET` | `/api/productivity/recent-queries` | — | V$SQL 에서 개발생산성 시뮬레이션 관련 최근 실행 쿼리를 조회한다. | `app/routers/productivity.py:46` |
 
-## ⑥ DB성능관리 › 시스템 분석 (AWR HTML)
+## ⑥ DB성능관리 › 1.분석 — LLM 리포트 분석(시연용)
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
@@ -134,23 +156,23 @@
 | `POST` | `/api/awr/followup` | AWRFollowupRequest | AWR 분석 결과에 대한 후속 질문 | `app/routers/awr.py:122` |
 | `GET` | `/api/awr/source/{session_id}` | — | AWR HTML 원문 보기 | `app/routers/awr.py:160` |
 
-## ⑥ DB성능관리 › 시스템 분석 (AWR 수집 결과 csv.zip)
+## ⑥ DB성능관리 › 1.분석 자료 넣기 · 참고-KMS
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py): AWR 수집 결과(csv.zip) · AWR HTML 리포트 여러 장(.html 들 또는 그 zip). | `app/routers/perf.py:83` |
-| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 여러 장). | `app/routers/perf.py:70` |
-| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:136` |
-| `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:293` |
-| `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:246` |
-| `DELETE` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다. | `app/routers/perf.py:258` |
-| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:161` |
-| `PUT` | `/api/perf/kms/entry/{code}` | KmsEntryBody | 항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다. | `app/routers/perf.py:252` |
-| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:149` |
-| `DELETE` | `/api/perf/kms/term` | raw JSON | 용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409. | `app/routers/perf.py:276` |
-| `POST` | `/api/perf/kms/term` | KmsTermBody | 새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json). | `app/routers/perf.py:264` |
-| `PUT` | `/api/perf/kms/term` | KmsTermBody | 용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409. | `app/routers/perf.py:270` |
-| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:63` |
+| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. | `app/routers/perf.py:113` |
+| `GET` | `/api/perf/bundle/sample` | — | 합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk. 모르는 값은 400. | `app/routers/perf.py:103` |
+| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:167` |
+| `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:324` |
+| `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:277` |
+| `DELETE` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다. | `app/routers/perf.py:289` |
+| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:192` |
+| `PUT` | `/api/perf/kms/entry/{code}` | KmsEntryBody | 항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다. | `app/routers/perf.py:283` |
+| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:180` |
+| `DELETE` | `/api/perf/kms/term` | raw JSON | 용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409. | `app/routers/perf.py:307` |
+| `POST` | `/api/perf/kms/term` | KmsTermBody | 새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json). | `app/routers/perf.py:295` |
+| `PUT` | `/api/perf/kms/term` | KmsTermBody | 용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409. | `app/routers/perf.py:301` |
+| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:72` |
 
 ## ⑦ Select AI Agent
 
@@ -176,23 +198,6 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/env/meta` | — | 출처(샘플/실제) 사용 가능 여부와 가림 설정. | `app/routers/envgraph.py:72` |
-| `GET` | `/api/env/overview` | — | 현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경. | `app/routers/envgraph.py:78` |
-| `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:84` |
-| `GET` | `/api/env/changes` | — | 변경 이력 — 수집 회차별 생김·바뀜·지워짐과 바뀐 항목의 전·후. | `app/routers/envgraph.py:90` |
-| `GET` | `/api/env/ask/meta` | — | 질문 — 질문용 프로필(그래프·표) 유무, 모델, 덧붙이는 안내문, 예시 질문(이름은 데이터에서 고른다). | `app/routers/envgraph.py:96` |
-| `POST` | `/api/env/ask/setup` | AskSetupRequest | 질문용 Select AI 프로필 ENV_<출처>_PGQ · ENV_<출처>_SQL 을 만든다(recreate 면 지우고 다시). | `app/routers/envgraph.py:102` |
-| `POST` | `/api/env/ask` | AskRequest | 자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV). | `app/routers/envgraph.py:108` |
-| `GET` | `/api/env/graph/seed` | — | 그래프 시작 화면 — 프로젝트 노드. | `app/routers/envgraph.py:114` |
-| `POST` | `/api/env/graph/expand` | NodeRequest | 노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ). | `app/routers/envgraph.py:120` |
-| `POST` | `/api/env/graph/impact` | ImpactRequest | 영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지. | `app/routers/envgraph.py:126` |
-| `GET` | `/api/env/graph/full` | — | 전체 펼치기. | `app/routers/envgraph.py:132` |
-| `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:138` |
-| `POST` | `/api/env/pgq/compare` | CompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다. | `app/routers/envgraph.py:144` |
-| `GET` | `/api/env/pgq/graph` | — | 그래프 정의(DDL)와 존재 여부. | `app/routers/envgraph.py:150` |
-| `POST` | `/api/env/pgq/graph/create` | — | 샘플 그래프 생성 — 앱 스키마의 것만. | `app/routers/envgraph.py:156` |
-| `POST` | `/api/env/pgq/graph/drop` | — | 샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로). | `app/routers/envgraph.py:162` |
-| `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:168` |
 | `POST` | `/api/env-info` | EnvInfoRequest | Select AI 환경 3종을 조회한다 — profile(프로필 속성) · acl(네트워크 ACL) · credential(크리덴셜). | `app/routers/nl2sql.py:123` |
 | `GET` | `/api/vector/hybrid-index` | — | Hybrid Vector Index(26ai) 상태 — 있는가, 내부에 몇 청크가 임베딩돼 있는가, 옛 CONTEXT 인덱스가 남았는가. | `app/routers/vector.py:204` |
 | `GET` | `/api/vector/hybrid-index/internals` | — | Hybrid Vector Index 안 들여다보기 — 내부 테이블 목록·행 수, 상위 토큰 15($I), 조각 표본 5($VR). 없으면 exists=false. | `app/routers/vector.py:220` |

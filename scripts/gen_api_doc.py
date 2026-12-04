@@ -20,10 +20,10 @@ GROUPS = [
     ("② AI Vector Search — 테이블 관리", ["/vector/drop-tables", "/vector/create-tables", "/vector/table-definition", "/vector/table-data", "/vector/table-indexes"]),
     ("② 임베딩 · ONNX 모델", ["/vector/embedding-config", "/vector/onnx-models"]),
     ("③ JSON Relational Duality", ["/duality/"]),
-    ("④ Property Graph", ["/graph/"]),
+    ("④ Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)", ["/env/"]),
     ("⑤ 개발생산성 향상", ["/productivity/"]),
-    ("⑥ DB성능관리 › 시스템 분석 (AWR HTML)", ["/awr/"]),
-    ("⑥ DB성능관리 › 시스템 분석 (AWR 수집 결과 csv.zip)", ["/perf/"]),
+    ("⑥ DB성능관리 › 1.분석 — LLM 리포트 분석(시연용)", ["/awr/"]),
+    ("⑥ DB성능관리 › 1.분석 자료 넣기 · 참고-KMS", ["/perf/"]),
     ("⑦ Select AI Agent", ["/agent/"]),
     ("매뉴얼", ["/guide/"]),
 ]
@@ -90,7 +90,7 @@ lines = [f"""# API 명세서
 | DB 미연결 | `503` + `"데이터베이스에 연결되지 않았습니다."` |
 | 미정의 `/api/*` | `404` JSON (SPA 셸을 주지 않는다 — `main.py` catch-all) |
 | 타임아웃 | DB call 120초 = 프론트엔드 fetch 타임아웃 |
-| SSE | `POST /api/vector/upload`, `POST /api/awr/analyze` 만 `text/event-stream` |
+| SSE | `POST /api/vector/upload` · `/api/nl2sql/fewshot/register` · `/api/nl2sql/accuracy-scenario` · `/api/nl2sql/compare-profiles` 만 `text/event-stream`. AWR 분석(`/api/awr/analyze`)은 JSON 1회 |
 
 ### ⚠ 결과 배열 키가 엔드포인트마다 다르다 (부채 D11)
 

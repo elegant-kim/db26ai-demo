@@ -216,7 +216,7 @@ class TestIntake:
         v = analyze_upload([(n, h.encode()), ("sar_20261110.log", b"x"), ("memo.html", b"<html>memo</html>")])
         assert v["meta"]["reports"] == 1 and v["meta"]["skipped"] == 2
         notes = {r[0]: r[1] for r in _panel(_screen(v, "overview"), "읽으면서 걸러 낸 것")["rows"]}
-        assert "다음 단계" in notes["sar_20261110.log"] and "AWR 리포트가 아니" in notes["memo.html"]
+        assert "알아보지 못한 파일" in notes["sar_20261110.log"] and "AWR 리포트가 아니" in notes["memo.html"]
 
     def test_거절(self):
         with pytest.raises(BundleError, match="zip 파일이 아닙니다"):

@@ -845,6 +845,32 @@ class TestPerfBundle:
         else:
             assert r.status_code == 403
 
+    def test_정기_점검_표본(self, client):
+        """AWR · sar.sh · EXAchk 를 같이 넣은 한 벌, 그리고 sar · EXAchk 하나씩. 모르는 표본은 400."""
+        meta = client.get("/api/perf/meta").json()
+        assert meta["sar_basis"] and meta["exachk_basis"] and meta["max_upload_mb"] >= 1024
+        d = client.get("/api/perf/bundle/sample", params={"kind": "hc"}).json()
+        assert d["view"]["meta"]["kind"] == "hc" and [p["kind"] for p in d["view"]["meta"]["parts"]] == ["awr", "sar", "exachk"]
+        ids = {k: [s["id"] for s in client.get("/api/perf/bundle/sample", params={"kind": k}).json()["view"]["screens"]] for k in ("sar", "exachk")}
+        assert ids == {"sar": ["overview", "host", "cell"], "exachk": ["exachk", "exachk_item"]}
+        assert client.get("/api/perf/bundle/sample", params={"kind": "nope"}).status_code == 400
+
+    def test_정기_점검_올리기는_설정을_따른다(self, client):
+        """sar.sh 로그 + EXAchk zip + 브라우저가 거른 파일 이름(ignored) — 종류는 서버가 알아본다."""
+        meta = client.get("/api/perf/meta").json()
+        from app.perf_exachk_sample import RUN, build_sample_exachk_zip
+        from app.perf_sar_sample import build_sample_sar_logs
+        name, log = build_sample_sar_logs()[0]
+        files = [("files", (name, log, "text/plain")), ("files", (f"{RUN}.zip", build_sample_exachk_zip(), "application/zip"))]
+        r = client.post("/api/perf/bundle", files=files, data={"ignored": ["memo.pdf"]})
+        if meta["upload_enabled"]:
+            v = r.json()["view"]
+            assert r.status_code == 200 and v["meta"]["kind"] == "hc" and v["meta"]["skipped"] == 1
+            notes = next(p for p in v["screens"][0]["panels"] if p.get("title") == "읽으면서 걸러 낸 것")
+            assert ["memo.pdf", "읽는 종류가 아니라 보내지 않았다(브라우저에서 걸렀다)"] in notes["rows"]
+        else:
+            assert r.status_code == 403
+
 
 class TestPerfKms:
     """⑥ DB성능관리 › 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있다. 연결되지 않은 서버는 안내와 표본만."""

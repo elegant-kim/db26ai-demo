@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
  * 자료 넣기 — 입구가 셋이고, 어느 입구로 들어와도 아래 화면은 같다(2026-12-04).
- *  ① 이 Mac에서 분석: AWR 리포트 여러 장(파일 · 폴더 · zip) 또는 AWR 수집 결과(csv.zip). 종류는 서버가 알아본다.
- *     자료 올리기가 꺼진 서버(운영)에서는 잠겨 있다 — 고객 자료는 로컬에서만 다룬다.
+ *  ① 이 Mac에서 분석: 정기 점검 한 벌(AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과 — 파일 · 폴더 · zip 그대로, 섞어서) 또는
+ *     AWR 수집 결과(csv.zip). 종류는 서버가 알아본다. 자료 올리기가 꺼진 서버(운영)에서는 잠겨 있다 — 고객 자료는 로컬에서만 다룬다.
  *  ② 외부 프로그램 결과 가져오기: 사내 PC 의 분석 프로그램이 만든 결과 — 프로그램을 확보한 뒤 만든다(자리만).
- *  ③ 표본으로 보기: 지어낸 숫자의 묶음 둘.
+ *  ③ 표본으로 보기: 지어낸 숫자의 묶음 — 정기 점검 한 벌 · AWR 리포트만 · csv.zip.
  */
 import { ref } from 'vue'
 import { UploadCloud, FolderInput, FlaskConical, Lock, HardDriveDownload, Laptop } from 'lucide-vue-next'
@@ -47,23 +47,23 @@ async function drop(e: DragEvent) {
             @click="!store.loading && fileInput?.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="drop">
             <UploadCloud :size="28" :stroke-width="1.5" style="color: var(--accent-primary);" />
             <div class="text-sm font-medium" style="color: var(--text-primary);">파일이나 폴더를 끌어다 놓기</div>
-            <div class="text-xs" style="color: var(--text-muted); line-height: 1.5;">AWR 리포트(.html) 여러 장 · 그 폴더 · zip,<br />또는 AWR 수집 결과(csv.zip)</div>
+            <div class="text-xs" style="color: var(--text-muted); line-height: 1.5;">정기 점검 자료 폴더를 그대로 — AWR 리포트(.html) ·<br />sar.sh 로그 · EXAchk 결과(zip), 또는 AWR 수집 결과(csv.zip)</div>
           </div>
           <div class="flex gap-2">
             <Button variant="secondary" size="sm" :disabled="store.loading" @click="fileInput?.click()">파일 선택</Button>
             <Button variant="secondary" size="sm" :disabled="store.loading" @click="dirInput?.click()">폴더 선택</Button>
           </div>
-          <input ref="fileInput" type="file" multiple accept=".html,.htm,.zip,.csv" class="hidden" @change="pick" />
+          <input ref="fileInput" type="file" multiple accept=".html,.htm,.zip,.csv,.log,.txt,.json" class="hidden" @change="pick" />
           <input ref="dirInput" type="file" webkitdirectory class="hidden" @change="pick" />
           <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;">
-            한 번에 {{ store.meta?.max_files ?? 1000 }}개 · zip 은 {{ store.meta?.max_mb ?? 100 }}MB 까지. LLM 을 거치지 않습니다.
-            서버 자원 로그 · EXAchk 결과는 다음 단계에서 읽습니다.
+            한 번에 {{ store.meta?.max_files ?? 1000 }}개 · zip 은 {{ store.meta?.max_upload_mb ?? 4096 }}MB(AWR 수집 결과 csv.zip 은 {{ store.meta?.max_mb ?? 100 }}MB)까지.
+            종류는 알아서 구분하고 LLM 을 거치지 않습니다.
           </p>
         </template>
         <div v-else class="rounded-lg flex items-start gap-2.5 px-3 py-3 grow" style="background: var(--bg-surface); border: 1px dashed var(--border-strong);">
           <Lock :size="16" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--text-muted);" />
           <div class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">
-            <b>이 서버에서는 자료 넣기가 꺼져 있습니다.</b> AWR 리포트를 넣는 칸은 Mac 에서 띄운 앱(<span class="font-mono">localhost:8247</span>)의 이 자리에 열립니다.
+            <b>이 서버에서는 자료 넣기가 꺼져 있습니다.</b> 자료를 넣는 칸은 Mac 에서 띄운 앱(<span class="font-mono">localhost:8247</span>)의 이 자리에 열립니다.
             <span style="color: var(--text-muted);">고객 자료가 운영 서버로 올라가지 않게 한 것입니다 — 여기서는 표본으로 화면만 볼 수 있습니다.</span>
           </div>
         </div>
@@ -91,9 +91,10 @@ async function drop(e: DragEvent) {
           <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">표본으로 보기</h4>
         </header>
         <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
-          지어낸 숫자로 만든 2노드 RAC 의 하루입니다. 화면을 익히거나 시연할 때 씁니다.
+          지어낸 숫자로 만든 Exadata 2노드 RAC 입니다 — 정기 점검 한 벌(AWR 리포트 하루치 · sar.sh 로그 사흘치 · EXAchk 결과) 또는 AWR 만. 화면을 익히거나 시연할 때 씁니다.
         </p>
         <div class="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('hc')">정기 점검 한 벌</Button>
           <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('awr')">AWR 리포트 47장</Button>
           <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('csv')">AWR 수집 결과(csv.zip)</Button>
         </div>
@@ -101,6 +102,8 @@ async function drop(e: DragEvent) {
     </div>
     <p v-if="store.meta" class="text-xs m-0 mt-3" style="color: var(--text-muted); line-height: 1.6;">
       읽기 기준과 검증 상태 — AWR 리포트: {{ store.meta.awr_basis }} · {{ store.meta.awr_verified_note }}
+      <template v-if="store.meta.sar_basis"><br />서버 자원 로그: {{ store.meta.sar_basis }} · {{ store.meta.sar_verified_note }}</template>
+      <template v-if="store.meta.exachk_basis"><br />EXAchk: {{ store.meta.exachk_basis }} · {{ store.meta.exachk_verified_note }}</template>
       <br />AWR 수집 결과(csv.zip): 수집 스크립트 {{ store.meta.parser_basis }} · {{ store.meta.verified_note }}
     </p>
   </Card>

@@ -428,6 +428,7 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
         {"label": "평균 활성 세션(구간 평균)", "value": _r(dbt / span_s) if dbt and span_s else None, "hint": "DB Time ÷ 경과 시간" + (" · 인스턴스 합" if len(s.insts) > 1 else "")},
         {"label": "DB Time 중 CPU", "value": f"{cpu_s / dbt * 100:.0f}%" if dbt and cpu_s is not None else None, "hint": "DB CPU ÷ DB Time — 높으면 CPU 를 쓰는 부하, 낮으면 기다리는 부하"},
     ])]
+    panels[0]["role"] = "summary"      # 다른 자료와 합칠 때 개요 맨 위에 모은다(app/perf_intake.py)
 
     aas = s.by_inst(lambda r: r["aas"])
     if _has(aas):
@@ -477,6 +478,7 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
     if notes:
         panels.append(p_table("읽으면서 걸러 낸 것", ["무엇", "어떻게 했나"], notes, [],
                               note=f"올린 파일 {files}개 중 {len(s.reports)}장을 썼다." + (f" 못 읽은 파일은 {len(skipped)}개 중 30개까지만 적었다." if len(skipped) > 30 else "")))
+        panels[-1]["role"] = "notes"
 
     params: OrderedDict = OrderedDict()
     for i in s.insts:
@@ -779,34 +781,58 @@ def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: i
     return {"meta": meta, "screens": [x for x in screens if x["id"] == "overview" or x["panels"]]}
 
 
-def parse_awr_files(items: Iterable[tuple[str, bytes | str]], skipped: list[tuple[str, str]] | None = None) -> dict:
-    """(파일 이름, 내용) 들 → 화면 정의. 한 장씩 읽고 원문은 버린다. `skipped` = 부르는 쪽이 이미 걸러 낸 파일(이름, 까닭)."""
-    reports: list[dict] = []
-    skipped = [] if skipped is None else skipped      # 같은 목록에 이어 적는다 — 부르는 쪽이 파일을 넘기면서 채우기도 한다(app/perf_intake.py)
-    files = total = 0
-    for name, raw in items:
-        files += 1
-        if files > MAX_REPORTS:
+class AwrReader:
+    """HTML 을 한 장씩 받아 읽는다 — 원문은 버리고 읽은 값만 쌓는다. 다 받으면 build_awr_view(reader.reports, reader.skipped, reader.files)."""
+
+    def __init__(self, skipped: list[tuple[str, str]] | None = None):
+        self.reports: list[dict] = []
+        self.skipped = [] if skipped is None else skipped      # 같은 목록에 이어 적는다 — 부르는 쪽이 넘긴 목록이면 거기에
+        self.files = 0
+        self.total = 0
+
+    def add(self, name: str, raw: bytes | str) -> None:
+        self.files += 1
+        if self.files > MAX_REPORTS:
             raise BundleError(f"리포트가 너무 많습니다(최대 {MAX_REPORTS}장). 기간을 나눠 올려 주세요.")
         size = len(raw)
-        total += size
-        if total > MAX_TOTAL_HTML_BYTES:
+        self.total += size
+        if self.total > MAX_TOTAL_HTML_BYTES:
             raise BundleError("전체 크기가 너무 큽니다. 기간을 나눠 올려 주세요.")
         if size > MAX_FILE_BYTES:
-            skipped.append((name, f"파일이 너무 크다({size // 1024 // 1024}MB)"))
-            continue
+            self.skipped.append((name, f"파일이 너무 크다({size // 1024 // 1024}MB)"))
+            return
         html = raw if isinstance(raw, str) else _decode(raw)
         try:
             r = read_report(name, html)
         except Exception as e:      # 처음 보는 모양의 리포트 한 장 때문에 전체를 버리지 않는다 — 걸러 낸 목록에 남긴다
             logger.warning("AWR HTML 을 읽다 실패: %s — %s: %s", name, type(e).__name__, e)
-            skipped.append((name, f"읽다 실패: {type(e).__name__}"))
-            continue
+            self.skipped.append((name, f"읽다 실패: {type(e).__name__}"))
+            return
         if r is None:
-            skipped.append((name, "AWR 리포트가 아니거나 처음 보는 모양(RAC 전체 리포트 awrgrpt 는 아직 읽지 않는다)"))
+            self.skipped.append((name, "AWR 리포트가 아니거나 처음 보는 모양(RAC 전체 리포트 awrgrpt 는 아직 읽지 않는다)"))
         else:
-            reports.append(r)
-    return build_awr_view(reports, skipped, files)
+            self.reports.append(r)
+
+
+def parse_awr_files(items: Iterable[tuple[str, bytes | str]], skipped: list[tuple[str, str]] | None = None) -> dict:
+    """(파일 이름, 내용) 들 → 화면 정의. 한 장씩 읽고 원문은 버린다. `skipped` = 부르는 쪽이 이미 걸러 낸 파일(이름, 까닭)."""
+    rd = AwrReader(skipped)
+    for name, raw in items:
+        rd.add(name, raw)
+    return build_awr_view(rd.reports, rd.skipped, rd.files)
+
+
+def awr_part(view: dict) -> dict:
+    """AWR 화면 정의 → 다른 자료와 합칠 조각(app/perf_intake.py) — 개요의 숫자 줄 · 개요의 나머지 패널 · 나머지 화면 · 걸러 낸 것 · meta."""
+    ov = view["screens"][0]
+    summary = next(p for p in ov["panels"] if p.get("role") == "summary")
+    notes = next((p for p in ov["panels"] if p.get("role") == "notes"), None)
+    rest = [p for p in ov["panels"] if p is not summary and p is not notes]
+    m = view["meta"]
+    head = dict(summary, title="AWR")
+    label = f"AWR 리포트 {m['reports']}장 · {m['db_name']}" + (f" · {m['begin'][5:16]} ~ {m['end'][5:16]}" if m.get("begin") else "")
+    return {"kind": "awr", "label": label, "summary": head, "overview": rest, "screens": view["screens"][1:],
+            "notes": notes["rows"] if notes else [], "meta": m}
 
 
 def iter_zip_html(data: bytes):

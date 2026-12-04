@@ -1,7 +1,8 @@
-"""⑥ DB성능관리 라우터 — /api/perf/* (1단계 2026-12-03, AWR HTML 여러 장 2026-12-04).
+"""⑥ DB성능관리 라우터 — /api/perf/* (1단계 2026-12-03, AWR HTML 여러 장 · sar · EXAchk 2026-12-04).
 
 「1.분석」 에 넣은 자료를 읽어 화면 정의를 돌려준다. 자료 종류는 서버가 알아본다(app/perf_intake.py) —
-AWR 수집 결과(csv.zip)는 app/perf_bundle.py, AWR HTML 리포트 여러 장은 app/perf_awrset.py 가 읽는다.
+AWR 수집 결과(csv.zip)는 app/perf_bundle.py, AWR HTML 리포트 여러 장은 app/perf_awrset.py, 서버 자원 로그(sar.sh)는 app/perf_sar.py,
+EXAchk 결과는 app/perf_exachk.py 가 읽는다. 정기 점검의 세 자료(AWR · sar · EXAchk)를 같이 넣으면 한 화면 정의로 모인다(2026-12-04).
 서버는 올린 파일을 남기지 않는다 — 응답 한 번에 화면 전체가 실리고, 브라우저가 들고 있다.
 
 고객 자료 올리기는 `PERF_UPLOAD=on` 인 서버(로컬)에서만 된다. 꺼진 서버는 합성 표본만 보여 준다.
@@ -9,10 +10,12 @@ AWR 수집 결과(csv.zip)는 app/perf_bundle.py, AWR HTML 리포트 여러 장�
 import asyncio
 import logging
 import time
+from functools import lru_cache
+from itertools import chain
 from urllib.parse import urlsplit
 
 import oracledb
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,14 +24,16 @@ from app.database import check_connection, get_pool, is_warming
 from app.perf_awr_sample import build_sample_reports
 from app.perf_awrset import AWR_BASIS, AWR_VERIFIED_NOTE, MAX_REPORTS, parse_awr_files
 from app.perf_bundle import (
-    MAX_FILE_BYTES,
     MAX_ZIP_BYTES,
     PARSER_BASIS,
     VERIFIED_NOTE,
     BundleError,
     parse_bundle,
 )
-from app.perf_intake import analyze_upload
+from app.perf_exachk import EXACHK_BASIS, EXACHK_VERIFIED_NOTE
+from app.perf_exachk_sample import RUN as EXACHK_SAMPLE_RUN
+from app.perf_exachk_sample import build_sample_exachk_zip
+from app.perf_intake import MAX_UPLOAD_ZIP_BYTES, analyze_upload
 from app.perf_kms import (
     MAX_ENTRY_BYTES,
     KmsWriteError,
@@ -47,12 +52,16 @@ from app.perf_kms import entry as kms_entry
 from app.perf_kms import index as kms_index
 from app.perf_kms import search as kms_search
 from app.perf_sample import build_sample_zip
+from app.perf_sar import SAR_BASIS, SAR_VERIFIED_NOTE
+from app.perf_sar_sample import build_sample_sar_logs
 from app.redact import redact
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/perf", tags=["perf"])
 
 MAX_UPLOAD_FILES = 1000      # 한 요청의 파일 수 — 프레임워크(multipart)의 한도. 더 많으면 zip 으로 묶는다
+UPLOAD_EXT = (".zip", ".html", ".htm", ".log", ".txt", ".json", ".csv")
+MB = 1024 * 1024
 
 
 def upload_enabled() -> bool:
@@ -62,48 +71,70 @@ def upload_enabled() -> bool:
 @router.get("/meta")
 async def perf_meta():
     """자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별)."""
-    return {"upload_enabled": upload_enabled(), "max_mb": MAX_ZIP_BYTES // 1024 // 1024, "max_files": MAX_UPLOAD_FILES, "max_reports": MAX_REPORTS,
-            "parser_basis": PARSER_BASIS, "verified_note": VERIFIED_NOTE, "awr_basis": AWR_BASIS, "awr_verified_note": AWR_VERIFIED_NOTE}
+    return {"upload_enabled": upload_enabled(), "max_mb": MAX_ZIP_BYTES // MB, "max_upload_mb": MAX_UPLOAD_ZIP_BYTES // MB,
+            "max_files": MAX_UPLOAD_FILES, "max_reports": MAX_REPORTS,
+            "parser_basis": PARSER_BASIS, "verified_note": VERIFIED_NOTE, "awr_basis": AWR_BASIS, "awr_verified_note": AWR_VERIFIED_NOTE,
+            "sar_basis": SAR_BASIS, "sar_verified_note": SAR_VERIFIED_NOTE, "exachk_basis": EXACHK_BASIS, "exachk_verified_note": EXACHK_VERIFIED_NOTE}
+
+
+def _hc_sample_files():
+    """정기 점검 한 벌의 표본 — AWR 리포트 47장 · sar.sh 로그 3일 · EXAchk 결과 zip. 실제로 받는 모양 그대로(파일 여러 개 + zip)."""
+    return chain(((n, h.encode()) for n, h in build_sample_reports()), build_sample_sar_logs(), [(f"{EXACHK_SAMPLE_RUN}.zip", build_sample_exachk_zip())])
+
+
+SAMPLES = {      # kind → (이름, 화면 정의 만들기)
+    "csv": ("표본 — AWR 수집 결과(합성 데이터)", lambda: parse_bundle(build_sample_zip())),
+    "awr": ("표본 — AWR HTML 47장(합성 데이터)", lambda: parse_awr_files(build_sample_reports())),
+    "hc": ("표본 — 정기 점검 한 벌: AWR 47장 · sar.sh 3일 · EXAchk(합성 데이터)", lambda: analyze_upload(_hc_sample_files())),
+    "sar": ("표본 — sar.sh 로그 3일(합성 데이터)", lambda: analyze_upload(build_sample_sar_logs())),
+    "exachk": ("표본 — EXAchk 결과(합성 데이터)", lambda: analyze_upload([(f"{EXACHK_SAMPLE_RUN}.zip", build_sample_exachk_zip())])),
+}
+
+
+@lru_cache(maxsize=len(SAMPLES))
+def _sample(kind: str) -> tuple[str, dict, int]:
+    """표본은 언제나 같은 것이 나온다(seed 고정) — 한 번 만들어 둔다. (이름, 화면 정의, 만드는 데 든 ms)"""
+    start = time.time()
+    name, build = SAMPLES[kind]
+    return name, build(), round((time.time() - start) * 1000)
 
 
 @router.get("/bundle/sample")
 async def perf_bundle_sample(kind: str = "csv"):
-    """합성 표본 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 여러 장)."""
-    start = time.time()
-    if kind == "awr":
-        view = await asyncio.to_thread(lambda: parse_awr_files(build_sample_reports()))
-        name = "표본 — AWR HTML 47장(합성 데이터)"
-    else:
-        view = await asyncio.to_thread(lambda: parse_bundle(build_sample_zip()))
-        name = "표본 — AWR 수집 결과(합성 데이터)"
-    return {"success": True, "filename": name, "sample": True, "elapsed_ms": round((time.time() - start) * 1000), "view": view}
+    """합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk. 모르는 값은 400.
+    자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. 한 번 만들어 둔다."""
+    if kind not in SAMPLES:
+        return JSONResponse(status_code=400, content={"success": False, "error": f"모르는 표본입니다: {kind} — {' · '.join(SAMPLES)} 중 하나"})
+    name, view, ms = await asyncio.to_thread(_sample, kind)
+    return {"success": True, "filename": name, "sample": True, "elapsed_ms": ms, "view": view}
 
 
 @router.post("/bundle")
-async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None)):
-    """받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py): AWR 수집 결과(csv.zip) · AWR HTML 리포트 여러 장(.html 들 또는 그 zip).
+async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None), ignored: list[str] | None = Form(None)):
+    """받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만.
 
-    `file` 하나 또는 `files` 여러 개(multipart). 서버는 파일을 남기지 않는다.
+    `file` 하나 또는 `files` 여러 개(multipart), `ignored` = 브라우저가 읽지 않는 종류라 보내지 않은 파일 이름(「걸러 낸 것」 에 적는다).
+    서버는 파일을 남기지 않는다.
     """
     if not upload_enabled():
         return JSONResponse(status_code=403, content={"success": False, "error": "이 서버에서는 자료 올리기가 꺼져 있습니다. 고객 자료는 로컬에서만 다룹니다."})
     uploads = ([file] if file else []) + list(files or [])
     if not uploads:
         return JSONResponse(status_code=400, content={"success": False, "error": "파일이 없습니다."})
-    bad = [u.filename for u in uploads if not (u.filename or "").lower().endswith((".zip", ".html", ".htm", ".log", ".txt", ".json", ".csv"))]
+    bad = [u.filename for u in uploads if not (u.filename or "").lower().endswith(UPLOAD_EXT)]
     if bad:
-        return JSONResponse(status_code=400, content={"success": False, "error": f"올릴 수 없는 파일입니다: {bad[0]} — zip 또는 AWR HTML 리포트(.html)를 올려 주세요."})
+        return JSONResponse(status_code=400, content={"success": False, "error": f"올릴 수 없는 파일입니다: {bad[0]} — AWR 리포트(.html) · sar.sh 로그(.log · .txt) · "
+                                                                                 "EXAchk 결과(.zip · .json) · AWR 수집 결과(csv.zip)를 넣어 주세요."})
 
-    def items():      # 디스크에 받아 둔 파일을 하나씩 꺼낸다 — 수백 MB 를 한꺼번에 메모리에 올리지 않는다
+    def items():      # 디스크에 받아 둔 파일을 파일 객체 그대로 — 종류마다 필요한 만큼만 읽는다(수 GB 를 한꺼번에 메모리에 올리지 않는다)
         for u in uploads:
-            cap = MAX_ZIP_BYTES if (u.filename or "").lower().endswith(".zip") else MAX_FILE_BYTES
             u.file.seek(0)
-            yield u.filename or "", u.file.read(cap + 1)
+            yield u.filename or "", u.file
 
     label = uploads[0].filename if len(uploads) == 1 else f"{uploads[0].filename} 외 {len(uploads) - 1}개"
     start = time.time()
     try:
-        view = await asyncio.to_thread(analyze_upload, items())      # 압축 풀기 · 파싱은 동기 CPU 작업 — 이벤트 루프를 막지 않는다
+        view = await asyncio.to_thread(analyze_upload, items(), ignored or [])      # 압축 풀기 · 파싱은 동기 CPU 작업 — 이벤트 루프를 막지 않는다
     except BundleError as e:
         return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
     except Exception as e:      # 처음 보는 모양의 자료 — 원인을 로그에 남기고 사용자에게는 종류만
