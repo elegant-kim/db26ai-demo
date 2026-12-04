@@ -11,7 +11,8 @@ if [ -f "$PLIST_DST" ]; then
     launchctl unload -w "$PLIST_DST" 2>/dev/null || true
 fi
 
-EXISTING=$(lsof -ti:8247 2>/dev/null || true)
+# 듣고 있는 프로세스만 — `lsof -ti:8247` 은 그 포트에 붙어 있는 브라우저까지 잡는다
+EXISTING=$(lsof -nP -tiTCP:8247 -sTCP:LISTEN 2>/dev/null || true)
 if [ -n "$EXISTING" ]; then
     echo "[install-launchd] 포트 8247 기존 프로세스 종료: $EXISTING"
     kill -9 $EXISTING 2>/dev/null || true
