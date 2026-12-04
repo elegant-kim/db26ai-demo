@@ -190,5 +190,5 @@ def build_sample_awr_zip(seed: int = 26) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, html in build_sample_reports(seed):
-            zf.writestr(f"awr/{name}", html)
+            zf.writestr(zipfile.ZipInfo(f"awr/{name}", date_time=(2026, 1, 1, 0, 0, 0)), html, zipfile.ZIP_DEFLATED)      # 시각 고정 — 같은 씨앗이면 바이트까지 같게
     return buf.getvalue()

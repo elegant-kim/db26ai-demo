@@ -45,7 +45,7 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
   }
 
   /** 읽을 만한 파일만 남긴다 — 폴더째 넣으면 .DS_Store 같은 것이 섞여 온다. 걸러 낸 것은 서버가 개요에 적는다 */
-  const READABLE = /\.(zip|html?|log|txt|json)$/i
+  const READABLE = /\.(zip|html?|log|txt|json|csv)$/i
   function upload(picked: File[]) {
     const files = picked.filter((f) => READABLE.test(f.name) && !f.name.startsWith('.'))
     const m = meta.value

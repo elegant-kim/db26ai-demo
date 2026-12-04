@@ -310,8 +310,27 @@ class AwrSet:
         self.other_db = sum(n for k, n in by_db.items() if k != self.main_db)
         mine = [r for r in reports if (r["dbid"] or r["db_name"]) == self.main_db]
         timed = all(r["begin"] for r in mine)
-        # 시간 자리 — 시작 시각(분 단위). 시각을 못 읽은 리포트가 섞이면 스냅샷 번호로 놓는다
-        self.slot_of = (lambda r: r["begin"].strftime("%Y-%m-%d %H:%M")) if timed else (lambda r: f"snap {int(r['begin_snap'] or 0):08d}")
+        fmt = "%Y-%m-%d %H:%M"
+        # 시간 자리 — 같은 **시작 스냅샷 번호**면 같은 자리다(RAC 는 인스턴스끼리 스냅샷 번호가 같다). 자리의 이름은 그 스냅샷을
+        # 가장 먼저 찍은 인스턴스의 시각(분). 시각만으로 놓으면 노드끼리 몇 초 차이로 분이 갈린 구간이 두 자리로 쪼개진다.
+        # 스냅샷 번호가 없는 리포트가 섞이면 시각으로, 시각도 없으면 번호로 놓는다
+        self.aligned = 0
+        snap_label: dict[int, str] = {}
+        if timed and all(r["begin_snap"] is not None for r in mine):
+            first: dict[int, object] = {}
+            for r in mine:
+                k = int(r["begin_snap"])
+                first[k] = min(first[k], r["begin"]) if k in first else r["begin"]
+            snap_label = {k: t.strftime(fmt) for k, t in first.items()}
+            if len(set(snap_label.values())) != len(snap_label):      # 서로 다른 스냅샷이 같은 분에 떨어진다(1분 미만 간격) — 번호로 못 가른다
+                snap_label = {}
+        if snap_label:
+            self.slot_of = lambda r: snap_label[int(r["begin_snap"])]
+            self.aligned = sum(1 for r in mine if r["begin"].strftime(fmt) != snap_label[int(r["begin_snap"])])
+        elif timed:
+            self.slot_of = lambda r: r["begin"].strftime(fmt)
+        else:
+            self.slot_of = lambda r: f"snap {int(r['begin_snap'] or 0):08d}"
         self.timed = timed
         self.insts = sorted({r["inst"] for r in mine})
         self.at: dict[int, dict[str, dict]] = {i: {} for i in self.insts}
@@ -447,6 +466,8 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
         notes.append(["구간 길이가 다른 리포트가 섞여 있다", f"보통 {interval}인데 더 긴 리포트가 있다 — 합계와 추이를 같이 볼 때 주의"])
     if s.dups:
         notes.append(["같은 구간이 두 번 들어왔다", f"{s.dups}장은 쓰지 않았다"])
+    if s.aligned:
+        notes.append(["시작 시각이 분 단위로 어긋난 리포트", f"{s.aligned}장 — 시작 스냅샷 번호가 같아 같은 구간에 놓았다(노드끼리 스냅샷을 찍는 시각이 몇 초 다르다)"])
     if s.other_db:
         notes.append(["다른 DB 의 리포트", f"{s.other_db}장은 쓰지 않았다 — 리포트가 가장 많은 DB 하나만 본다"])
     if not s.timed:
@@ -640,11 +661,75 @@ def _screen_sql(s: AwrSet) -> dict:
                 rows.append([sid, _r(a["value"], 1), int(a["execs"]), _r(a["value"] / a["execs"], 3) if a["execs"] else None, a["n"], _r(a["pct"], 2),
                              _r(a["cpu_w"] / el, 1) if el else None, _r(a["io_w"] / el, 1) if el else None, a["module"], a["text"]])
             panels.append(p_table(f"Top SQL — {mlabel} 합계", ["SQL ID", f"{mlabel}(초)", "실행", "건당(초)", "나온 리포트", "한 구간 최대 %Total", "CPU %", "I/O %", "모듈", "SQL(앞부분)"],
-                                  rows, [src], tags=tag, note="합계 = 상위 목록에 든 리포트의 값만 더한 것. 건당 = 합계 ÷ 실행. CPU % · I/O % 는 경과시간으로 가중한 평균."))
+                                  rows, [src], tags=tag, note="합계 = 상위 목록에 든 리포트의 값만 더한 것. 건당 = 합계 ÷ 실행. CPU % · I/O % 는 경과시간으로 가중한 평균. SQL 하나를 시간 흐름으로 보려면 「SQL 추적」 화면."))
     pickers = _inst_picker(s)
     if len(seen) > 1:
         pickers.append({"key": "metric", "label": "기준", "options": [{"value": m, "label": lab} for m, lab, *_ in _SQL_METRICS if m in seen]})
     return {"id": "sql", "label": "Top SQL", "pickers": pickers, "panels": panels}
+
+
+SQL_TRACK = 12      # 따라갈 SQL 수 — 구간 전체의 경과시간 합계가 큰 순서
+
+
+def _screen_sqltrack(s: AwrSet) -> dict:
+    """SQL 하나를 구간 전체에서 따라간다 — 언제 · 어느 노드에서 돌았고, 건당 시간이 달라졌는가."""
+    total: dict[str, float] = {}
+    info: dict[str, dict] = {}
+    for r in s.reports:
+        for q in r["sql_elapsed"]:
+            total[q["sql_id"]] = total.get(q["sql_id"], 0.0) + (q["value"] or 0)
+            i = info.setdefault(q["sql_id"], {"module": "", "text": ""})
+            i["module"] = i["module"] or q["module"]
+            i["text"] = i["text"] or q["text"]
+    top = sorted(total, key=lambda k: -total[k])[:SQL_TRACK]
+    src = ["AWR › SQL ordered by Elapsed Time"]
+    gap = "선이 끊긴 자리 = 그 구간 리포트의 상위 목록에 없었다(안 돌았다는 뜻은 아니다)."
+    panels: list[dict] = []
+
+    def find(r: dict, sid: str, field: str = "sql_elapsed") -> dict | None:
+        return next((q for q in r[field] if q["sql_id"] == sid), None)
+
+    def per(q: dict | None) -> float | None:
+        return q["elapsed"] / q["execs"] if q and q["elapsed"] is not None and q["execs"] else None
+
+    for sid in top:
+        tag = {"sql": sid}
+        hits = [(slot, i, q) for slot in s.slots for i in s.insts if slot in s.at[i] and (q := find(s.at[i][slot], sid))]
+        slots_hit = sorted({h[0] for h in hits})
+        el = sum(q["elapsed"] or 0 for *_x, q in hits)
+        ex = sum(q["execs"] or 0 for *_x, q in hits)
+        pers = [v for v in (per(q) for *_x, q in hits) if v]
+        swing = max(pers) / min(pers) if len(pers) > 1 and min(pers) > 0 else None
+        # 실행 0회인 구간 = 그 스냅샷 구간 안에 끝나지 않은 실행(시간은 그 구간에, 횟수는 끝난 구간에 적힌다).
+        # 이런 SQL 은 구간별 건당이 맞지 않는다 — 구간 전체의 합계 ÷ 실행이 한 번 도는 시간에 가깝다
+        unfinished = sum(1 for *_x, q in hits if q["elapsed"] and not q["execs"])
+        if unfinished:
+            per_hint = f"실행 0회인 구간이 {unfinished}곳 — 한 번이 구간을 넘겨 돈다. 구간별 건당은 참고만"
+        elif swing:
+            per_hint = f"{swing:.1f}배 차이" + (" — 구간에 따라 크게 달라진다" if swing >= 3 else "")
+        else:
+            per_hint = ""
+        panels.append({**p_stats([
+            {"label": "나온 구간", "value": f"{len(slots_hit)} / {len(s.slots)}", "hint": f"{slots_hit[0][5:]} ~ {slots_hit[-1][5:]}" if slots_hit and s.timed else ""},
+            {"label": "경과시간 합계", "value": f"{el:,.0f}초", "hint": "상위 목록에 든 구간만"},
+            {"label": "실행 합계", "value": f"{ex:,.0f}회"},
+            {"label": "건당(합계 ÷ 실행)", "value": f"{el / ex:,.3f}초" if ex else "", "hint": "구간 전체로 본 한 번의 시간"},
+            {"label": "구간별 건당 최소 ~ 최대", "value": f"{min(pers):,.3f} ~ {max(pers):,.3f}초" if pers else "", "hint": per_hint},
+        ]), "tags": tag})
+        panels.append(p_kv("SQL", {"SQL ID": sid, "모듈": info[sid]["module"], "SQL(앞부분)": info[sid]["text"]}, src) | {"tags": tag})
+        panels.append(p_line("경과시간", s.labels, s.by_inst(lambda r, sid=sid: _r((find(r, sid) or {}).get("value"), 1)), "초/리포트", src, note=gap, wide=True, tags=tag))
+        panels.append(p_line("건당 경과시간", s.labels, s.by_inst(lambda r, sid=sid: _r(per(find(r, sid)), 4)), "초", src, tags=tag,
+                             note="실행 횟수는 그대로인데 건당이 뛰면 실행계획 · 데이터량 · 대기가 달라진 것이다 — 그 구간을 「대기」 화면과 같이 본다. "
+                                  "실행이 0회인 구간(그 안에 끝나지 않은 실행)은 건당을 구할 수 없어 끊긴다."))
+        panels.append(p_line("실행 횟수", s.labels, s.by_inst(lambda r, sid=sid: (find(r, sid) or {}).get("execs")), "회/리포트", src, tags=tag))
+        panels.append(p_line("DB Time 대비", s.labels, s.by_inst(lambda r, sid=sid: (find(r, sid) or {}).get("pct_total")), "%", src, tags=tag))
+        cpu = s.by_inst(lambda r, sid=sid: _r((find(r, sid, "sql_cpu") or {}).get("value"), 1))
+        if any(v is not None for x in cpu for v in x["data"]):
+            panels.append(p_line("CPU 시간", s.labels, cpu, "초/리포트", ["AWR › SQL ordered by CPU Time"], tags=tag))
+        rows = [[slot, s.inst_name(i), _r(q["elapsed"], 1), q["execs"], _r(per(q), 4), q["pct_total"], q["pct_cpu"], q["pct_io"]] for slot, i, q in hits]
+        panels.append(p_table("구간별 값", ["구간 시작", "인스턴스", "경과시간(초)", "실행", "건당(초)", "%Total", "%CPU", "%IO"], rows[:400], src, tags=tag))
+    opts = [{"value": sid, "label": sid, "hint": f"{total[sid]:,.0f}초 · {info[sid]['text'][:60]}"} for sid in top]
+    return {"id": "sqltrack", "label": "SQL 추적", "pickers": [{"key": "sql", "label": "SQL", "options": opts}] if opts else [], "panels": panels}
 
 
 def _screen_os(s: AwrSet) -> dict:
@@ -688,7 +773,7 @@ def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: i
         raise BundleError("AWR HTML 리포트를 찾지 못했습니다" + why)
     s = AwrSet(reports)
     overview, meta = _screen_overview(s, skipped, files)
-    screens = [overview, _screen_load(s), _screen_wait(s), _screen_sql(s), _screen_os(s)]
+    screens = [overview, _screen_load(s), _screen_wait(s), _screen_sql(s), _screen_sqltrack(s), _screen_os(s)]
     meta.update({"files": files, "files_with_data": len(s.reports), "exa_files": 0, "exa_files_with_data": 0,
                  "parser_basis": AWR_BASIS, "verified_note": AWR_VERIFIED_NOTE, "version_mismatch": False})
     return {"meta": meta, "screens": [x for x in screens if x["id"] == "overview" or x["panels"]]}

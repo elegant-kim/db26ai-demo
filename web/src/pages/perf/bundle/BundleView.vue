@@ -2,7 +2,7 @@
 /**
  * 넣은 자료 한 벌 — 화면을 고르고, 화면마다 고르는 값(인스턴스 · 기준 …)으로 패널을 거른다.
  * 화면 목록은 서버가 자료 종류에 맞춰 준다: AWR 수집 결과(csv.zip) = 개요 · 부하 · 대기 · Top SQL · 메모리 · ASH,
- * AWR 리포트 여러 장 = 개요 · 부하 · 대기 · Top SQL · 「OS · 메모리」.
+ * AWR 리포트 여러 장 = 개요 · 부하 · 대기 · Top SQL · SQL 추적 · 「OS · 메모리」.
  */
 import { computed, reactive, watch } from 'vue'
 import { TriangleAlert } from 'lucide-vue-next'
@@ -16,7 +16,7 @@ import BundlePanel from './BundlePanel.vue'
 const props = defineProps<{ session: BundleSession }>()
 const view = computed(() => props.session.view)
 // 화면은 주소(?screen=)와 맞춘다 — 대본 링크 하나로 그 화면이 열리게
-const { sub: screenId, set: setScreen } = useSubTab<string>(['overview', 'load', 'wait', 'sql', 'memory', 'ash', 'os'], 'overview', 'screen')
+const { sub: screenId, set: setScreen } = useSubTab<string>(['overview', 'load', 'wait', 'sql', 'sqltrack', 'memory', 'ash', 'os'], 'overview', 'screen')
 const screen = computed(() => view.value.screens.find((s) => s.id === screenId.value) ?? view.value.screens[0])
 
 // 고른 값 — 화면 · 키마다. 처음에는 첫 번째 값

@@ -9,7 +9,16 @@ import json
 import pytest
 
 from app.perf_awr_sample import MISSING, build_sample_awr_zip, build_sample_reports
-from app.perf_awrset import AwrSet, _ms, _n, _time, parse_awr_files, parse_awr_zip, read_report
+from app.perf_awrset import (
+    AwrSet,
+    _ms,
+    _n,
+    _time,
+    build_awr_view,
+    parse_awr_files,
+    parse_awr_zip,
+    read_report,
+)
 from app.perf_bundle import BundleError
 from app.perf_intake import analyze_upload
 from app.perf_sample import build_sample_zip
@@ -82,6 +91,20 @@ class TestSet:
         inst, hour = next(iter(MISSING))
         assert f"2026-11-10 {hour:02d}:00" not in s.at[inst] and len(s.at[inst]) == 23
 
+    def test_노드끼리_시작_시각이_분_경계에서_갈려도_한_자리(self, reports):
+        """RAC 는 인스턴스끼리 스냅샷 번호가 같다 — 2번 노드가 55초 늦게 찍어 분이 달라져도 같은 구간이어야 한다."""
+        from datetime import timedelta
+        rs = [read_report(n, h) for n, h in reports]
+        for r in rs:
+            if r["inst"] == 2:
+                r["begin"] += timedelta(seconds=55)
+        s = AwrSet(rs)
+        assert len(s.slots) == 24 and s.aligned == 23 and s.slots[0] == "2026-11-10 00:00"
+        assert all(len(c) == 2 for i, c in enumerate(s.cells("00")) if i != 13)
+        for r in rs:      # 스냅샷 번호가 없으면 시각으로 돌아간다 — 그때는 갈린다
+            r["begin_snap"] = None
+        assert len(AwrSet(rs).slots) == 47
+
     def test_같은_구간이_두_번_오면_한_번만(self, reports):
         v = parse_awr_files(reports + reports[:3])
         assert v["meta"]["reports"] == 47
@@ -96,7 +119,7 @@ class TestSet:
 
 class TestView:
     def test_화면과_JSON_직렬화(self, view):
-        assert [s["id"] for s in view["screens"]] == ["overview", "load", "wait", "sql", "os"]
+        assert [s["id"] for s in view["screens"]] == ["overview", "load", "wait", "sql", "sqltrack", "os"]
         m = view["meta"]
         assert (m["kind"], m["db_name"], m["instances"], m["reports"], m["skipped"]) == ("awrhtml", "DEMODB", ["1", "2"], 47, 0)
         assert m["begin"] == "2026-11-10 00:00" and m["end"] == "2026-11-11 00:00"
@@ -140,6 +163,39 @@ class TestView:
         want = sum(q["value"] for n, h in reports if "_INST_1_" in n for q in read_report(n, h)["sql_elapsed"] if q["sql_id"] == top[0])
         assert top[1] == pytest.approx(want, abs=0.1)
 
+    def test_SQL_추적(self, view):
+        """SQL 하나를 구간 전체에서 — 순서는 경과시간 합계, 건당 = 경과 ÷ 실행, 리포트가 없는 자리는 빈칸."""
+        t = _screen(view, "sqltrack")
+        opts = [o["value"] for o in t["pickers"][0]["options"]]
+        top = _panel(_screen(view, "sql"), "Top SQL — 경과시간 합계", inst="00", metric="elapsed")["rows"]
+        assert 1 <= len(opts) <= 12 and opts[0] == top[0][0]
+        sid = opts[0]
+        for row in _panel(t, "구간별 값", sql=sid)["rows"]:
+            assert row[4] == pytest.approx(row[2] / row[3], abs=0.0005)
+        el = _panel(t, "경과시간", sql=sid)
+        i = el["labels"].index("2026-11-10 13:00")
+        assert el["series"][1]["data"][i] is None and el["series"][0]["data"][i] is not None
+        total = sum(v for x in el["series"] for v in x["data"] if v)
+        assert total == pytest.approx(top[0][1], rel=0.001)
+
+    def test_SQL_추적_구간을_넘겨_도는_SQL(self, view, reports):
+        """실행 0회인 구간 = 그 안에 끝나지 않은 실행. 구간별 건당은 못 구하고(빈칸), 건당은 구간 전체의 합계 ÷ 실행으로 본다."""
+        sid = _screen(view, "sqltrack")["pickers"][0]["options"][0]["value"]
+        rs = [read_report(n, h) for n, h in reports]
+        zeroed = 0
+        for r in rs:
+            if r["inst"] == 1 and r["begin"].hour < 3:
+                next(q for q in r["sql_elapsed"] if q["sql_id"] == sid)["execs"] = 0
+                zeroed += 1
+        t = _screen(build_awr_view(rs, [], len(rs)), "sqltrack")
+        items = {i["label"]: i for i in next(p for p in t["panels"] if p["type"] == "stats" and p["tags"] == {"sql": sid})["items"]}
+        assert zeroed == 3 and "실행 0회인 구간이 3곳" in items["구간별 건당 최소 ~ 최대"]["hint"]
+        per = _panel(t, "건당 경과시간", sql=sid)["series"][0]["data"]
+        assert per[:3] == [None, None, None] and per[3] is not None
+        rows = _panel(t, "구간별 값", sql=sid)["rows"]
+        el, ex = sum(r[2] for r in rows), sum(r[3] for r in rows)
+        assert float(items["건당(합계 ÷ 실행)"]["value"].rstrip("초").replace(",", "")) == pytest.approx(el / ex, abs=0.001)
+
     def test_호스트_CPU_요약(self, view):
         rows = _panel(_screen(view, "os"), "호스트 CPU — 인스턴스별")["rows"]
         assert rows[0][0] == "DEMODB1" and rows[0][2] >= 80 and rows[0][4] >= 1 and rows[1][4] == 0
@@ -169,6 +225,14 @@ class TestIntake:
             analyze_upload([("a.html", b"<html></html>"), ("b.html", b"<html></html>")])
         with pytest.raises(BundleError, match="파일이 없습니다"):
             analyze_upload([])
+
+    def test_외부_프로그램의_CSV_는_아직_읽지_않고_그렇다고_말한다(self, reports):
+        with pytest.raises(BundleError, match="CSV 파일 2개.*외부 분석 프로그램"):
+            analyze_upload([("load_profile.csv", b"a,b\n1,2\n"), ("top_sql.csv", b"a,b\n1,2\n")])
+        n, h = reports[0]
+        v = analyze_upload([(n, h.encode()), ("load_profile.csv", b"a,b\n1,2\n")])
+        notes = {r[0]: r[1] for r in _panel(_screen(v, "overview"), "읽으면서 걸러 낸 것")["rows"]}
+        assert v["meta"]["reports"] == 1 and "외부 분석 프로그램" in notes["load_profile.csv"]
 
     def test_csv_묶음은_다른_파일과_섞지_않는다(self, reports):
         n, h = reports[0]

@@ -53,7 +53,7 @@ async function drop(e: DragEvent) {
             <Button variant="secondary" size="sm" :disabled="store.loading" @click="fileInput?.click()">파일 선택</Button>
             <Button variant="secondary" size="sm" :disabled="store.loading" @click="dirInput?.click()">폴더 선택</Button>
           </div>
-          <input ref="fileInput" type="file" multiple accept=".html,.htm,.zip" class="hidden" @change="pick" />
+          <input ref="fileInput" type="file" multiple accept=".html,.htm,.zip,.csv" class="hidden" @change="pick" />
           <input ref="dirInput" type="file" webkitdirectory class="hidden" @change="pick" />
           <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;">
             한 번에 {{ store.meta?.max_files ?? 1000 }}개 · zip 은 {{ store.meta?.max_mb ?? 100 }}MB 까지. LLM 을 거치지 않습니다.
@@ -63,8 +63,8 @@ async function drop(e: DragEvent) {
         <div v-else class="rounded-lg flex items-start gap-2.5 px-3 py-3 grow" style="background: var(--bg-surface); border: 1px dashed var(--border-strong);">
           <Lock :size="16" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--text-muted);" />
           <div class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">
-            이 서버에서는 자료 넣기가 꺼져 있습니다.
-            <span style="color: var(--text-muted);">고객 자료는 로컬(Mac)에서 띄운 앱에서만 다룹니다 — 여기서는 표본으로 화면을 볼 수 있습니다.</span>
+            <b>이 서버에서는 자료 넣기가 꺼져 있습니다.</b> AWR 리포트를 넣는 칸은 Mac 에서 띄운 앱(<span class="font-mono">localhost:8247</span>)의 이 자리에 열립니다.
+            <span style="color: var(--text-muted);">고객 자료가 운영 서버로 올라가지 않게 한 것입니다 — 여기서는 표본으로 화면만 볼 수 있습니다.</span>
           </div>
         </div>
       </section>
@@ -77,9 +77,11 @@ async function drop(e: DragEvent) {
           <Badge tone="default">준비 중</Badge>
         </header>
         <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
-          고객 자료를 밖으로 꺼낼 수 없을 때 — 사내 PC 에서 도는 분석 프로그램이 만든 결과를 불러와 같은 화면 · 같은 진단결과 · 같은 보고서로 잇습니다.
+          고객 자료를 밖으로 꺼낼 수 없을 때 — 사내 PC 의 분석 프로그램이 뽑은 <b>CSV 폴더</b>만 가져와 같은 화면 · 같은 진단결과 · 같은 보고서로 잇습니다. 원본 파일은 고객사 밖으로 나오지 않습니다.
         </p>
-        <p class="text-xs m-0" style="color: var(--text-muted);">프로그램을 확보한 뒤 그 결과 모양에 맞춰 만듭니다.</p>
+        <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;">
+          그 프로그램이 읽는 옛 버전 AWR · Statspack · ExaWatcher · OSWatcher 도 이 길로 받습니다. CSV 한 벌의 모양을 확인한 뒤 만듭니다 — 지금 넣으면 「걸러 낸 것」 에 적히기만 합니다.
+        </p>
       </section>
 
       <!-- ③ 표본 -->

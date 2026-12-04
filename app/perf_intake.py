@@ -17,6 +17,7 @@ from app.perf_awrset import iter_zip_html, parse_awr_files
 from app.perf_bundle import MAX_ZIP_BYTES, BundleError, parse_bundle
 
 _HTML = (".html", ".htm")
+EXTERNAL_CSV_NOTE = "외부 분석 프로그램의 결과(CSV)로 보인다. 이 종류는 아직 읽지 못한다 — CSV 한 벌의 모양을 확인한 뒤 만든다"
 
 
 def _zip_names(data: bytes) -> list[str]:
@@ -49,8 +50,10 @@ def analyze_upload(files: Iterable[tuple[str, bytes]]) -> dict:
         raise BundleError("알아볼 수 있는 자료가 없습니다 — zip 안에 AWR 수집 결과(csv/db/…)나 AWR HTML 리포트(.html)가 있어야 합니다.")
 
     skipped: list[tuple[str, str]] = []
+    csvs = 0
 
     def htmls() -> Iterator[tuple[str, bytes]]:
+        nonlocal csvs
         head = [first] if second is None else [first, second]
         for n, d in chain(head, it):          # 나머지는 하나씩 — 300MB 를 한꺼번에 올리지 않는다
             low = n.lower()
@@ -60,7 +63,15 @@ def analyze_upload(files: Iterable[tuple[str, bytes]]) -> dict:
                 if _is_csv_bundle(_zip_names(d)):
                     raise BundleError(f"AWR 수집 결과(csv.zip)는 그것 하나만 따로 올려 주세요 — {n}")
                 yield from iter_zip_html(d)
+            elif low.endswith(".csv"):      # 외부 분석 프로그램이 뽑은 CSV — 모양을 확인한 뒤 읽는다(설계서 07 §9). 지금은 적어만 둔다
+                csvs += 1
+                skipped.append((n, EXTERNAL_CSV_NOTE))
             else:
                 skipped.append((n, "아직 읽지 않는 종류의 파일(sar 로그 · EXAchk 결과는 다음 단계에서 읽는다)"))
 
-    return parse_awr_files(htmls(), skipped)
+    try:
+        return parse_awr_files(htmls(), skipped)
+    except BundleError:
+        if csvs and csvs == len(skipped):      # CSV 만 넣었다 — "AWR 리포트가 없다" 보다 무슨 일인지를 말해 준다
+            raise BundleError(f"CSV 파일 {csvs}개를 받았습니다 — {EXTERNAL_CSV_NOTE}") from None
+        raise

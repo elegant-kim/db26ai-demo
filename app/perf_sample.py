@@ -334,5 +334,5 @@ def build_sample_zip(seed: int = 26) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(f):
-            zf.writestr(f"csv/{path}.csv", f[path])
+            zf.writestr(zipfile.ZipInfo(f"csv/{path}.csv", date_time=(2026, 1, 1, 0, 0, 0)), f[path], zipfile.ZIP_DEFLATED)      # 시각 고정 — 같은 씨앗이면 바이트까지 같게
     return buf.getvalue()

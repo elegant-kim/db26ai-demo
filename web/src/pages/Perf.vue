@@ -2,7 +2,7 @@
 /**
  * ⑥ DB성능관리 — 하는 일은 정기 점검(Health Check)과 급한 AWR 분석(2026-12-04 재편, 옛 「AWR 분석」).
  * 서브탭 6개 = 일의 순서(1.수집 → 2.분석 → 3.진단결과 → 4.보고서) + 참고-KMS + SQL튜닝. 정본은 lib/perf.ts.
- * 지금 동작하는 것은 「2.분석」 이고, 나머지는 들어올 내용과 구축 단계를 보여 준다.
+ * 지금 동작하는 것은 「1.수집」(요청 목록 · 안내문)과 「2.분석」 이고, 나머지는 들어올 내용과 구축 단계를 보여 준다.
  */
 import { computed } from 'vue'
 import PageHeader from '@/components/demo/PageHeader.vue'
@@ -10,6 +10,7 @@ import SubTabs from '@/components/demo/SubTabs.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { PERF_TABS, PERF_TAB_IDS, PERF_DEFAULT_TAB, perfTab, type PerfTabId } from '@/lib/perf'
 import PerfAnalyze from './perf/PerfAnalyze.vue'
+import PerfCollect from './perf/PerfCollect.vue'
 import PerfPlanned from './perf/PerfPlanned.vue'
 
 const { sub, set } = useSubTab<PerfTabId>(PERF_TAB_IDS, PERF_DEFAULT_TAB)
@@ -23,6 +24,7 @@ const desc = computed(() => perfTab(sub.value).desc)
     <SubTabs :tabs="tabs" :model-value="sub" @update:model-value="(v: string) => set(v as PerfTabId)" />
     <KeepAlive>
       <PerfAnalyze v-if="sub === 'analyze'" />
+      <PerfCollect v-else-if="sub === 'collect'" />
       <PerfPlanned v-else :key="sub" :tab="sub" />
     </KeepAlive>
   </div>

@@ -68,7 +68,7 @@ async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFi
     uploads = ([file] if file else []) + list(files or [])
     if not uploads:
         return JSONResponse(status_code=400, content={"success": False, "error": "파일이 없습니다."})
-    bad = [u.filename for u in uploads if not (u.filename or "").lower().endswith((".zip", ".html", ".htm", ".log", ".txt", ".json"))]
+    bad = [u.filename for u in uploads if not (u.filename or "").lower().endswith((".zip", ".html", ".htm", ".log", ".txt", ".json", ".csv"))]
     if bad:
         return JSONResponse(status_code=400, content={"success": False, "error": f"올릴 수 없는 파일입니다: {bad[0]} — zip 또는 AWR HTML 리포트(.html)를 올려 주세요."})
 

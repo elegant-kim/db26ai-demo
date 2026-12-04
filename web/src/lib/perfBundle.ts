@@ -12,7 +12,7 @@ export interface TablePanel extends PanelBase { type: 'table'; columns: string[]
 export interface ChartPanel extends PanelBase { type: 'line' | 'bar'; labels: string[]; series: Series[]; unit: string; stacked: boolean; wide: boolean }
 export type Panel = StatsPanel | KvPanel | TablePanel | ChartPanel
 
-export interface Picker { key: string; label: string; options: { value: string; label: string }[] }
+export interface Picker { key: string; label: string; options: { value: string; label: string; hint?: string }[] }
 export interface Screen { id: string; label: string; pickers: Picker[]; panels: Panel[] }
 export type BundleKind = 'csvzip' | 'awrhtml'
 export interface BundleMeta {

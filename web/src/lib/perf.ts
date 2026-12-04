@@ -23,13 +23,11 @@ export interface PerfTabDef {
 
 export const PERF_TABS: PerfTabDef[] = [
   {
-    id: 'collect', label: '1.수집', icon: PackageOpen, phase: 5,
-    desc: '무엇을 받아야 하는지 — 정기 점검과 급한 AWR 분석은 받는 것이 다릅니다.',
+    id: 'collect', label: '1.수집', icon: PackageOpen, phase: 0,
+    desc: '무엇을 받아야 하는지 — 정기 점검과 급한 AWR 분석은 받는 것이 다릅니다. 요청 목록과 그대로 보낼 안내문이 있습니다.',
     items: [
-      { name: '정기 점검', desc: '세 가지를 받는다 — 서버 자원 로그(sar · ExaWatcher), EXAchk 결과, 스냅샷마다 한 장씩 뽑은 AWR 리포트. 피크 시간을 포함한 기간으로' },
-      { name: '급한 AWR 분석', desc: 'AWR 만 받는다 — 문제가 난 구간과, 견줄 수 있는 정상 구간을 같이 요청한다' },
-      { name: '보내는 것', desc: '실행 방법 안내문과 수집 스크립트 — 복사해 보낼 수 있는 글로' },
-      { name: '받은 것 확인', desc: '「2.분석」 에 넣으면 무엇이 왔고 무엇이 빠졌는지(빠진 구간 · 못 읽은 파일)가 개요에 나온다' },
+      { name: '수집 스크립트 내려받기', desc: '안내문에 첨부하는 스크립트(AWR · 자원 로그)를 여기서 받는다 — 스크립트는 저장소 밖 콘텐츠 폴더에 두고 「참고-KMS」 와 같이 연결한다' },
+      { name: '받은 것 점검표', desc: '「2.분석」 에 넣은 자료를 요청 목록과 맞춰 본다 — 무엇이 왔고 무엇이 빠졌나(자원 로그 · EXAchk 읽기가 붙은 뒤)' },
     ],
   },
   {
@@ -39,7 +37,7 @@ export const PERF_TABS: PerfTabDef[] = [
       { name: '서버 자원 로그 · EXAchk 결과 읽기', desc: 'AWR 과 같이 넣으면 같은 화면에 「OS 자원」 · 「EXAchk」 가 붙는다 — 정기 점검의 나머지 두 기둥' },
       { name: 'Exadata', desc: 'AWR 리포트의 Exadata 섹션 — 셀 · 디스크 I/O, 스마트 스캔 · 스토리지 인덱스 · 플래시 캐시 활용' },
       { name: '두 구간 비교', desc: '문제 구간 대 정상 구간 — 지표별 증감과 새로 나타난 SQL · 대기 이벤트(급한 AWR 분석의 핵심)' },
-      { name: '외부 프로그램 결과 가져오기', desc: '사내 PC 에서 도는 분석 프로그램이 만든 결과를 불러와 같은 화면 · 같은 보고서로 잇는다(프로그램을 확보한 뒤)' },
+      { name: '외부 프로그램 결과 가져오기', desc: '사내 PC 에서 도는 분석 프로그램이 뽑은 CSV 를 받아 같은 화면 · 같은 진단결과 · 같은 보고서로 잇는다. 그 프로그램이 읽는 옛 버전 AWR · Statspack · ExaWatcher · OSWatcher 까지 받게 된다 — CSV 한 벌을 보고 만든다' },
     ],
   },
   {
