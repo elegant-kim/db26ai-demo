@@ -847,29 +847,34 @@ class TestPerfBundle:
 
 
 class TestPerfKms:
-    """⑥ DB성능관리 › 참고-KMS — 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있다. 연결되지 않은 서버는 안내와 표본만."""
+    """⑥ DB성능관리 › 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있다. 연결되지 않은 서버는 안내와 표본만."""
 
     def test_표본은_어느_서버에서나_열린다(self, client):
         d = client.get("/api/perf/kms", params={"sample": 1}).json()
         assert d["success"] and d["connected"] and d["sample"] and d["problems"] == []
-        assert d["summary"]["materials"] == 6 and {u["state"] for u in d["uses"]} == {"done", "next", "plan", "later"}
-        doc = client.get(f"/api/perf/kms/doc/{d['docs'][0]['id']}", params={"sample": 1}).json()
-        assert doc["success"] and doc["content"] and doc["verified"] == "미검증"
+        assert d["summary"]["entries"] == len(d["entries"]) >= 4 and d["terms"] and "body" not in d["entries"][0]
+        e = client.get(f"/api/perf/kms/entry/{d['entries'][0]['code']}", params={"sample": 1}).json()
+        assert e["success"] and e["body"] and "related" in e and "terms" in e
+        r = client.get("/api/perf/kms/search", params={"sample": 1, "q": "blocking"}).json()
+        assert r["success"] and [x["code"] for x in r["entries"]] == ["WAIT-LOCK-01"]
 
-    def test_실제_콘텐츠는_연결된_곳에서만(self, client):
+    def test_실제_라이브러리는_연결된_곳에서만(self, client):
         d = client.get("/api/perf/kms").json()
         assert d["success"] and d["sample"] is False
-        if d["connected"]:      # 콘텐츠 폴더가 연결된 로컬 — 색인이 어긋남 없이 읽힌다
-            assert d["summary"]["materials"] > 0 and d["problems"] == []
-            assert sum(d["summary"]["by_state"].values()) == d["summary"]["materials"]
+        if d["connected"]:      # 콘텐츠 폴더가 연결된 로컬 — 어긋남 없이 읽히고 주제 건수의 합이 항목 수와 같다
+            assert d["summary"]["entries"] > 0 and d["problems"] == []
+            assert sum(t["count"] for t in d["topics"]) == d["summary"]["entries"] == sum(k["count"] for k in d["kinds"])
         else:
-            assert d["reason"] and "materials" not in d
+            assert d["reason"] and "entries" not in d
 
-    def test_프록시를_거친_요청에는_실제_콘텐츠를_주지_않는다(self, client):
-        d = client.get("/api/perf/kms", headers={"X-Forwarded-For": "203.0.113.9"}).json()
-        assert d["connected"] is False and "materials" not in d
+    def test_프록시를_거친_요청에는_실제_라이브러리를_주지_않는다(self, client):
+        h = {"X-Forwarded-For": "203.0.113.9"}
+        d = client.get("/api/perf/kms", headers=h).json()
+        assert d["connected"] is False and "entries" not in d
+        assert client.get("/api/perf/kms/search", params={"q": "read"}, headers=h).json()["entries"] == []
+        assert client.get("/api/perf/kms/entry/AWRSQL-00-01", headers=h).status_code == 404
 
-    def test_없는_문서와_경로_탈출은_404(self, client):
-        assert client.get("/api/perf/kms/doc/없는문서").status_code == 404
-        assert client.get("/api/perf/kms/doc/%2e%2e%2fkms").status_code == 404
-        assert client.get("/api/perf/kms/doc/없는문서", params={"sample": 1}).status_code == 404
+    def test_없는_항목과_경로_탈출은_404(self, client):
+        assert client.get("/api/perf/kms/entry/NOPE-99").status_code == 404
+        assert client.get("/api/perf/kms/entry/%2e%2e%2flibrary").status_code == 404
+        assert client.get("/api/perf/kms/entry/NOPE-99", params={"sample": 1}).status_code == 404

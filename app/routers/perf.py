@@ -25,7 +25,10 @@ from app.perf_bundle import (
     parse_bundle,
 )
 from app.perf_intake import analyze_upload
-from app.perf_kms import kms_dir, load_doc, load_index, sample_doc, sample_index
+from app.perf_kms import entry as kms_entry
+from app.perf_kms import index as kms_index
+from app.perf_kms import kms_dir, load_library, sample_library
+from app.perf_kms import search as kms_search
 from app.perf_sample import build_sample_zip
 
 logger = logging.getLogger(__name__)
@@ -91,7 +94,7 @@ async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFi
     return {"success": True, "filename": label, "sample": False, "elapsed_ms": round((time.time() - start) * 1000), "view": view}
 
 
-# ── 참고-KMS — 저장소 밖 콘텐츠 폴더(KMS_DIR). 자료 이름에 고객명이 있어 이 컴퓨터의 브라우저에만 준다 ──────────
+# ── 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있고 이 컴퓨터의 브라우저에만 준다 ──────────
 
 def _local(request: Request) -> bool:
     """이 컴퓨터에서 온 요청인가. 프록시를 거쳐 온 요청(X-Forwarded-For)은 주소가 loopback 이어도 아니다."""
@@ -99,38 +102,50 @@ def _local(request: Request) -> bool:
     return host in ("127.0.0.1", "::1", "localhost") and not request.headers.get("x-forwarded-for")
 
 
-def _kms_root(request: Request, sample: bool):
-    """(콘텐츠 폴더 또는 None, 연결되지 않은 까닭)."""
+async def _kms_lib(request: Request, sample: bool):
+    """(라이브러리 또는 None, 연결되지 않은 까닭). 표본은 어느 서버에서나 열린다."""
     if sample:
-        return None, ""
+        return sample_library(), ""
     root = kms_dir()
     if root is None:
-        return None, "이 서버에는 KMS 콘텐츠 폴더가 연결되어 있지 않습니다. 참고 자료와 지식 문서는 Mac 에서 띄운 앱에서만 보입니다."
+        return None, "이 서버에는 지식 라이브러리 폴더가 연결되어 있지 않습니다. 라이브러리는 Mac 에서 띄운 앱에서 열립니다."
     if not _local(request):
-        return None, "KMS 콘텐츠는 이 앱이 떠 있는 컴퓨터의 브라우저에서만 보입니다(참고 자료 이름에 고객명이 들어 있습니다)."
-    return root, ""
+        return None, "지식 라이브러리는 이 앱이 떠 있는 컴퓨터의 브라우저에서만 열립니다."
+    return await asyncio.to_thread(load_library, root), ""
 
 
 @router.get("/kms")
 async def perf_kms(request: Request, sample: bool = False):
-    """참고-KMS 색인 — 자료가 앱의 어디에 쓰이나(쓰임 ↔ 자료) + 지식 문서 목록. `sample=1` 이면 지어낸 표본."""
-    root, reason = _kms_root(request, sample)
-    if root is None:
-        if sample:
-            return {"success": True, **sample_index()}
-        return {"success": True, "connected": False, "sample": False, "reason": reason}
+    """지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본."""
     try:
-        return {"success": True, **(await asyncio.to_thread(load_index, root))}
+        lib, reason = await _kms_lib(request, sample)
     except ValueError as e:
         return JSONResponse(status_code=500, content={"success": False, "connected": True, "error": str(e)})
+    if lib is None:
+        return {"success": True, "connected": False, "sample": False, "reason": reason}
+    return {"success": True, **kms_index(lib)}
 
 
-@router.get("/kms/doc/{doc_id}")
-async def perf_kms_doc(doc_id: str, request: Request, sample: bool = False):
-    """지식 문서 한 건 — 머리말(출처 · 기준 버전 · 검증 상태)과 본문(Markdown)."""
-    root, reason = _kms_root(request, sample)
-    doc = sample_doc(doc_id) if sample else (await asyncio.to_thread(load_doc, root, doc_id) if root else None)
+@router.get("/kms/search")
+async def perf_kms_search(request: Request, q: str = "", sample: bool = False):
+    """본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다."""
+    try:
+        lib, reason = await _kms_lib(request, sample)
+    except ValueError as e:
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+    if lib is None:
+        return {"success": True, "connected": False, "q": q, "entries": [], "terms": [], "reason": reason}
+    return {"success": True, "connected": True, **kms_search(lib, q[:200])}
+
+
+@router.get("/kms/entry/{code}")
+async def perf_kms_entry(code: str, request: Request, sample: bool = False):
+    """항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404."""
+    try:
+        lib, reason = await _kms_lib(request, sample)
+    except ValueError as e:
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+    doc = kms_entry(lib, code) if lib else None
     if doc is None:
-        return JSONResponse(status_code=404, content={"success": False, "error": reason or "문서를 찾을 수 없습니다."})
+        return JSONResponse(status_code=404, content={"success": False, "error": reason or "항목을 찾을 수 없습니다."})
     return {"success": True, **doc}
-
