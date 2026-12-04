@@ -12,12 +12,18 @@ DB · LLM · 네트워크를 쓰지 않는다 — 고객사에서 네트워크 �
 
 읽으면서 찾은 어긋남(없는 주제 · 모르는 종류 · 겹친 코드 · 없는 항목을 가리키는 연결)은 버리지 않고 `problems` 로 돌려준다.
 (옛 「자료 쓰임 · 자료 목록」 화면과 kms.json 색인은 2026-12-04 에 걷어냈다 — 자료를 어떻게 썼는지는 사용자가 알 일이 아니다.)
+
+앱에서 쓰고 고치기(2026-12-04): 손으로 쓰는 것과 **같은 형식의 파일**을 쓴다(아래 「쓰기」). 고치거나 지우기 전의 글은
+`library/_지난판/<코드>/` 에 남긴다 — 이 폴더는 git 저장소가 아니라 되돌릴 길이 이것뿐이다. 빠른 추가는 `status: 초안` 으로 저장하고,
+초안은 요약 · 기준 버전 · 본문이 비어 있어도 어긋남으로 치지 않는다.
 """
+import hashlib
 import json
 import logging
 import os
 import re
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -72,6 +78,18 @@ def _items(v: str) -> list[str]:
     return [s.strip().strip("'\"") for s in v.split(",") if s.strip().strip("'\"")]
 
 
+DRAFT = "초안"            # 머리말 `status: 초안` — 빠른 추가로 넣고 아직 정리하지 않은 항목
+
+
+def rev_of(text: str) -> str:
+    """글의 판 — 편집기가 연 판과 지금 파일의 판이 다르면 그사이 누가(다른 창 · 파일을 직접) 고친 것이다."""
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _term_rev(row: dict) -> str:
+    return rev_of(json.dumps(row, sort_keys=True, ensure_ascii=False))
+
+
 # ── 읽은 것 → 라이브러리 ─────────────────────────────────────────────────────────
 def build_library(tree: dict, entry_texts: list[tuple[str, str, str]], term_sets: list[tuple[str, list]], *, sample: bool = False) -> dict:
     """주제 트리 + (경로, 글, 고친 날) 목록 + (파일, 용어 목록) → 메모리 안의 라이브러리.
@@ -123,17 +141,19 @@ def build_library(tree: dict, entry_texts: list[tuple[str, str, str]], term_sets
         if topic not in leafs:
             problems.append(f"{code}: 없는 주제 '{topic}'(맨 아래 단계 코드여야 한다)")
             continue
-        for need in ("title", "summary", "basis"):
+        draft = meta.get("status", "").strip() == DRAFT
+        for need in ("title",) if draft else ("title", "summary", "basis"):     # 초안은 정리 전이다 — 비어 있어도 된다
             if not meta.get(need, "").strip():
                 problems.append(f"{code}: '{need}' 가 비었다")
-        if not body.strip():
+        if not body.strip() and not draft:
             problems.append(f"{code}: 본문이 비었다")
         entries[code] = {
             "code": code, "title": meta.get("title", "").strip() or code, "kind": kind, "topic": topic,
             "topic_name": leafs[topic]["name"], "group": leafs[topic]["parent"], "group_name": leafs[topic]["parent_name"],
             "summary": meta.get("summary", "").strip(), "tags": _items(meta.get("tags", "")),
             "basis": meta.get("basis", "").strip(), "needs": meta.get("needs", "").strip(),
-            "related": _items(meta.get("related", "")), "updated": updated, "body": body,
+            "related": _items(meta.get("related", "")), "updated": updated, "body": body, "draft": draft,
+            "path": path, "rev": rev_of(text),
         }
     for e in entries.values():          # 연결은 있는 항목만 남긴다
         missing = [r for r in e["related"] if r not in entries]
@@ -143,6 +163,7 @@ def build_library(tree: dict, entry_texts: list[tuple[str, str, str]], term_sets
 
     terms: list[dict] = []
     seen: set[str] = set()
+    term_files: dict[str, str] = {}   # 용어(casefold) → 들어 있는 파일 이름 — 고치기 · 지우기가 그 파일을 고친다
     for fname, rows in term_sets:
         if not isinstance(rows, list):
             problems.append(f"{fname}: 용어 파일은 목록이어야 한다")
@@ -167,7 +188,8 @@ def build_library(tree: dict, entry_texts: list[tuple[str, str, str]], term_sets
             terms.append({"term": term, "aliases": [str(a) for a in (r.get("aliases") or []) if str(a).strip()],
                           "def": str(r["def"]).strip(), "topic": topic,
                           "topic_name": leafs.get(topic, {}).get("name") or groups.get(topic, ""),
-                          "see": [s for s in see if s in entries]})
+                          "see": [s for s in see if s in entries], "rev": _term_rev(r)})
+            term_files[term.casefold()] = fname
     terms.sort(key=lambda t: t["term"].casefold())
 
     by_topic: dict[str, int] = {}
@@ -178,8 +200,8 @@ def build_library(tree: dict, entry_texts: list[tuple[str, str, str]], term_sets
             c["count"] = by_topic.get(c["code"], 0)
         t["count"] = sum(c["count"] for c in t["children"]) if t["children"] else by_topic.get(t["code"], 0)
 
-    return {"title": str(tree.get("title") or "지식 라이브러리"), "topics": topics, "leafs": leafs, "entries": entries,
-            "terms": terms, "problems": problems, "sample": sample}
+    return {"title": str(tree.get("title") or "지식 라이브러리"), "topics": topics, "leafs": leafs, "groups": groups, "entries": entries,
+            "terms": terms, "term_files": term_files, "problems": problems, "sample": sample}
 
 
 # ── 폴더 읽기(바뀌었을 때만 다시) ────────────────────────────────────────────────
@@ -228,7 +250,7 @@ def load_library(root: Path) -> dict:
 
 
 # ── 화면에 주는 것 ───────────────────────────────────────────────────────────────
-_META = ("code", "title", "kind", "topic", "topic_name", "group", "group_name", "summary", "tags", "basis", "needs", "updated")
+_META = ("code", "title", "kind", "topic", "topic_name", "group", "group_name", "summary", "tags", "basis", "needs", "updated", "draft")
 
 
 def _meta(e: dict) -> dict:
@@ -252,7 +274,7 @@ def index(lib: dict) -> dict:
     return {
         "connected": True, "sample": lib["sample"], "title": lib["title"],
         "summary": {"entries": len(entries), "terms": len(lib["terms"]), "topics": len(lib["leafs"]),
-                    "updated": max((e["updated"] for e in entries), default="")},
+                    "drafts": sum(1 for e in entries if e["draft"]), "updated": max((e["updated"] for e in entries), default="")},
         "topics": lib["topics"], "kinds": [{"name": k, "count": by_kind[k]} for k in KINDS],
         "entries": [_meta(e) for e in entries], "terms": lib["terms"], "problems": lib["problems"][:MAX_PROBLEMS],
     }
@@ -288,11 +310,14 @@ def entry(lib: dict, code: str) -> dict | None:
         if pos:
             found.append((min(pos), t))
     found.sort(key=lambda x: x[0])      # 글에 나오는 순서 — 파일 순서로 자르면 무엇이 남을지가 우연이다
-    back = [o for o in lib["entries"].values() if code in o["related"] and o["code"] not in e["related"]]
-    rel = [lib["entries"][r] for r in e["related"]] + sorted(back, key=lambda o: o["code"])
-    return {**_meta(e), "body": e["body"],
+    pointing = sorted((o for o in lib["entries"].values() if code in o["related"]), key=lambda o: o["code"])
+    back = [o for o in pointing if o["code"] not in e["related"]]
+    rel = [lib["entries"][r] for r in e["related"]] + back
+    return {**_meta(e), "body": e["body"], "rev": e["rev"], "own_related": e["related"],
             "related": [{"code": r["code"], "title": r["title"], "kind": r["kind"]} for r in rel],
-            "terms": [{"term": t["term"], "def": t["def"]} for _, t in found[:ENTRY_TERMS]]}
+            "terms": [{"term": t["term"], "def": t["def"]} for _, t in found[:ENTRY_TERMS]],
+            # 지울 때 걷게 될 연결 — 이 항목을 가리키는 항목과 용어
+            "linked_from": [o["code"] for o in pointing], "term_refs": sum(1 for t in lib["terms"] if code in t["see"])}
 
 
 def _snippet(body: str, token: str, width: int = 70) -> str:
@@ -337,6 +362,432 @@ def search(lib: dict, q: str) -> dict:
              if all(any(tok in s.casefold() for s in (t["term"], *t["aliases"], t["def"])) for tok in tokens)]
     terms.sort(key=lambda t: 0 if tokens[0] in t["term"].casefold() else 1)
     return {"q": q, "entries": [h[1] for h in hits[:SEARCH_LIMIT]], "total": len(hits), "terms": terms[:20]}
+
+
+# ── 쓰기 — 앱에서 쓰고 고치기(2026-12-04). 손으로 쓰는 파일과 같은 형식으로 쓴다 ──────────────────
+HISTORY_DIR = "_지난판"          # 고치거나 지우기 전의 글: _지난판/<항목 코드>/<시각>-<까닭>.md · _지난판/_용어/<파일>/<시각>-<까닭>.json
+NEW_TERMS_FILE = "추가.json"     # 같은 주제의 용어 파일이 없을 때 새 용어가 들어가는 곳
+_ORDER = ("code", "title", "kind", "topic", "summary", "tags", "basis", "needs", "related", "status")
+_LIST_KEYS = ("tags", "related")
+MAX_TITLE = 200
+_write_lock = threading.Lock()   # 쓰기는 asyncio.to_thread 로 돈다 — 한 번에 하나씩(읽고 → 검사하고 → 쓰는 사이에 끼어들지 않게)
+
+
+class KmsWriteError(Exception):
+    """쓰기를 거절한 까닭. status = HTTP 상태(400 값이 틀림 · 404 없음 · 409 그사이 바뀜 · 파일이 깨짐)."""
+
+    def __init__(self, message: str, status: int = 400, **extra):
+        super().__init__(message)
+        self.status = status
+        self.extra = extra
+
+
+def _line(v) -> str:
+    """머리말 값은 한 줄이다 — 줄바꿈을 띄어쓰기로."""
+    return re.sub(r"\s*\n\s*", " ", str(v if v is not None else "")).strip()
+
+
+def _list(values) -> list[str]:
+    """꼬리표 · 연결 — 파일에는 `[a, b]` 한 줄로 쓰므로 값 안의 쉼표 · 대괄호는 나눔으로 본다. 겹친 것(대소문자 무시)은 한 번만."""
+    out, seen = [], set()
+    for v in values or []:
+        for s in re.split(r"[,\[\]]", _line(v)):
+            s = s.strip().strip("'\"").strip()
+            if s and s.casefold() not in seen:
+                seen.add(s.casefold())
+                out.append(s)
+    return out
+
+
+def render_entry(meta: dict, body: str, extra: dict | None = None) -> str:
+    """머리말 + 본문 → 파일 글. 키 순서는 `_형식.md` 그대로, 목록은 `[a, b]`, 초안이면 `status: 초안`.
+    extra = 옛 파일에만 있던 키(이 앱이 모르는 것) — 버리지 않고 뒤에 붙인다."""
+    lines = ["---"]
+    for k in _ORDER:
+        if k == "status":
+            if meta.get("draft"):
+                lines.append(f"status: {DRAFT}")
+            continue
+        v = meta.get(k, "")
+        lines.append((f"{k}: [{', '.join(v)}]" if k in _LIST_KEYS else f"{k}: {v}").rstrip())
+    lines += [f"{k}: {v}".rstrip() for k, v in (extra or {}).items()]
+    body = body.replace("\r\n", "\n").strip("\n")
+    return "\n".join(lines) + "\n---\n" + (f"\n{body}\n" if body else "")
+
+
+def _set_meta_line(text: str, key: str, value: str) -> str:
+    """머리말의 한 줄만 바꾼다(다른 줄 · 본문은 손대지 않는다). 그 키가 없으면 닫는 --- 앞에 넣는다."""
+    end = text.find("\n---", 3)
+    head, rest = text[:end], text[end:]
+    line = f"{key}: {value}".rstrip()
+    pat = re.compile(rf"^{re.escape(key)}\s*:.*$", re.M)
+    head = pat.sub(lambda _m: line, head, count=1) if pat.search(head) else head + "\n" + line
+    return head + rest
+
+
+def _write(path: Path, text: str) -> None:
+    """한 번에 바꾼다 — 임시 파일에 쓰고 os.replace(쓰다 만 파일이 남지 않게). 임시 파일은 .md · .json 으로 끝나지 않아 읽기에 안 걸린다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def _keep(root: Path, folder: str, text: str, why: str, ext: str = ".md") -> str:
+    """바꾸기 전의 글을 _지난판/<folder>/<시각>-<까닭><ext> 로 남긴다(이 폴더는 git 이 아니라 되돌릴 길이 이것뿐이다)."""
+    d = root / HISTORY_DIR / folder
+    d.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    p, n = d / f"{stamp}-{why}{ext}", 2
+    while p.exists():                   # 같은 초에 두 번 — 덮어쓰지 않는다
+        p, n = d / f"{stamp}-{why}-{n}{ext}", n + 1
+    p.write_text(text, encoding="utf-8")
+    return str(p.relative_to(root))
+
+
+def new_code(lib: dict, root: Path, topic: str) -> str:
+    """새 항목 코드 = 주제 코드 대문자 + 다음 번호(두 자리). 지운 항목의 코드(_지난판 에 남은 것)는 다시 쓰지 않는다."""
+    prefix = topic.upper() + "-"
+    pat = re.compile(rf"^{re.escape(prefix)}(\d+)$")
+    names = list(lib["entries"])
+    for d, pick in ((root / "entries" / topic, lambda p: p.stem), (root / HISTORY_DIR, lambda p: p.name)):
+        if d.is_dir():
+            names += [pick(p) for p in d.iterdir()]
+    used = [int(m.group(1)) for n in names if (m := pat.match(n))]
+    return f"{prefix}{max(used, default=0) + 1:02d}"
+
+
+def check_entry(lib: dict, data: dict, code: str | None = None) -> tuple[dict, str]:
+    """화면이 보낸 항목 → 쓸 머리말 · 본문. 틀린 것이 있으면 KmsWriteError(400) — 틀린 것을 한 번에 다 알려 준다."""
+    body = str(data.get("body") or "").replace("\r\n", "\n")
+    draft = bool(data.get("draft"))
+    meta = {"title": _line(data.get("title")), "kind": _line(data.get("kind")), "topic": _line(data.get("topic")),
+            "summary": _line(data.get("summary")), "tags": _list(data.get("tags")), "basis": _line(data.get("basis")),
+            "needs": _line(data.get("needs")), "related": [r for r in _list(data.get("related")) if r != code], "draft": draft}
+    errs = []
+    if not meta["title"]:
+        errs.append("제목이 비었습니다")
+    elif len(meta["title"]) > MAX_TITLE:
+        errs.append(f"제목이 너무 깁니다({len(meta['title'])}자 — {MAX_TITLE}자까지)")
+    if meta["kind"] not in KINDS:
+        errs.append(f"종류는 {' · '.join(KINDS)} 중 하나입니다")
+    if meta["topic"] not in lib["leafs"]:
+        errs.append("주제를 고르세요(맨 아래 단계)")
+    bad = [r for r in meta["related"] if r not in lib["entries"]]
+    if bad:
+        errs.append(f"같이 볼 항목에 없는 코드가 있습니다 — {', '.join(bad)}")
+    if not draft:
+        empty = [n for n, v in (("요약", meta["summary"]), ("기준 버전", meta["basis"]), ("본문", body.strip())) if not v]
+        if empty:
+            errs.append(f"{' · '.join(empty)}이 비었습니다 — 채우거나 초안으로 저장하세요")
+    if len(body.encode("utf-8")) > MAX_ENTRY_BYTES - 8 * 1024:
+        errs.append(f"본문이 너무 깁니다({len(body.encode('utf-8')) // 1024}KB) — 나눠 쓰세요")
+    if errs:
+        raise KmsWriteError(" / ".join(errs), errors=errs)
+    return meta, body
+
+
+def create_entry(root: Path, data: dict) -> dict:
+    """새 항목 — 코드는 여기서 정한다. 돌려주는 것: {code, rev}."""
+    with _write_lock:
+        lib = load_library(root)
+        meta, body = check_entry(lib, data)
+        code = new_code(lib, root, meta["topic"])
+        if not _CODE.match(code):
+            raise KmsWriteError(f"이 주제 코드로는 항목 코드를 만들 수 없습니다({code})")
+        path = root / "entries" / meta["topic"] / f"{code}.md"
+        if path.exists():
+            raise KmsWriteError(f"{code} 파일이 이미 있습니다 — 다시 저장해 주세요", 409)
+        text = render_entry({"code": code, **meta}, body)
+        _write(path, text)
+        _cache["sig"] = None
+    logger.info("지식 라이브러리: 항목 %s 를 만들었다(%s%s)", code, meta["topic"], " · 초안" if meta["draft"] else "")
+    return {"code": code, "rev": rev_of(text)}
+
+
+def _current(root: Path, lib: dict, code: str, base: str, force: bool, what: str) -> tuple[dict, Path, str]:
+    e = lib["entries"].get(code)
+    if e is None:
+        raise KmsWriteError(f"{code} 항목이 없습니다", 404)
+    path = root / e["path"]
+    try:
+        old = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as ex:
+        raise KmsWriteError(f"{code} 파일을 읽지 못했습니다 — {ex}", 409) from ex
+    if rev_of(old) != base and not force:
+        raise KmsWriteError(f"이 항목을 연 뒤에 글이 바뀌었습니다(다른 창이나 파일에서) — 지금 글을 다시 불러온 뒤 {what}", 409, conflict=True)
+    return e, path, old
+
+
+def update_entry(root: Path, code: str, data: dict, base: str = "", force: bool = False) -> dict:
+    """항목 고치기. 주제를 바꾸면 파일이 그 주제 폴더로 옮겨 가고 코드는 그대로다(가리키는 연결이 끊기지 않게).
+    base = 편집기가 연 판(rev). 그사이 바뀌었으면 409 — force 면 그래도 쓴다(바뀐 글은 _지난판 에 남는다)."""
+    with _write_lock:
+        lib = load_library(root)
+        _e, path, old = _current(root, lib, code, base, force, "고치세요")
+        meta, body = check_entry(lib, data, code)
+        old_meta, old_body = parse_front_matter(old)
+        extra = {k: v for k, v in old_meta.items() if k not in _ORDER}
+        text = render_entry({"code": code, **meta}, body, extra)
+        # 고친 게 없으면 쓰지 않는다 — 옛 파일을 같은 규칙으로 다시 쓴 것과 견준다(`needs: ` 끝의 빈칸 같은 차이는 고친 것이 아니다)
+        before = render_entry({**{k: old_meta.get(k, "") for k in _ORDER}, **{k: _items(old_meta.get(k, "")) for k in _LIST_KEYS},
+                               "draft": old_meta.get("status", "").strip() == DRAFT}, old_body, extra)
+        if text == before:
+            return {"code": code, "rev": rev_of(old), "changed": False}
+        dest = root / "entries" / meta["topic"] / f"{code}.md"
+        if dest != path and dest.exists():
+            raise KmsWriteError(f"옮겨 갈 자리에 같은 이름의 파일이 있습니다({dest.relative_to(root)})", 409)
+        kept = _keep(root, code, old, "고치기전")
+        _write(dest, text)
+        if dest != path:
+            path.unlink()
+        _cache["sig"] = None
+    logger.info("지식 라이브러리: 항목 %s 를 고쳤다(옛 글 %s)", code, kept)
+    return {"code": code, "rev": rev_of(text), "changed": True}
+
+
+def _dump_terms(rows: list, like: str = "") -> str:
+    """용어 파일을 통째로 — 한 줄에 하나씩. 옛 파일이 `{ "term": … }` 처럼 띄어 썼으면 그 모양 그대로."""
+    if not rows:
+        return "[]\n"
+    spaced = '\n  { "' in like
+
+    def one(r) -> str:
+        s = json.dumps(r, ensure_ascii=False)
+        return f"  {{ {s[1:-1]} }}" if spaced and isinstance(r, dict) and r else f"  {s}"
+    return "[\n" + ",\n".join(one(r) for r in rows) + "\n]\n"
+
+
+def _row_of(line: str) -> dict | None:
+    s = line.strip().rstrip(",").strip()
+    if not (s.startswith("{") and s.endswith("}")):
+        return None
+    try:
+        r = json.loads(s)
+    except json.JSONDecodeError:
+        return None
+    return r if isinstance(r, dict) else None
+
+
+def _terms_text(raw: str, rows: list, *, replace: tuple = (), delete: int | None = None, append: bool = False) -> str:
+    """용어 파일을 줄 단위로 고친다 — 손으로 넣은 빈 줄(묶음 나눔) · 줄마다의 모양을 그대로 둔다(2026-12-04: 빈 줄로 묶은 파일이 있다).
+    rows = 고친 뒤의 목록. 한 줄에 하나가 아닌 파일이거나 결과가 rows 와 다르면 통째로 다시 쓴다."""
+    lines = raw.split("\n")
+    pos = [n for n, ln in enumerate(lines) if _row_of(ln) is not None]
+    if not pos or len(pos) != len(rows) + (delete is not None) - append:
+        return _dump_terms(rows, raw)
+
+    def fmt(r: dict, like: str) -> str:
+        s = json.dumps(r, ensure_ascii=False)
+        return like[:len(like) - len(like.lstrip())] + (f"{{ {s[1:-1]} }}" if like.lstrip().startswith('{ "') else s)
+    for i in replace:
+        lines[pos[i]] = fmt(rows[i], lines[pos[i]])
+    if delete is not None:
+        del lines[pos[delete]]
+    elif append:
+        lines.insert(pos[-1] + 1, fmt(rows[-1], lines[pos[-1]]))
+    pos = [n for n, ln in enumerate(lines) if _row_of(ln) is not None]
+    for k, n in enumerate(pos):           # 쉼표는 마지막 줄만 빼고
+        lines[n] = lines[n].rstrip().rstrip(",") + ("," if k < len(pos) - 1 else "")
+    out = "\n".join(lines)
+    try:
+        if json.loads(out) == rows:
+            return out
+    except json.JSONDecodeError:
+        pass
+    logger.warning("용어 파일을 줄 단위로 고치지 못해 통째로 다시 쓴다")
+    return _dump_terms(rows, raw)
+
+
+def _read_terms(p: Path) -> tuple[str, list]:
+    try:
+        raw = p.read_text(encoding="utf-8")
+        rows = json.loads(raw)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise KmsWriteError(f"terms/{p.name} 을 읽지 못했습니다 — 파일을 먼저 고쳐 주세요({e})", 409) from e
+    if not isinstance(rows, list):
+        raise KmsWriteError(f"terms/{p.name} 이 목록이 아닙니다 — 파일을 먼저 고쳐 주세요", 409)
+    return raw, rows
+
+
+def delete_entry(root: Path, code: str, base: str = "", force: bool = False) -> dict:
+    """항목 지우기 — 글은 _지난판 에 남기고, 이 항목을 가리키던 연결(다른 항목의 related · 용어의 see)도 걷는다."""
+    with _write_lock:
+        lib = load_library(root)
+        _e, path, old = _current(root, lib, code, base, force, "지우세요")
+        _keep(root, code, old, "지우기전")
+        path.unlink()
+        unlinked, terms_unlinked = [], []
+        for o in lib["entries"].values():
+            if o["code"] == code or code not in o["related"]:
+                continue
+            p = root / o["path"]
+            try:
+                t = p.read_text(encoding="utf-8")
+            except OSError as e:
+                logger.warning("지식 라이브러리: %s 의 연결을 걷지 못했다 — %s", o["code"], e)
+                continue
+            rel = [r for r in _items(parse_front_matter(t)[0].get("related", "")) if r != code]
+            _keep(root, o["code"], t, "연결정리전")
+            _write(p, _set_meta_line(t, "related", f"[{', '.join(rel)}]"))
+            unlinked.append(o["code"])
+        tdir = root / "terms"
+        for p in sorted(tdir.glob("*.json")) if tdir.is_dir() else []:
+            try:
+                raw, rows = _read_terms(p)
+            except KmsWriteError as e:
+                logger.warning("지식 라이브러리: %s", e)
+                continue
+            hit = tuple(i for i, r in enumerate(rows) if isinstance(r, dict) and code in (r.get("see") or []))
+            for i in hit:
+                rows[i]["see"] = [x for x in rows[i]["see"] if x != code]
+                terms_unlinked.append(str(rows[i].get("term", "")))
+            if hit:
+                _keep(root, f"_용어/{p.stem}", raw, "연결정리전", ".json")
+                _write(p, _terms_text(raw, rows, replace=hit))
+        _cache["sig"] = None
+    logger.info("지식 라이브러리: 항목 %s 를 지웠다(연결 걷음: 항목 %d · 용어 %d)", code, len(unlinked), len(terms_unlinked))
+    return {"code": code, "unlinked": unlinked, "terms_unlinked": terms_unlinked}
+
+
+def check_term(lib: dict, data: dict, original: str = "") -> dict:
+    """화면이 보낸 용어 → 파일에 쓸 한 줄. 틀린 것이 있으면 KmsWriteError(400)."""
+    term, topic = _line(data.get("term")), _line(data.get("topic"))
+    aliases, seen = [], {term.casefold()}
+    for a in data.get("aliases") or []:
+        a = _line(a)
+        if a and a.casefold() not in seen:
+            seen.add(a.casefold())
+            aliases.append(a)
+    row = {"term": term, "aliases": aliases, "def": _line(data.get("def")), "topic": topic, "see": _list(data.get("see"))}
+    errs = []
+    if not term:
+        errs.append("용어가 비었습니다")
+    elif len(term) > 100:
+        errs.append("용어가 너무 깁니다(100자까지)")
+    elif term.casefold() != original.casefold() and term.casefold() in lib["term_files"]:
+        errs.append(f"'{term}' 은 이미 있는 용어입니다")
+    if not row["def"]:
+        errs.append("뜻이 비었습니다")
+    if topic and topic not in lib["leafs"] and topic not in lib["groups"]:
+        errs.append(f"없는 주제입니다({topic})")
+    bad = [s for s in row["see"] if s not in lib["entries"]]
+    if bad:
+        errs.append(f"자세히 볼 항목에 없는 코드가 있습니다 — {', '.join(bad)}")
+    if errs:
+        raise KmsWriteError(" / ".join(errs), errors=errs)
+    return row
+
+
+def _term_file_for(lib: dict, topic: str) -> str:
+    """새 용어가 들어갈 파일 — 같은 위 단계 주제의 용어가 가장 많은 파일. 없으면 추가.json."""
+    def group(t: str) -> str:
+        return lib["leafs"].get(t, {}).get("parent", t)
+    counts: dict[str, int] = {}
+    if topic:
+        for t in lib["terms"]:
+            if t["topic"] and group(t["topic"]) == group(topic):
+                f = lib["term_files"][t["term"].casefold()]
+                counts[f] = counts.get(f, 0) + 1
+    return max(counts, key=lambda f: (counts[f], f)) if counts else NEW_TERMS_FILE
+
+
+def _find_term(root: Path, lib: dict, name: str, base: str, force: bool) -> tuple[Path, str, list, int]:
+    fname = lib["term_files"].get(name.strip().casefold())
+    if not fname:
+        raise KmsWriteError(f"'{name}' 용어가 없습니다", 404)
+    p = root / "terms" / fname
+    raw, rows = _read_terms(p)
+    i = next((i for i, r in enumerate(rows) if isinstance(r, dict) and str(r.get("term", "")).strip().casefold() == name.strip().casefold()), None)
+    if i is None:
+        raise KmsWriteError(f"'{name}' 용어가 없습니다", 404)
+    if _term_rev(rows[i]) != base and not force:
+        raise KmsWriteError("이 용어를 연 뒤에 바뀌었습니다 — 용어집을 다시 불러온 뒤 고치세요", 409, conflict=True)
+    return p, raw, rows, i
+
+
+def create_term(root: Path, data: dict) -> dict:
+    """새 용어 — 같은 주제의 용어 파일 끝에 붙인다(붙이기는 아무것도 지우지 않으니 옛 판을 남기지 않는다)."""
+    with _write_lock:
+        lib = load_library(root)
+        row = check_term(lib, data)
+        p = root / "terms" / _term_file_for(lib, row["topic"])
+        raw, rows = _read_terms(p) if p.exists() else ("", [])
+        rows.append(row)
+        _write(p, _terms_text(raw, rows, append=True))
+        _cache["sig"] = None
+    logger.info("지식 라이브러리: 용어 '%s' 를 더했다(terms/%s)", row["term"], p.name)
+    return {"term": row["term"], "file": p.name, "rev": _term_rev(row)}
+
+
+def update_term(root: Path, original: str, data: dict, base: str = "", force: bool = False) -> dict:
+    """용어 고치기 — 들어 있던 파일의 그 줄만 바꾼다(이 앱이 모르는 키는 그대로 둔다)."""
+    with _write_lock:
+        lib = load_library(root)
+        p, raw, rows, i = _find_term(root, lib, original, base, force)
+        row = check_term(lib, data, original)
+        new = {**row, **{k: v for k, v in rows[i].items() if k not in row}}
+        if new == rows[i]:
+            return {"term": row["term"], "rev": _term_rev(new), "changed": False}
+        _keep(root, f"_용어/{p.stem}", raw, "고치기전", ".json")
+        rows[i] = new
+        _write(p, _terms_text(raw, rows, replace=(i,)))
+        _cache["sig"] = None
+    return {"term": row["term"], "rev": _term_rev(new), "changed": True}
+
+
+def delete_term(root: Path, name: str, base: str = "", force: bool = False) -> dict:
+    with _write_lock:
+        lib = load_library(root)
+        p, raw, rows, i = _find_term(root, lib, name, base, force)
+        _keep(root, f"_용어/{p.stem}", raw, "지우기전", ".json")
+        term = rows.pop(i).get("term", name)
+        _write(p, _terms_text(raw, rows, delete=i))
+        _cache["sig"] = None
+    logger.info("지식 라이브러리: 용어 '%s' 를 지웠다(terms/%s)", term, p.name)
+    return {"term": term}
+
+
+# 본문의 SQL 구문 검사(DB 에 닿을 때만 — 라우터가 parse 한다). 규칙은 콘텐츠 폴더의 `_sql검사.py` 와 같다
+_FENCE = re.compile(r"^```(\w*)[ \t]*\n(.*?)^```[ \t]*$", re.S | re.M)
+
+
+def _strip_sql_comments(sql: str) -> str:
+    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
+    return "\n".join(ln for ln in sql.split("\n") if not ln.strip().startswith("--")).strip()
+
+
+def _fill_amp(sql: str) -> str:
+    """SQL*Plus 치환 변수(&sql_id) → 1. 따옴표 안의 & 는 그냥 글자다."""
+    out, quote, i = [], False, 0
+    while i < len(sql):
+        ch = sql[i]
+        if ch == "'":
+            quote = not quote
+        if ch == "&" and not quote and (m := re.match(r"&&?\w+\.?", sql[i:])):
+            out.append("1")
+            i += m.end()
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def sql_blocks(body: str) -> list[dict]:
+    """본문의 ```sql 블록 → [{no, head, check, sql}]. SELECT · WITH 만 검사한다 — DDL 은 parse 만으로도 실행되므로 나머지는 건너뛴다."""
+    out, n = [], 0
+    for lang, block in _FENCE.findall(body.replace("\r\n", "\n")):
+        if lang.lower() != "sql":
+            continue
+        n += 1
+        sql = _strip_sql_comments(block).rstrip().rstrip(";").rstrip("/").strip()
+        head = re.sub(r"\s+", " ", sql)[:70]
+        if re.match(r"(?is)^\s*(select|with)\b", sql):
+            out.append({"no": n, "head": head, "check": True, "sql": _fill_amp(sql)})
+        else:
+            out.append({"no": n, "head": head, "check": False, "status": "skip"})
+    return out
 
 
 # ── 표본 — 콘텐츠 폴더가 없는 서버(운영)에서 화면을 보기 위한 것. 일반 지식 몇 건이다 ────────────

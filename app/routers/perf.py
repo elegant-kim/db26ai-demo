@@ -9,11 +9,15 @@ AWR 수집 결과(csv.zip)는 app/perf_bundle.py, AWR HTML 리포트 여러 장�
 import asyncio
 import logging
 import time
+from urllib.parse import urlsplit
 
+import oracledb
 from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
+from app.database import check_connection, get_pool, is_warming
 from app.perf_awr_sample import build_sample_reports
 from app.perf_awrset import AWR_BASIS, AWR_VERIFIED_NOTE, MAX_REPORTS, parse_awr_files
 from app.perf_bundle import (
@@ -25,11 +29,25 @@ from app.perf_bundle import (
     parse_bundle,
 )
 from app.perf_intake import analyze_upload
+from app.perf_kms import (
+    MAX_ENTRY_BYTES,
+    KmsWriteError,
+    create_entry,
+    create_term,
+    delete_entry,
+    delete_term,
+    kms_dir,
+    load_library,
+    sample_library,
+    sql_blocks,
+    update_entry,
+    update_term,
+)
 from app.perf_kms import entry as kms_entry
 from app.perf_kms import index as kms_index
-from app.perf_kms import kms_dir, load_library, sample_library
 from app.perf_kms import search as kms_search
 from app.perf_sample import build_sample_zip
+from app.redact import redact
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/perf", tags=["perf"])
@@ -123,7 +141,8 @@ async def perf_kms(request: Request, sample: bool = False):
         return JSONResponse(status_code=500, content={"success": False, "connected": True, "error": str(e)})
     if lib is None:
         return {"success": True, "connected": False, "sample": False, "reason": reason}
-    return {"success": True, **kms_index(lib)}
+    # 고치기는 실제 라이브러리를 이 컴퓨터의 주소로 열었을 때만 — 쓰기 API 가 같은 것을 다시 본다(_write_guard)
+    return {"success": True, **kms_index(lib), "editable": not lib["sample"] and _local_page(request)}
 
 
 @router.get("/kms/search")
@@ -149,3 +168,152 @@ async def perf_kms_entry(code: str, request: Request, sample: bool = False):
     if doc is None:
         return JSONResponse(status_code=404, content={"success": False, "error": reason or "항목을 찾을 수 없습니다."})
     return {"success": True, **doc}
+
+
+# ── 참고-KMS 쓰기 — 앱에서 항목 · 용어를 쓰고 고친다(2026-12-04). 이 Mac 의 브라우저에서만 ──────────────
+_LOCAL_NAMES = ("localhost", "127.0.0.1", "::1")
+SQL_CHECK_TIMEOUT = 30
+
+
+def _local_page(request: Request) -> bool:
+    """페이지가 이 컴퓨터의 주소로 열렸나 — Host 와 Origin(있으면)의 이름이 localhost · 127.0.0.1 · ::1.
+    다른 사이트가 이 Mac 의 브라우저를 시켜 보내는 요청과, 제 이름을 127.0.0.1 로 풀어 같은 출처인 척하는 요청(DNS 재바인딩)을 막는다."""
+    host = urlsplit("//" + request.headers.get("host", "")).hostname or ""
+    origin = request.headers.get("origin")
+    return host in _LOCAL_NAMES and (origin is None or (urlsplit(origin).hostname or "") in _LOCAL_NAMES)
+
+
+def _write_guard(request: Request) -> JSONResponse | None:
+    def deny(msg: str) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"success": False, "error": msg})
+    if kms_dir() is None:
+        return deny("이 서버에는 지식 라이브러리 폴더가 연결되어 있지 않습니다 — 고치기는 Mac 에서 띄운 앱에서 합니다.")
+    if not _local(request):
+        return deny("지식 라이브러리는 이 앱이 떠 있는 컴퓨터의 브라우저에서만 고칠 수 있습니다.")
+    if not _local_page(request):
+        return deny("다른 사이트에서 온 요청은 받지 않습니다.")
+    return None
+
+
+async def _kms_write(request: Request, fn, *args):
+    if (denied := _write_guard(request)) is not None:
+        return denied
+    try:
+        result = await asyncio.to_thread(fn, kms_dir(), *args)
+    except KmsWriteError as e:
+        return JSONResponse(status_code=e.status, content={"success": False, "error": str(e), **e.extra})
+    except (OSError, ValueError) as e:     # 디스크 · 권한 · 깨진 library.json
+        logger.warning("지식 라이브러리에 쓰지 못했다(%s): %s", getattr(fn, "__name__", "?"), e)
+        return JSONResponse(status_code=500, content={"success": False, "error": f"파일을 쓰지 못했습니다 — {e}"})
+    return {"success": True, **result}
+
+
+class KmsEntryBody(BaseModel):
+    title: str = Field("", max_length=400)
+    kind: str = Field("", max_length=20)
+    topic: str = Field("", max_length=80)
+    summary: str = Field("", max_length=2000)
+    tags: list[str] = Field(default_factory=list, max_length=80)
+    basis: str = Field("", max_length=200)
+    needs: str = Field("", max_length=200)
+    related: list[str] = Field(default_factory=list, max_length=80)
+    body: str = Field("", max_length=MAX_ENTRY_BYTES)
+    draft: bool = False
+    base: str = Field("", max_length=40)      # 편집기가 연 판(rev). 새 항목에는 없다
+    force: bool = False                        # 그사이 바뀌었어도 쓴다 — 바뀐 글은 _지난판 에 남는다
+
+
+class KmsTermBody(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    term: str = Field("", max_length=200)
+    aliases: list[str] = Field(default_factory=list, max_length=40)
+    definition: str = Field("", alias="def", max_length=2000)
+    topic: str = Field("", max_length=80)
+    see: list[str] = Field(default_factory=list, max_length=40)
+    original: str = Field("", max_length=200)  # 고칠 때 — 고치기 전의 용어 이름
+    base: str = Field("", max_length=40)
+    force: bool = False
+
+    def row(self) -> dict:
+        return {"term": self.term, "aliases": self.aliases, "def": self.definition, "topic": self.topic, "see": self.see}
+
+
+class KmsSqlBody(BaseModel):
+    body: str = Field("", max_length=MAX_ENTRY_BYTES)
+
+
+@router.post("/kms/entry")
+async def perf_kms_entry_create(request: Request, data: KmsEntryBody):
+    """새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다."""
+    return await _kms_write(request, create_entry, data.model_dump())
+
+
+@router.put("/kms/entry/{code}")
+async def perf_kms_entry_update(code: str, request: Request, data: KmsEntryBody):
+    """항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다."""
+    return await _kms_write(request, update_entry, code, data.model_dump(), data.base, data.force)
+
+
+@router.delete("/kms/entry/{code}")
+async def perf_kms_entry_delete(code: str, request: Request, base: str = "", force: bool = False):
+    """항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다."""
+    return await _kms_write(request, delete_entry, code, base, force)
+
+
+@router.post("/kms/term")
+async def perf_kms_term_create(request: Request, data: KmsTermBody):
+    """새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json)."""
+    return await _kms_write(request, create_term, data.row())
+
+
+@router.put("/kms/term")
+async def perf_kms_term_update(request: Request, data: KmsTermBody):
+    """용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409."""
+    return await _kms_write(request, update_term, data.original or data.term, data.row(), data.base, data.force)
+
+
+@router.delete("/kms/term")
+async def perf_kms_term_delete(request: Request, term: str, base: str = "", force: bool = False):
+    """용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409."""
+    return await _kms_write(request, delete_term, term, base, force)
+
+
+async def _parse_all(pool, blocks: list[dict]) -> None:
+    async with pool.acquire() as conn:
+        for b in blocks:
+            try:
+                async with conn.cursor() as cur:
+                    await cur.parse(b["sql"])
+                b["status"] = "ok"
+            except oracledb.DatabaseError as e:   # 구문 오류가 곧 결과다
+                b["status"], b["error"] = "fail", redact(str(e).split("\n")[0][:200])
+
+
+@router.post("/kms/check-sql")
+async def perf_kms_check_sql(request: Request, data: KmsSqlBody):
+    """본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다.
+    DB 에 닿지 않으면(현장 · 기동 직후) checked=false 와 까닭. 검사하지 못해도 저장은 된다."""
+    if (denied := _write_guard(request)) is not None:
+        return denied
+    blocks = sql_blocks(data.body)
+    todo = [b for b in blocks if b["check"]]
+    reason = ""
+    if todo:
+        pool = await get_pool()
+        if pool is None:
+            reason = "DB 에 닿지 않아 검사하지 못했습니다 — 네트워크가 없는 곳에서는 검사 없이 저장합니다."
+        elif is_warming():      # 워밍이 커넥션을 다 쥐고 있다 — 기다리면 1분쯤
+            reason = "DB 연결을 준비하는 중입니다(서버를 띄우고 1분쯤) — 잠시 뒤 다시 눌러 주세요."
+        elif not await check_connection():
+            reason = "DB 에 닿지 않아 검사하지 못했습니다 — 네트워크가 없는 곳에서는 검사 없이 저장합니다."
+        else:
+            try:
+                await asyncio.wait_for(_parse_all(pool, todo), SQL_CHECK_TIMEOUT)
+            except (TimeoutError, oracledb.Error) as e:
+                logger.warning("지식 라이브러리 SQL 검사 중단: %s", redact(str(e)) or type(e).__name__)
+                reason = f"검사를 끝내지 못했습니다 — {redact(str(e)) or f'{SQL_CHECK_TIMEOUT}초 안에 끝나지 않았다'}"
+    for b in blocks:
+        b.pop("sql", None)
+        b.setdefault("status", "unchecked")
+    count = {s: sum(1 for b in blocks if b["status"] == s) for s in ("ok", "fail", "skip", "unchecked")}
+    return {"success": True, "checked": not reason and not count["unchecked"], "reason": reason, "blocks": blocks, **count}

@@ -65,6 +65,10 @@ def set_warming(on: bool) -> None:
     _warming = on
 
 
+def is_warming() -> bool:
+    return _warming
+
+
 async def _ping() -> bool:
     try:
         async with pool.acquire() as conn:

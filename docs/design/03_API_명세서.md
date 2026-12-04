@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **107개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **114개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -29,7 +29,7 @@
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `GET` | `/api/health` | — | DB 연결·스키마·버전·프로필 수·문서/청크/임베딩 수·ONNX 모델·벡터 인덱스 상태를 한 번에 반환한다. | `app/routes.py:23` |
-| `GET` | `/api/llm/providers` | — | 사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다 | `app/routes.py:123` |
+| `GET` | `/api/llm/providers` | — | 사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다. | `app/routes.py:123` |
 
 ## ① NL2SQL (Select AI)
 
@@ -138,12 +138,19 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py): AWR 수집 결과(csv.zip) · AWR HTML 리포트 여러 장(.html 들 또는 그 zip). | `app/routers/perf.py:65` |
-| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 여러 장). | `app/routers/perf.py:52` |
-| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:118` |
-| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:142` |
-| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:130` |
-| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:45` |
+| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py): AWR 수집 결과(csv.zip) · AWR HTML 리포트 여러 장(.html 들 또는 그 zip). | `app/routers/perf.py:83` |
+| `GET` | `/api/perf/bundle/sample` | — | 합성 표본 — 지어낸 숫자다. 자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 여러 장). | `app/routers/perf.py:70` |
+| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:136` |
+| `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:293` |
+| `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:246` |
+| `DELETE` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다. | `app/routers/perf.py:258` |
+| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:161` |
+| `PUT` | `/api/perf/kms/entry/{code}` | KmsEntryBody | 항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다. | `app/routers/perf.py:252` |
+| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:149` |
+| `DELETE` | `/api/perf/kms/term` | raw JSON | 용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409. | `app/routers/perf.py:276` |
+| `POST` | `/api/perf/kms/term` | KmsTermBody | 새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json). | `app/routers/perf.py:264` |
+| `PUT` | `/api/perf/kms/term` | KmsTermBody | 용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409. | `app/routers/perf.py:270` |
+| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:63` |
 
 ## ⑦ Select AI Agent
 
@@ -160,10 +167,10 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/guide/docs` | — | 앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서). | `app/routes.py:153` |
-| `GET` | `/api/guide/docs/{key}` | — | 단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만). | `app/routes.py:163` |
-| `GET` | `/api/guide/features` | — | 기능 지도 — 6탭 전 기능 카탈로그 (정본: app/feature_registry.py). | `app/routes.py:177` |
-| `GET` | `/api/guide/slides` | — | 장표 카탈로그 — 덱 목록(이미지/PDF 모드 · 꼬리표→쪽) + 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼 것. 정본: docs/slides/ · app/slides.py. | `app/routes.py:188` |
+| `GET` | `/api/guide/docs` | — | 앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서). | `app/routes.py:155` |
+| `GET` | `/api/guide/docs/{key}` | — | 단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만). | `app/routes.py:165` |
+| `GET` | `/api/guide/features` | — | 기능 지도 — 6탭 전 기능 카탈로그 (정본: app/feature_registry.py). | `app/routes.py:179` |
+| `GET` | `/api/guide/slides` | — | 장표 카탈로그 — 덱 목록(이미지/PDF 모드 · 꼬리표→쪽) + 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼 것. 정본: docs/slides/ · app/slides.py. | `app/routes.py:190` |
 
 ## 기타
 
@@ -313,6 +320,42 @@
     hops: int = 2
     direction: str = 'in'
     include_system: bool = False
+```
+
+### `KmsEntryBody`
+
+```python
+    title: str = Field('', max_length=400)
+    kind: str = Field('', max_length=20)
+    topic: str = Field('', max_length=80)
+    summary: str = Field('', max_length=2000)
+    tags: list[str] = Field(default_factory=list, max_length=80)
+    basis: str = Field('', max_length=200)
+    needs: str = Field('', max_length=200)
+    related: list[str] = Field(default_factory=list, max_length=80)
+    body: str = Field('', max_length=MAX_ENTRY_BYTES)
+    draft: bool = False
+    base: str = Field('', max_length=40)
+    force: bool = False
+```
+
+### `KmsSqlBody`
+
+```python
+    body: str = Field('', max_length=MAX_ENTRY_BYTES)
+```
+
+### `KmsTermBody`
+
+```python
+    term: str = Field('', max_length=200)
+    aliases: list[str] = Field(default_factory=list, max_length=40)
+    definition: str = Field('', alias='def', max_length=2000)
+    topic: str = Field('', max_length=80)
+    see: list[str] = Field(default_factory=list, max_length=40)
+    original: str = Field('', max_length=200)
+    base: str = Field('', max_length=40)
+    force: bool = False
 ```
 
 ### `NodeRequest`

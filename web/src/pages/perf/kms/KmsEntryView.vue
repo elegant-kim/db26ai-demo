@@ -2,17 +2,18 @@
 /**
  * 지식 라이브러리 — 항목 한 건. 본문은 글 · 코드 블록(복사) · 「주의」 상자로 나눠 그린다(lib/perfKms.ts splitBody).
  * 아래에 같이 볼 항목과 이 글에 나오는 용어의 뜻을 붙인다 — 용어를 다시 찾으러 나가지 않게.
+ * editable 이면 [고치기](이 Mac 에서 연 실제 라이브러리), preview 면 편집기의 미리보기 — 돌아가기 · 고치기 단추가 없다.
  */
 import { computed } from 'vue'
-import { ArrowLeft, ChevronRight, TriangleAlert } from 'lucide-vue-next'
+import { ArrowLeft, ChevronRight, Pencil, TriangleAlert } from 'lucide-vue-next'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
 import { renderMarkdown } from '@/lib/markdown'
 import { codeLabel, KIND_TONE, splitBody, type KmsEntry } from '@/lib/perfKms'
 
-const props = defineProps<{ entry: KmsEntry }>()
-const emit = defineEmits<{ back: []; open: [code: string]; topic: [code: string] }>()
+const props = defineProps<{ entry: KmsEntry; editable?: boolean; preview?: boolean }>()
+const emit = defineEmits<{ back: []; open: [code: string]; topic: [code: string]; edit: [] }>()
 const segs = computed(() => splitBody(props.entry.body))
 </script>
 
@@ -20,18 +21,21 @@ const segs = computed(() => splitBody(props.entry.body))
   <article class="flex flex-col gap-4">
     <header class="flex flex-col gap-2">
       <div class="flex items-center gap-2 flex-wrap text-xs" style="color: var(--text-muted);">
-        <Button variant="ghost" size="sm" @click="emit('back')"><ArrowLeft :size="14" class="mr-1 inline" />목록</Button>
+        <Button v-if="!preview" variant="ghost" size="sm" @click="emit('back')"><ArrowLeft :size="14" class="mr-1 inline" />목록</Button>
         <button type="button" class="crumb" @click="emit('topic', entry.group)">{{ entry.group_name }}</button>
         <template v-if="entry.topic !== entry.group"><ChevronRight :size="12" /><button type="button" class="crumb" @click="emit('topic', entry.topic)">{{ entry.topic_name }}</button></template>
+        <span class="grow" />
+        <Button v-if="editable && !preview" variant="secondary" size="sm" title="고치기 (e)" @click="emit('edit')"><Pencil :size="13" />고치기</Button>
       </div>
       <h2 class="m-0 flex items-center gap-2 flex-wrap text-lg font-semibold" style="color: var(--text-primary); line-height: 1.4;">
         <span class="kcode">{{ entry.code }}</span>{{ entry.title }}
       </h2>
       <div class="flex items-center gap-1.5 flex-wrap">
+        <Badge v-if="entry.draft" tone="warm">초안 — 정리 전</Badge>
         <Badge :tone="KIND_TONE[entry.kind]">{{ entry.kind }}</Badge>
         <Badge v-if="entry.basis" tone="default">기준 {{ entry.basis }}</Badge>
         <Badge v-if="entry.needs" tone="warm">필요 · {{ entry.needs }}</Badge>
-        <span class="text-xs" style="color: var(--text-muted);">고친 날 {{ entry.updated }}</span>
+        <span v-if="entry.updated" class="text-xs" style="color: var(--text-muted);">고친 날 {{ entry.updated }}</span>
       </div>
       <p v-if="entry.summary" class="m-0 text-sm lead">{{ entry.summary }}</p>
     </header>

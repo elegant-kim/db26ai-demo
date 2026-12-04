@@ -2,12 +2,13 @@
 /**
  * 「참고-KMS」 — DB성능관리 지식 라이브러리(2026-12-04 다시 만듦).
  * 진단 · 분석 · 튜닝에 쓰는 지식(개념 · 절차 · SQL · 스크립트 · 체크리스트 · 사전 · 용어)을 주제별로 정리해 두고 현장에서 찾아 쓴다.
- * 왼쪽 = 주제 트리, 오른쪽 = 찾기 + 목록 / 항목 / 용어집. 주소: `&topic=<주제>` `&kind=<종류>` `&q=<찾는 말>` `&entry=<항목 코드>` `&part=terms|list`.
+ * 왼쪽 = 주제 트리, 오른쪽 = 찾기 + 목록 / 항목 / 용어집. 주소: `&topic=<주제>` `&kind=<종류>` `&q=<찾는 말>` `&entry=<항목 코드>` `&part=terms|list|drafts`.
  * 콘텐츠는 저장소 밖 폴더에 있다 — 연결되지 않은 서버(운영)는 안내와 표본만 보여 준다. 정본 app/perf_kms.py.
+ * 이 Mac 에서 연 실제 라이브러리는 앱에서 쓰고 고친다(2026-12-04): `&edit=new|<코드>` 편집기 · 빠른 추가(n) · 고치기(e) · 용어집 안에서 용어.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookA, ChevronDown, ChevronRight, FlaskConical, History, LayoutList, Library, Lock, Search, X } from 'lucide-vue-next'
+import { BookA, ChevronDown, ChevronRight, FlaskConical, History, LayoutList, Library, Lock, Pencil, PencilLine, Plus, Search, X, Zap } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
@@ -19,6 +20,9 @@ import {
   type KmsEntry, type KmsEntryMeta, type KmsIndex, type KmsKind, type KmsPart, type KmsSearch,
 } from '@/lib/perfKms'
 import KmsEntryView from './kms/KmsEntryView.vue'
+import KmsEntryEditor from './kms/KmsEntryEditor.vue'
+import KmsQuickAdd from './kms/KmsQuickAdd.vue'
+import KmsTermEditor from './kms/KmsTermEditor.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -56,20 +60,25 @@ const entryCode = computed(() => qs('entry'))
 const topic = computed(() => qs('topic'))
 const kind = computed(() => qs('kind') as KmsKind | '')
 const query = computed(() => qs('q'))
-const part = computed<KmsPart>(() => (qs('part') === 'terms' ? 'terms' : topic.value || kind.value || query.value || qs('part') === 'list' ? 'list' : 'home'))
+const part = computed<KmsPart>(() => (qs('part') === 'terms' ? 'terms' : qs('part') === 'drafts' && !query.value ? 'drafts'
+  : topic.value || kind.value || query.value || qs('part') === 'list' ? 'list' : 'home'))
+// 고치기 — 실제 라이브러리를 이 Mac 의 주소로 열었을 때만(서버가 다시 본다)
+const editable = computed(() => !!ix.value?.editable && !sample.value)
+const editCode = computed(() => (editable.value ? qs('edit') : ''))
 
 function nav(patch: Record<string, string | undefined>, push = false) {
   const next: Record<string, string> = {}
   for (const [k, v] of Object.entries({ ...route.query, ...patch })) if (typeof v === 'string' && v) next[k] = v
   void (push ? router.push({ query: next }) : router.replace({ query: next }))
 }
-const goHome = () => nav({ part: undefined, topic: undefined, kind: undefined, q: undefined, entry: undefined })
-const goAll = () => nav({ part: 'list', topic: undefined, kind: undefined, q: undefined, entry: undefined })
-const goTerms = () => nav({ part: 'terms', topic: undefined, kind: undefined, q: undefined, entry: undefined })
-const goTopic = (code: string) => nav({ part: undefined, topic: code, kind: undefined, entry: undefined })
-const goKind = (k: string) => nav({ part: undefined, topic: undefined, kind: k, q: undefined, entry: undefined })
+const goHome = () => nav({ part: undefined, topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
+const goAll = () => nav({ part: 'list', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
+const goTerms = () => nav({ part: 'terms', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
+const goDrafts = () => nav({ part: 'drafts', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
+const goTopic = (code: string) => nav({ part: undefined, topic: code, kind: undefined, entry: undefined, edit: undefined })
+const goKind = (k: string) => nav({ part: undefined, topic: undefined, kind: k, q: undefined, entry: undefined, edit: undefined })
 const setKind = (k: string) => nav({ kind: k || undefined })
-const openEntry = (code: string) => nav({ entry: code }, true)
+const openEntry = (code: string) => nav({ entry: code, edit: undefined }, true)
 const closeEntry = () => nav({ entry: undefined })
 
 // ── 왼쪽 주제 트리 ──────────────────────────────────────────────────────────────────────────────────────
@@ -92,8 +101,8 @@ function onType() {
   clearTimeout(timer)
   timer = setTimeout(() => {
     const v = qInput.value.trim()
-    if (part.value === 'terms' && !entryCode.value) return   // 용어집은 이 자리에서 바로 거른다
-    nav({ q: v || undefined, entry: undefined })
+    if (part.value === 'terms' && !entryCode.value && !editCode.value) return   // 용어집은 이 자리에서 바로 거른다
+    nav({ q: v || undefined, entry: undefined, edit: undefined })
   }, 250)
 }
 function clearQ() { qInput.value = ''; if (query.value) nav({ q: undefined }) }
@@ -107,7 +116,8 @@ watch([query, sample, ix], async () => {
 
 // ── 목록 ───────────────────────────────────────────────────────────────────────────────────────────────
 const inTopic = (e: KmsEntryMeta) => !topic.value || e.topic === topic.value || e.group === topic.value
-const base = computed<KmsEntryMeta[]>(() => (query.value.length >= 2 ? found.value?.entries ?? [] : entries.value))
+const base = computed<KmsEntryMeta[]>(() => (query.value.length >= 2 ? found.value?.entries ?? []
+  : part.value === 'drafts' ? entries.value.filter((e) => e.draft) : entries.value))
 const scoped = computed(() => base.value.filter(inTopic))
 const kindCount = computed(() => { const m: Record<string, number> = {}; for (const e of scoped.value) m[e.kind] = (m[e.kind] ?? 0) + 1; return m })
 const list = computed(() => scoped.value.filter((e) => !kind.value || e.kind === kind.value))
@@ -115,16 +125,17 @@ const PAGE = 120
 const shown = ref(PAGE)
 watch([topic, kind, query], () => { shown.value = PAGE })
 const listTitle = computed(() => (query.value ? `"${query.value}" 찾은 결과`
+  : part.value === 'drafts' ? '초안 — 정리할 항목'
   : topic.value ? topicName.value.get(topic.value) ?? topic.value
   : kind.value ? `${kind.value} 모음 — 모든 주제` : '전체 항목'))
 
-// 찾기 창으로 바로 — `/` (다른 입력 칸에 있을 때 · 다른 화면일 때는 무시. 페이지가 KeepAlive 라 화면을 떠나도 듣고 있다)
+// 단축키 — `/` 찾기 · `n` 빠른 추가 · `e` 이 항목 고치기 (다른 입력 칸에 있을 때 · 다른 화면일 때는 무시. 페이지가 KeepAlive 라 화면을 떠나도 듣고 있다)
 const findInput = ref<HTMLInputElement | null>(null)
 function onKey(e: KeyboardEvent) {
-  if (!here.value || e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+  if (!here.value || e.metaKey || e.ctrlKey || e.altKey || quickOpen.value) return
   const t = e.target as HTMLElement | null
   if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
-  e.preventDefault(); findInput.value?.focus()
+  if (e.key === '/') { e.preventDefault(); findInput.value?.focus() } else if (e.key === 'n' && editable.value && !editCode.value) { e.preventDefault(); quickOpen.value = true } else if (e.key === 'e' && editable.value && !editCode.value && doc.value && doc.value.code === entryCode.value) { e.preventDefault(); editEntry(doc.value.code) }
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
@@ -155,6 +166,19 @@ watch([entryCode, ix, sample], async () => {
   } catch (e) { doc.value = null; docError.value = errorMessage(e, '항목을 읽지 못했습니다.') } finally { docLoading.value = false }
 }, { immediate: true })
 const recentEntries = computed(() => recent.value.map((c) => byCode.value.get(c)).filter((e): e is KmsEntryMeta => !!e).slice(0, 8))
+
+// ── 쓰고 고치기 ────────────────────────────────────────────────────────────────────────────────────────
+const quickOpen = ref(false)
+const leafTopic = computed(() => (topics.value.some((t) => t.children.some((c) => c.code === topic.value) || (!t.children.length && t.code === topic.value)) ? topic.value : ''))
+const newEntry = () => nav({ edit: 'new' }, true)
+const editEntry = (code: string) => nav({ edit: code }, true)
+const cancelEdit = () => nav({ edit: undefined })
+async function refresh() { doc.value = null; await load(false) }
+async function onSaved(code: string) { await refresh(); nav({ edit: undefined, entry: code, part: undefined, q: undefined }) }
+async function onDeleted(topicCode: string) { await refresh(); nav({ edit: undefined, entry: undefined, q: undefined, part: undefined, topic: topicCode || undefined }) }
+async function onQuickSaved(code: string) { quickOpen.value = false; await refresh(); nav({ edit: undefined, entry: code }, true) }
+const termEdit = ref<string | null>(null)     // 고치는 용어 이름 · '+' = 새 용어
+async function onTermDone() { termEdit.value = null; await load(false) }
 </script>
 
 <template>
@@ -183,6 +207,7 @@ const recentEntries = computed(() => recent.value.map((c) => byCode.value.get(c)
             <button type="button" class="row" :class="{ on: part === 'home' && !entryCode }" @click="goHome"><Library :size="15" /><span class="grow">주제별</span></button>
             <button type="button" class="row" :class="{ on: part === 'list' && !topic && !kind && !query && !entryCode }" @click="goAll"><LayoutList :size="15" /><span class="grow">전체 항목</span><span class="n">{{ ix.summary?.entries ?? 0 }}</span></button>
             <button type="button" class="row" :class="{ on: part === 'terms' && !entryCode }" @click="goTerms"><BookA :size="15" /><span class="grow">용어집</span><span class="n">{{ ix.summary?.terms ?? 0 }}</span></button>
+            <button v-if="ix.summary?.drafts" type="button" class="row" :class="{ on: part === 'drafts' && !entryCode && !editCode }" title="빠른 추가로 넣고 아직 정리하지 않은 항목" @click="goDrafts"><PencilLine :size="15" /><span class="grow">초안</span><span class="n">{{ ix.summary.drafts }}</span></button>
           </nav>
           <div class="sep">유형</div>
           <nav class="flex flex-col gap-0.5">
@@ -210,38 +235,57 @@ const recentEntries = computed(() => recent.value.map((c) => byCode.value.get(c)
 
         <!-- 오른쪽 -->
         <div class="flex flex-col gap-4 min-w-0">
-          <label class="find">
+          <div class="flex items-center gap-2">
+          <label class="find grow">
             <Search :size="16" style="color: var(--text-muted);" />
             <input ref="findInput" v-model="qInput" type="search" :placeholder="part === 'terms' && !entryCode ? '용어 찾기 — 이름 · 다른 이름 · 뜻' : '찾기 — 이벤트 이름 · 뷰 · ORA 번호 · 낱말 (본문까지 찾는다. 띄어 쓰면 모두 들어 있는 것)'" @input="onType" @keydown.enter="onType" />
             <button v-if="qInput" type="button" title="지우기" @click="clearQ"><X :size="15" style="color: var(--text-muted);" /></button>
             <kbd v-else class="key" title="어디서나 / 를 누르면 여기로 온다">/</kbd>
           </label>
+          <template v-if="editable">
+            <Button variant="secondary" size="sm" title="붙여 넣고 바로 초안으로 (n)" @click="quickOpen = true"><Zap :size="14" />빠른 추가</Button>
+            <Button variant="secondary" size="sm" title="새 항목 쓰기" @click="newEntry"><Plus :size="14" />새 항목</Button>
+          </template>
+          </div>
+
+          <!-- 항목 쓰기 · 고치기 -->
+          <Card v-if="editCode">
+            <KmsEntryEditor :code="editCode === 'new' ? '' : editCode" :ix="ix" :preset-topic="leafTopic" :preset-kind="kind" @saved="onSaved" @deleted="onDeleted" @cancel="cancelEdit" />
+          </Card>
 
           <!-- 항목 한 건 -->
-          <template v-if="entryCode">
+          <template v-else-if="entryCode">
             <LoadingBlock v-if="docLoading && !doc" label="항목을 읽는 중…" compact />
             <div v-else-if="docError" class="flex flex-col gap-2 items-start">
               <div class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ docError }}</div>
               <Button variant="secondary" size="sm" @click="closeEntry">목록으로</Button>
             </div>
-            <Card v-else-if="doc"><KmsEntryView :entry="doc" @back="closeEntry" @open="openEntry" @topic="goTopic" /></Card>
+            <Card v-else-if="doc"><KmsEntryView :entry="doc" :editable="editable" @back="closeEntry" @open="openEntry" @topic="goTopic" @edit="editEntry(doc.code)" /></Card>
           </template>
 
           <!-- 용어집 -->
           <Card v-else-if="part === 'terms'" title="용어집" :subtitle="`${termList.length}개` + (qInput.trim() ? ` / ${terms.length}` : '')" :icon="BookA">
+            <template v-if="editable" #actions>
+              <Button variant="secondary" size="sm" :disabled="termEdit === '+'" @click="termEdit = '+'"><Plus :size="14" />용어 더하기</Button>
+            </template>
+            <KmsTermEditor v-if="termEdit === '+'" :term="null" :ix="ix" class="mb-3" @saved="onTermDone" @stale="onTermDone" @cancel="termEdit = null" />
             <EmptyState v-if="!termList.length" :icon="BookA" title="맞는 용어가 없습니다" compact />
             <dl v-else class="m-0 flex flex-col">
-              <div v-for="(t, i) in termList" :key="t.term" class="py-2.5" :style="{ borderTop: i ? '1px solid var(--border-default)' : 'none' }">
+              <div v-for="(t, i) in termList" :key="t.term" class="py-2.5 term" :style="{ borderTop: i ? '1px solid var(--border-default)' : 'none' }">
+                <KmsTermEditor v-if="termEdit === t.term" :term="t" :ix="ix" @saved="onTermDone" @deleted="onTermDone" @stale="onTermDone" @cancel="termEdit = null" />
+                <template v-else>
                 <dt class="flex items-center gap-2 flex-wrap">
                   <span class="text-sm font-semibold" style="color: var(--text-primary);">{{ t.term }}</span>
                   <span v-for="a in t.aliases" :key="a" class="alias">{{ a }}</span>
                   <span class="grow" />
                   <button v-if="t.topic" type="button" class="text-xs lnk" @click="goTopic(t.topic)">{{ t.topic_name }}</button>
+                  <button v-if="editable" type="button" class="tedit" title="이 용어 고치기" @click="termEdit = t.term"><Pencil :size="13" /></button>
                 </dt>
                 <dd class="m-0 mt-1 text-sm" style="color: var(--text-secondary); line-height: 1.6;">
                   {{ t.def }}
                   <button v-for="c in t.see" :key="c" type="button" class="see" @click="openEntry(c)">{{ byCode.get(c)?.title ?? c }} →</button>
                 </dd>
+                </template>
               </div>
             </dl>
           </Card>
@@ -297,18 +341,20 @@ const recentEntries = computed(() => recent.value.map((c) => byCode.value.get(c)
               </div>
             </div>
 
-            <EmptyState v-if="!list.length && !searching" :icon="Search" :title="query ? '찾은 항목이 없습니다' : '이 주제에는 아직 항목이 없습니다'" :desc="query ? '낱말을 줄이거나 영어 이름(이벤트 · 뷰)으로 찾아 보세요.' : ''" compact />
+            <EmptyState v-if="!list.length && !searching" :icon="Search" :title="query ? '찾은 항목이 없습니다' : part === 'drafts' ? '정리할 초안이 없습니다' : '이 주제에는 아직 항목이 없습니다'" :desc="query ? '낱말을 줄이거나 영어 이름(이벤트 · 뷰)으로 찾아 보세요.' : ''" compact />
             <ul v-else class="m-0 p-0 list-none flex flex-col items">
               <li v-for="e in list.slice(0, shown)" :key="e.code">
                 <button type="button" class="item" @click="openEntry(e.code)">
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="kcode">{{ e.code }}</span>
                     <span class="text-sm font-semibold" style="color: var(--text-primary);">{{ e.title }}</span>
+                    <Badge v-if="e.draft" tone="warm">초안</Badge>
                     <Badge :tone="KIND_TONE[e.kind]">{{ e.kind }}</Badge>
                     <span class="grow" />
                     <span v-if="!topic || topic === e.group" class="text-xs" style="color: var(--text-muted);">{{ topic ? e.topic_name : `${e.group_name} › ${e.topic_name}` }}</span>
                   </div>
-                  <p class="m-0 mt-1 text-sm sum">{{ e.summary }}</p>
+                  <p v-if="e.summary" class="m-0 mt-1 text-sm sum">{{ e.summary }}</p>
+                  <p v-else-if="e.draft" class="m-0 mt-1 text-xs" style="color: var(--text-muted);">정리 전 — 요약 · 기준 버전을 채우고 초안을 끄면 정식 항목이 됩니다</p>
                   <p v-if="e.snippet" class="m-0 mt-1 text-xs snip">{{ e.snippet }}</p>
                 </button>
               </li>
@@ -317,6 +363,8 @@ const recentEntries = computed(() => recent.value.map((c) => byCode.value.get(c)
           </template>
         </div>
       </div>
+
+      <KmsQuickAdd v-if="editable" :open="quickOpen" :ix="ix" :topic="leafTopic" @close="quickOpen = false" @saved="onQuickSaved" />
 
       <details v-if="ix.problems?.length" class="text-sm px-3 py-2 rounded-md" style="background: var(--accent-warm-soft); color: var(--text-primary);">
         <summary class="cursor-pointer">라이브러리 파일에 어긋난 것이 {{ ix.problems.length }}건 있습니다 — 그 항목은 빠졌거나 연결이 끊겨 있습니다</summary>
@@ -369,6 +417,9 @@ const recentEntries = computed(() => recent.value.map((c) => byCode.value.get(c)
 .lnk { color: var(--text-muted); }
 .lnk:hover { color: var(--accent-primary); text-decoration: underline; }
 .see { margin-left: 8px; font-size: 12px; color: var(--accent-primary); }
+.tedit { display: inline-flex; padding: 3px; border-radius: 4px; color: var(--text-muted); opacity: 0; }
+.term:hover .tedit, .tedit:focus-visible { opacity: 1; }
+.tedit:hover { color: var(--accent-primary); background: var(--bg-surface); }
 .see:hover { text-decoration: underline; }
 .ktile { text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border-default); }
 .ktile:hover { border-color: var(--accent-primary); }

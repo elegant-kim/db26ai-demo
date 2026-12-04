@@ -878,3 +878,37 @@ class TestPerfKms:
         assert client.get("/api/perf/kms/entry/NOPE-99").status_code == 404
         assert client.get("/api/perf/kms/entry/%2e%2e%2flibrary").status_code == 404
         assert client.get("/api/perf/kms/entry/NOPE-99", params={"sample": 1}).status_code == 404
+
+    # 쓰기(2026-12-04) — 실제 라이브러리에는 쓰지 않는다: 여기서는 거부되는 경우만 본다. 쓰는 경우는 test_perf_kms_write.py(임시 폴더)
+    def test_쓰기는_이_컴퓨터의_화면에서만(self, client):
+        entry = {"title": "x", "kind": "개념", "topic": "nope", "body": "x"}
+        proxied = {"X-Forwarded-For": "203.0.113.9"}
+        assert client.post("/api/perf/kms/entry", json=entry, headers=proxied).status_code == 403
+        assert client.put("/api/perf/kms/entry/NOPE-99", json=entry, headers=proxied).status_code == 403
+        assert client.delete("/api/perf/kms/entry/NOPE-99", headers=proxied).status_code == 403
+        assert client.post("/api/perf/kms/term", json={"term": "x", "def": "x"}, headers=proxied).status_code == 403
+        assert client.post("/api/perf/kms/check-sql", json={"body": "x"}, headers=proxied).status_code == 403
+        foreign = {"Origin": "https://evil.example"}
+        assert client.post("/api/perf/kms/entry", json=entry, headers=foreign).status_code == 403
+        assert client.delete("/api/perf/kms/term", params={"term": "x"}, headers=foreign).status_code == 403
+
+    def test_틀린_글은_쓰기_전에_돌려보낸다(self, client):
+        d = client.get("/api/perf/kms").json()
+        before = d.get("summary", {}).get("entries")
+        r = client.post("/api/perf/kms/entry", json={"title": " ", "kind": "없는 종류", "topic": "없는-주제", "body": ""})
+        if d.get("editable"):
+            assert r.status_code == 400 and len(r.json()["errors"]) >= 3
+            assert client.get("/api/perf/kms").json()["summary"]["entries"] == before
+        else:
+            assert r.status_code == 403
+        assert client.put("/api/perf/kms/entry/NOPE-99", json={"title": "x"}).status_code in (403, 404)
+
+    def test_SQL_구문_검사는_SELECT_만_parse_한다(self, client):
+        body = "```sql\nSELECT dummy FROM dual;\n```\n\n```sql\nALTER SYSTEM FLUSH SHARED_POOL;\n```\n"
+        r = client.post("/api/perf/kms/check-sql", json={"body": body})
+        if not client.get("/api/perf/kms").json().get("editable"):
+            assert r.status_code == 403
+            return
+        d = r.json()
+        assert d["success"] and [b["status"] for b in d["blocks"]][1] == "skip"
+        assert d["blocks"][0]["status"] == ("ok" if d["checked"] else "unchecked")
