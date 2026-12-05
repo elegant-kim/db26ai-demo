@@ -58,7 +58,7 @@ const statCols = computed(() => (props.panel.type === 'stats' && (props.panel.ti
     </template>
     <KvGrid v-if="panel.type === 'kv'" :data="panel.data" />
     <ResultTable v-else-if="panel.type === 'table'" :rows="rows" dense max-height="460px" />
-    <LineChart v-else-if="panel.type === 'line'" :labels="labels" :datasets="datasets" :stacked="panel.stacked" :fill="panel.stacked"
+    <LineChart v-else-if="panel.type === 'line'" :labels="labels" :datasets="datasets" :stacked="panel.stacked" :fill="panel.stacked" gaps
       :height="panel.wide ? '300px' : '200px'" :hide-legend="single" />
     <BarChart v-else-if="panel.type === 'bar'" :labels="labels" :datasets="(datasets as any)" :stacked="panel.stacked" :height="panel.wide ? '300px' : '200px'" :hide-legend="single" />
     <div v-else-if="panel.type === 'text'" class="flex flex-col gap-3">
