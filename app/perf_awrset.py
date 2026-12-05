@@ -78,6 +78,7 @@ _WANTED = [
     ("sql_elapsed", "top sql by elapsed time"),
     ("sql_cpu", "top sql by cpu time"),
     ("params", "modified initialization parameters"),
+    ("thread", "thread activity stats"),                    # 로그 전환 횟수(log switches (derived)) — 19c 에도 11g 에도 같은 문구
 ]
 _MULTI = {"dbinfo"}          # 같은 summary 의 표가 둘(DB · 인스턴스)
 _TABLE_RE = re.compile(r"<table\b[^>]*\bsummary\s*=\s*\"([^\"]*)\"", re.I)
@@ -284,6 +285,12 @@ def read_report(name: str, html: str) -> dict | None:
                             "module": _get(d, "sql module") or "", "text": (_get(d, "sql text") or "")[:80]})
         return out
 
+    log_switches = None      # 이 인스턴스(스레드)의 로그 전환 횟수 — 구간 합계. 시간당은 구간 길이로 나눈다
+    for d in _dicts(t["thread"][0]) if t.get("thread") else []:
+        if (_get(d, "statistic") or "").lower().startswith("log switches"):
+            log_switches = _n(_get(d, "total"))
+            break
+
     hostcpu = (_dicts(t["hostcpu"][0])[:1] or [{}])[0] if t.get("hostcpu") else {}
     instcpu = (_dicts(t["instcpu"][0])[:1] or [{}])[0] if t.get("instcpu") else {}
     idle = _n(_get(hostcpu, "%idle"))
@@ -312,6 +319,7 @@ def read_report(name: str, html: str) -> dict | None:
         "sql_elapsed": sqls(t["sql_elapsed"][0], "elapsed time (s)") if t.get("sql_elapsed") else [],
         "sql_cpu": sqls(t["sql_cpu"][0], "cpu time (s)") if t.get("sql_cpu") else [],
         "params": [(d.get("parameter name", ""), d.get("begin value", "")) for d in _dicts(t["params"][0])] if t.get("params") else [],
+        "log_switches": log_switches,
         "exadata": "of Exadata Cells" in html,          # Exadata 섹션의 표 summary 에만 나오는 문구
         "exa": exa,                                     # Exadata 숫자(app/perf_awrexa.py) — 셀 쪽 표 · DB 쪽 cell 통계 · 오프로드 대상 Top SQL
     }
@@ -416,6 +424,12 @@ def _fmt_dt(d: datetime | None) -> str:
 def _dur(r: dict) -> float:
     """리포트 구간 길이(초)."""
     return (r["elapsed_min"] or 0) * 60
+
+
+def _per_hour(count, r: dict) -> float | None:
+    """구간 합계(횟수) → 시간당."""
+    sec = _dur(r)
+    return None if count is None or not sec else round(count / (sec / 3600), 2)
 
 
 def _db_time_s(r: dict) -> float | None:
@@ -563,6 +577,9 @@ def _screen_load(s: AwrSet) -> dict:
     names = list(OrderedDict.fromkeys(k for r in s.reports for k in r["load"]))
     for name in names:
         add(name, s.by_inst(lambda r, n=name: r["load"].get(n)), "/초", _load_group(name), "AWR › Load Profile")
+    add("로그 전환 — 시간당", s.by_inst(lambda r: _per_hour(r["log_switches"], r)), "회/시간", "activity", "AWR › Thread Activity",
+        note="온라인 리두 로그를 다 쓰고 다음 그룹으로 넘어간 횟수(log switches (derived))를 구간 길이로 나눈 값. "
+             "Oracle 은 많아야 20분에 한 번(시간당 3회)을 권한다 — 2.진단결과의 「리두 로그 전환」 규칙.")
     for name in _TIME_MODEL:
         add(f"{name} — DB Time 대비", s.by_inst(lambda r, n=name: r["timemodel"].get(n)), "%", "timemodel", "AWR › Time Model Statistics")
     for name in list(OrderedDict.fromkeys(k for r in s.reports for k in r["io"])):
@@ -834,7 +851,8 @@ def _screen_os(s: AwrSet) -> dict:
 
 # ── 입구 ─────────────────────────────────────────────────────────────
 
-def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: int) -> dict:
+def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: int, findings: bool = True) -> dict:
+    """AWR 리포트만 넣었을 때의 화면 정의. `findings` = 진단결과(app/perf_rules.py)를 싣나 — 다른 자료와 합칠 때는 합친 쪽이 모든 자료로 만든다."""
     if not reports:
         why = f" (예: {skipped[0][0]} — {skipped[0][1]})" if skipped else ""
         raise BundleError("AWR HTML 리포트를 찾지 못했습니다" + why)
@@ -850,6 +868,9 @@ def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: i
     view = {"meta": meta, "screens": [x for x in screens if x["id"] == "overview" or x["panels"]]}
     if cmp_in:
         view["compare_input"] = cmp_in
+    if findings:
+        from app.perf_rules import findings_view
+        view["findings"] = findings_view(awr=s, cmp_in=cmp_in)
     return view
 
 

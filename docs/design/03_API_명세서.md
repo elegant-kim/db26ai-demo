@@ -160,9 +160,9 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. | `app/routers/perf.py:122` |
+| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. 화면 정의에 `findings`(2.진단결과 — `{rules[], narrow, exachk[], suggest, note}`, 정본 app/perf_rules.py, csv.zip 에는 없다)가 실린다. | `app/routers/perf.py:122` |
 | `GET` | `/api/perf/bundle/sample` | — | 합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk · | `app/routers/perf.py:111` |
-| `POST` | `/api/perf/compare` | raw JSON | 「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간). | `app/routers/perf.py:171` |
+| `POST` | `/api/perf/compare` | raw JSON | 「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간). 응답 `{success, screen, narrow}` — narrow = 같은 구간의 2.진단결과 두 구간 좁히기. | `app/routers/perf.py:171` |
 | `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:228` |
 | `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:385` |
 | `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:338` |

@@ -167,7 +167,7 @@ def default_ranges(inp: dict) -> dict:
             else:
                 b = 0 if idx[0][0] > idx[1][0] else 1
             a = 1 - b
-            why = f"폴더 둘로 나눠 넣었다 — 「{groups[a]}」 를 정상 구간, 「{groups[b]}」 를 문제 구간으로"
+            why = f"폴더 둘로 나눠 넣었다 — 정상 구간 「{groups[a]}」 · 문제 구간 「{groups[b]}」"      # 폴더 이름 뒤에 조사를 붙이지 않는다(받침을 모른다)
             if not (roles[a] or roles[b]):
                 why += "(이름으로 가리지 못해 시간이 앞선 쪽을 정상으로)"
             return {"a": [idx[a][0], idx[a][-1]], "b": [idx[b][0], idx[b][-1]], "how": "folder", "why": why}

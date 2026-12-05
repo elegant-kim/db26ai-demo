@@ -55,6 +55,7 @@ from app.perf_kms import (
 from app.perf_kms import entry as kms_entry
 from app.perf_kms import index as kms_index
 from app.perf_kms import search as kms_search
+from app.perf_rules import narrow
 from app.perf_sample import build_sample_zip
 from app.perf_sar import SAR_BASIS, SAR_VERIFIED_NOTE
 from app.perf_sar_sample import build_sample_sar_logs
@@ -171,7 +172,8 @@ async def _read_capped(request: Request, limit: int) -> bytes | None:
 async def perf_compare(request: Request):
     """「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간).
     서버는 올린 자료를 남기지 않는다 — 재료(화면 정의의 `compare_input`)는 브라우저가 들고 있다가 보낸다. 그래서 재료를 받는 것은
-    자료 올리기가 켜진 서버(로컬)에서만이고, 꺼진 서버는 표본만 비교한다(서버가 만들어 둔 것). 응답 {success, screen}."""
+    자료 올리기가 켜진 서버(로컬)에서만이고, 꺼진 서버는 표본만 비교한다(서버가 만들어 둔 것).
+    응답 {success, screen, narrow} — narrow = 같은 두 구간을 2.진단결과의 「두 구간 좁히기」 로(app/perf_rules.py)."""
     raw = await _read_capped(request, MAX_COMPARE_BYTES)
     if raw is None:
         return JSONResponse(status_code=413, content={"success": False, "error": f"비교 재료가 너무 큽니다({MAX_COMPARE_BYTES // MB}MB 넘음)."})
@@ -194,14 +196,18 @@ async def perf_compare(request: Request):
             return JSONResponse(status_code=403, content={"success": False, "error": "이 서버에서는 자료 올리기가 꺼져 있습니다 — 표본만 비교합니다."})
     else:
         return JSONResponse(status_code=400, content={"success": False, "error": "비교할 것이 없습니다 — sample 또는 input."})
+    def both():
+        sc = screen_compare(inp, data.get("a"), data.get("b"))
+        return sc, narrow(inp, sc["compare"]["a"], sc["compare"]["b"])
+
     try:
-        screen = await asyncio.to_thread(screen_compare, inp, data.get("a"), data.get("b"))
+        screen, nr = await asyncio.to_thread(both)
     except BundleError as e:
         return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
     except (KeyError, TypeError, ValueError, AttributeError, IndexError, ZeroDivisionError) as e:      # 손댄 재료 · 다른 판의 재료
         logger.warning("두 구간 비교 재료가 맞지 않음: %s: %s", type(e).__name__, e)
         return JSONResponse(status_code=400, content={"success": False, "error": "비교 재료가 맞지 않습니다 — 자료를 다시 넣어 주세요."})
-    return {"success": True, "screen": screen}
+    return {"success": True, "screen": screen, "narrow": nr}
 
 
 # ── 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있고 이 컴퓨터의 브라우저에만 준다 ──────────

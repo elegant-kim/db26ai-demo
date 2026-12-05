@@ -80,7 +80,7 @@ class TestDefaultRanges:
         """정상구간_1117 · 문제구간_1124 — 이름의 뜻대로. 폴더 이름은 정렬 순서와 상관없다(문제 쪽이 먼저 정렬된다)."""
         c = _cmp(urgent)["compare"]
         assert (c["a"], c["b"], c["default"]["how"]) == ([0, 1], [2, 3], "folder")
-        assert "「정상구간_1117」 를 정상 구간" in c["default"]["why"] and "「문제구간_1124」 를 문제 구간" in c["default"]["why"]
+        assert "정상 구간 「정상구간_1117」" in c["default"]["why"] and "문제 구간 「문제구간_1124」" in c["default"]["why"]
         assert urgent["compare_input"]["groups"] == ["문제구간_1124", "정상구간_1117"]
 
     def test_이름으로_못_가리면_시간이_앞선_쪽이_정상(self):

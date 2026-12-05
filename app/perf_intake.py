@@ -19,9 +19,10 @@ from collections.abc import Iterable
 from itertools import chain
 from typing import BinaryIO
 
-from app.perf_awrset import AWR_BASIS, AWR_VERIFIED_NOTE, AwrReader, awr_part, build_awr_view
+from app.perf_awrset import AWR_BASIS, AWR_VERIFIED_NOTE, AwrReader, AwrSet, awr_part, build_awr_view
 from app.perf_bundle import MAX_FILE_BYTES, MAX_ZIP_BYTES, BundleError, p_table, parse_bundle
 from app.perf_exachk import EXACHK_BASIS, EXACHK_VERIFIED_NOTE, MAX_JSON_BYTES, ExachkSet, exachk_part
+from app.perf_rules import findings_view
 from app.perf_sar import MAX_LOG_BYTES, SAR_BASIS, SAR_VERIFIED_NOTE, SarSet, looks_like_sar, sar_part
 
 Source = bytes | BinaryIO
@@ -196,7 +197,7 @@ class _Collector:
             return build_awr_view(self.awr.reports, skipped + self.awr.skipped, self.seen)
         parts = []
         if has_awr:
-            parts.append(awr_part(build_awr_view(self.awr.reports, self.awr.skipped, self.awr.files)))
+            parts.append(awr_part(build_awr_view(self.awr.reports, self.awr.skipped, self.awr.files, findings=False)))
         else:
             skipped += self.awr.skipped
         if has_sar:
@@ -205,7 +206,12 @@ class _Collector:
             parts.append(exachk_part(self.exa))
         if not parts:
             raise self._nothing(skipped)
-        return combine(parts, skipped, self.seen)
+        out = combine(parts, skipped, self.seen)
+        # 진단결과 — 모든 자료를 같이 놓고 판정한다(DB 서버 CPU 는 sar.sh 가 있으면 그것, 없으면 AWR 의 Host CPU)
+        exa = next((p for p in parts if p["kind"] == "exachk"), None)
+        out["findings"] = findings_view(awr=AwrSet(self.awr.reports) if has_awr else None, sar=self.sar if has_sar else None,
+                                        checks=exa["checks"] if exa else None, cmp_in=out.get("compare_input"))
+        return out
 
     def _nothing(self, skipped: list[tuple[str, str]]) -> BundleError:
         if self.awr.files and self.awr.files == self.seen:      # HTML 만 넣었는데 AWR 리포트가 없다

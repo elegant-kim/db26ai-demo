@@ -72,6 +72,15 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     if (!r.success) throw new Error(r.error || '두 구간을 다시 견주지 못했습니다.')
     const i = s.view.screens.findIndex((x) => x.id === 'compare')
     if (i >= 0) s.view.screens.splice(i, 1, { ...r.screen, part: s.view.screens[i].part })
+    if (s.view.findings && r.narrow !== undefined) s.view.findings.narrow = r.narrow      // 2.진단결과의 좁히기도 같은 구간으로
+  }
+
+  /** 다른 서브탭(2.진단결과)에서 「1.분석에서 보기」 — 그 화면의 고르기(SQL · 보기 · 점검 항목)를 맞춰 둔다. 화면(BundleView)이 받아 쓰고 비운다 */
+  const focus = ref<{ session: number; screen: string; picks: Record<string, string> } | null>(null)
+  function show(session: number, screen: string, picks: Record<string, string> = {}) {
+    const i = sessions.value.findIndex((x) => x.id === session)
+    if (i >= 0) active.value = i
+    focus.value = { session, screen, picks }
   }
 
   function select(i: number) { active.value = i }
@@ -80,5 +89,5 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     if (active.value >= sessions.value.length) active.value = Math.max(0, sessions.value.length - 1)
   }
 
-  return { meta, sessions, active, current, loading, error, uploadEnabled, loadMeta, upload, loadSample, recompare, select, remove }
+  return { meta, sessions, active, current, loading, error, uploadEnabled, loadMeta, upload, loadSample, recompare, select, remove, focus, show }
 })

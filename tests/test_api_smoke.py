@@ -851,6 +851,8 @@ class TestPerfBundle:
         assert meta["sar_basis"] and meta["exachk_basis"] and meta["max_upload_mb"] >= 1024
         d = client.get("/api/perf/bundle/sample", params={"kind": "hc"}).json()
         assert d["view"]["meta"]["kind"] == "hc" and [p["kind"] for p in d["view"]["meta"]["parts"]] == ["awr", "sar", "exachk"]
+        f = d["view"]["findings"]          # 2.진단결과 — 세 자료를 같이 놓고 판정한다
+        assert f["suggest"] == "rules" and {x["rule"] for x in f["rules"]} >= {"host_cpu", "cell_cpu", "log_switch", "exachk"} and f["exachk"]
         ids = {k: [s["id"] for s in client.get("/api/perf/bundle/sample", params={"kind": k}).json()["view"]["screens"]] for k in ("sar", "exachk")}
         assert ids == {"sar": ["overview", "host", "cell"], "exachk": ["exachk", "exachk_item"]}
         assert client.get("/api/perf/bundle/sample", params={"kind": "nope"}).status_code == 400
@@ -880,12 +882,14 @@ class TestPerfBundle:
         assert (screen["compare"]["a"], screen["compare"]["b"], screen["compare"]["default"]["how"]) == ([0, 1], [2, 3], "folder")
         r = client.post("/api/perf/compare", json={"sample": "urgent", "a": [0, 0], "b": [3, 3]}).json()
         assert r["success"] and (r["screen"]["compare"]["a"], r["screen"]["compare"]["b"]) == ([0, 0], [3, 3])
+        assert (r["narrow"]["a"], r["narrow"]["b"]) == ([0, 0], [3, 3]) and r["narrow"]["items"]      # 2.진단결과의 두 구간 좁히기도 같은 구간으로
+        assert v["findings"]["suggest"] == "narrow" and v["findings"]["narrow"]["a"] == screen["compare"]["a"]
         for bad in ({"sample": "csv"}, {"sample": "nope"}, {"sample": "urgent", "a": [0, 9]}, {}):
             assert client.post("/api/perf/compare", json=bad).status_code == 400, bad
         assert client.post("/api/perf/compare", content=b"not json", headers={"content-type": "application/json"}).status_code == 400
         x = client.post("/api/perf/compare", json={"input": v["compare_input"]})
         if meta["upload_enabled"]:
-            assert x.status_code == 200 and x.json()["screen"] == screen
+            assert x.status_code == 200 and x.json()["screen"] == screen and x.json()["narrow"] == v["findings"]["narrow"]
             broken = client.post("/api/perf/compare", json={"input": {**v["compare_input"], "reps": "x"}})
             assert broken.status_code == 400
         else:

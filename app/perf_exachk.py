@@ -496,4 +496,5 @@ def exachk_part(xs: ExachkSet) -> dict:
     rows = run.results or run.results_alt or []
     label = f"EXAchk {stamp[:10]} · 점수 {score} · 결과 {len(rows):,}건" if score else f"EXAchk {stamp[:10]} · 결과 {len(rows):,}건"
     meta = {"exachk_at": stamp, "exachk_score": score, "exachk_version": _env(run, checks).get("EXAchk 판", "")}
-    return {"kind": "exachk", "label": label, "summary": summary, "overview": over, "screens": screens, "notes": notes, "meta": meta}
+    return {"kind": "exachk", "label": label, "summary": summary, "overview": over, "screens": screens, "notes": notes, "meta": meta,
+            "checks": checks}      # 진단결과(app/perf_rules.py)가 다시 쓴다 — 화면 정의에는 싣지 않는다

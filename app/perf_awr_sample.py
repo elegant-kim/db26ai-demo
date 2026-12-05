@@ -477,6 +477,10 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
         rows.append([name, _c(total), _c(per_s, 2), _c(per_s / tx, 2)])
     p.append(_tbl("This table displays Instance activity statistics. For each instance, activity total, activity per second, and activity per transaction are displayed",
                   ["Statistic", "Total", "per Second", "per Trans"], rows, "Instance Activity Stats"))
+    # 로그 전환 — 온라인 리두 로그 4GB(지어낸 값)를 리두 양만큼 넘긴 횟수. 낮 피크 · 새벽 배치에는 시간당 3회를 넘는다(난수를 쓰지 않는다)
+    sw = round(tx * 5200 * el_s / (4 * 1024 ** 3) + 1.2 * batch_w)
+    p.append(_tbl("This table displays thread activity stats in the instance. For each activity , total number of activity and activity per hour are displayed",
+                  ["Statistic", "Total", "per Hour"], [["log switches (derived)", _c(sw), f"{sw / (el_s / 3600):.2f}"]], "Instance Activity Stats - Thread Activity"))
     sql_of = {q[0]: q for q in sqls}
     off = []
     for sid, f, execs in ((("5h3x0j8w6m1dq", 0.55, 1), ("9c1t6v4p2r0ks", 0.3, 1)) if batch_w else (("1b7g4s9e2u6zn", 0.5, int(tx * el_s * 0.02)), ("8d5a2k7c3v9fy", 0.25, 3))):

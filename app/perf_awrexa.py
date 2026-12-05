@@ -91,6 +91,20 @@ def exa_db_signal(r: dict) -> bool:
     """리포트 한 장(read_report 의 dict)의 DB 쪽 통계가 Exadata 를 가리키나."""
     stats = (r.get("exa") or {}).get("stats") or {}
     return any((stats.get(k) or (None,))[0] for k in DB_SIGNALS)
+
+
+def exa_stat(r: dict, k: str, i: int = 0):
+    """리포트 한 장의 DB 쪽 cell 통계 하나 — i = 0 합계, 1 초당."""
+    v = ((r.get("exa") or {}).get("stats") or {}).get(k)
+    return v[i] if v else None
+
+
+def no_smart_scan(r: dict) -> bool:
+    """대상은 셌는데 스마트 스캔이 돌지 않은 구간 — 돌아온 바이트가 0 이고 cell smart … 대기도 없다. 실제 리포트 4장이 그랬다
+    (큰 읽기가 direct path read · cell multiblock physical read 로 갔다). 비율에 넣으면 '줄인 전송 100% · Passthru 0%' 가 된다.
+    대기만으로 가르지 않는다 — 합이 1ms 가 안 되는 대기는 리포트에 안 찍힌다(돌아온 바이트가 있는데 대기가 없는 리포트 7장).
+    「Exadata」 화면과 2.진단결과(app/perf_rules.py)가 같이 쓴다."""
+    return bool(exa_stat(r, "eligible")) and exa_stat(r, "returned") == 0 and not any(e["event"].startswith("cell smart") for e in r["fg"])
 # Passthru 까닭 — Oracle Exadata 문서(Smart I/O 점검)의 설명을 줄인 것
 PASSTHRU_REASONS = [
     ("pt_timezone", "DB 시간대(timezone) 업그레이드 중"),
@@ -459,9 +473,7 @@ def screen_exadata(s: AwrSet) -> dict:
     def ex(r: dict) -> dict:
         return r.get("exa") or {}
 
-    def st(r: dict, k: str, i: int = 0):
-        v = ex(r).get("stats", {}).get(k)
-        return v[i] if v else None
+    st = exa_stat
 
     # 셀 쪽 — 시간 자리마다 한 장(인스턴스 번호가 작은 것). 인스턴스끼리 다르면 센다
     cell_at: list[dict | None] = []
@@ -478,11 +490,7 @@ def screen_exadata(s: AwrSet) -> dict:
     def tot(k: str, rs=None):
         return _sum(st(r, k) for r in (s.reports if rs is None else rs))
 
-    def no_scan(r: dict) -> bool:
-        """대상은 셌는데 스마트 스캔이 돌지 않은 구간 — 돌아온 바이트가 0 이고 cell smart … 대기도 없다. 실제 리포트 4장이 그랬다
-        (큰 읽기가 direct path read · cell multiblock physical read 로 갔다). 비율에 넣으면 '줄인 전송 100% · Passthru 0%' 가 된다.
-        대기만으로 가르지 않는다 — 합이 1ms 가 안 되는 대기는 리포트에 안 찍힌다(돌아온 바이트가 있는데 대기가 없는 리포트 7장)."""
-        return bool(st(r, "eligible")) and st(r, "returned") == 0 and not any(e["event"].startswith("cell smart") for e in r["fg"])
+    no_scan = no_smart_scan
 
     def ran(rs: list[dict]) -> list[dict]:
         return [r for r in rs if not no_scan(r)]

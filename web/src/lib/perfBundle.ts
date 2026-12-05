@@ -2,6 +2,7 @@
 // (app/perf_awrset.py · perf_sar.py · perf_exachk.py · perf_bundle.py, 종류는 app/perf_intake.py 가 알아보고 정기 점검 한 벌이면 한 정의로 모은다).
 // 화면은 패널을 그리기만 한다 — 어떤 값을 어떤 제목 · 단위로 보여 줄지는 읽는 쪽 한 곳이 안다.
 import { api } from './api'
+import type { Findings, Narrow } from './perfFindings'
 
 export type Cell = string | number | null
 export interface Series { name: string; data: (number | null)[]; color?: string | null }
@@ -38,8 +39,9 @@ export interface BundleMeta {
   collector_version: string; collected_at: string; files: number; files_with_data: number
   exa_files: number; exa_files_with_data: number; parser_basis: string; verified_note: string; version_mismatch: boolean
 }
-/** compare_input = 두 구간 비교의 재료(리포트마다의 숫자) — 서버는 자료를 남기지 않으니 구간을 바꿀 때 이것을 되돌려 보낸다. 안은 보지 않는다 */
-export interface BundleView { meta: BundleMeta; screens: Screen[]; compare_input?: unknown }
+/** compare_input = 두 구간 비교의 재료(리포트마다의 숫자) — 서버는 자료를 남기지 않으니 구간을 바꿀 때 이것을 되돌려 보낸다. 안은 보지 않는다.
+ *  findings = 2.진단결과(규칙이 찾은 것 · 두 구간 좁히기 · EXAchk 고르기, app/perf_rules.py) — csv.zip 에는 없다 */
+export interface BundleView { meta: BundleMeta; screens: Screen[]; compare_input?: unknown; findings?: Findings }
 export interface BundleResult { success: boolean; filename: string; sample: boolean; elapsed_ms: number; view: BundleView; error?: string }
 export interface PerfMeta {
   upload_enabled: boolean; max_mb: number; max_files: number; max_reports: number
@@ -66,8 +68,9 @@ export async function uploadBundle(files: File[], ignored: string[] = []): Promi
   return data
 }
 
-/** 두 구간 비교 다시 계산 — 표본은 그 이름만(서버가 만들어 둔 재료), 넣은 자료는 화면 정의에 실려 온 재료를 되돌려 보낸다(올리기가 켜진 서버에서만) */
-export interface CompareResult { success: boolean; screen: Screen; error?: string }
+/** 두 구간 비교 다시 계산 — 표본은 그 이름만(서버가 만들어 둔 재료), 넣은 자료는 화면 정의에 실려 온 재료를 되돌려 보낸다(올리기가 켜진 서버에서만).
+ *  narrow = 같은 두 구간을 2.진단결과의 「두 구간 좁히기」 로 */
+export interface CompareResult { success: boolean; screen: Screen; narrow?: Narrow | null; error?: string }
 export const compareRanges = (body: { sample?: SampleKind; input?: unknown; a: SlotRange; b: SlotRange }) =>
   api.post<CompareResult>('/api/perf/compare', body, { timeout: 120_000 }).then((r) => r.data)
 

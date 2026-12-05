@@ -13,7 +13,7 @@ import Badge from '@/components/ui/Badge.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { visiblePanels, type Panel, type PartKind, type Screen } from '@/lib/perfBundle'
-import type { BundleSession } from '@/stores/perfBundle'
+import { usePerfBundleStore, type BundleSession } from '@/stores/perfBundle'
 import BundlePanel from './BundlePanel.vue'
 import BundleCompareBar from './BundleCompareBar.vue'
 
@@ -45,6 +45,17 @@ const picked = reactive<Record<string, Record<string, string>>>({})
 watch(screen, (s) => {
   const cur = (picked[s.id] ??= {})
   for (const p of s.pickers) if (!p.options.some((o) => o.value === cur[p.key])) cur[p.key] = p.options[0]?.value ?? ''
+}, { immediate: true })
+// 2.진단결과의 「1.분석에서 보기」 — 그 화면의 고르기를 맞춰 두고 비운다(KeepAlive 라 마운트는 한 번뿐 — 값을 감시한다)
+const store = usePerfBundleStore()
+watch(() => store.focus, (f) => {
+  if (!f || f.session !== props.session.id) return
+  const s = view.value.screens.find((x) => x.id === f.screen)
+  if (s) {
+    const cur = (picked[s.id] ??= {})
+    for (const [k, v] of Object.entries(f.picks)) if (s.pickers.some((p) => p.key === k && p.options.some((o) => o.value === v))) cur[k] = v
+  }
+  store.focus = null
 }, { immediate: true })
 // 고를 것이 많으면(EXAchk 항목 수십 개) 단추 대신 찾아 고르는 목록
 const MANY = 12
