@@ -13,9 +13,12 @@
   · 평균 활성 세션 = Load Profile 의 DB Time(초/초). CPU 비중 = DB CPU ÷ DB Time (둘 다 구간 길이로 가중).
   · Top 이벤트 · Top SQL 의 합계는 **리포트마다 상위 목록에 든 것만** 더한 값이다 — 목록 밖으로 밀린 구간의 값은 빠진다.
 
+  · wait class 는 포그라운드 표(Foreground Wait Class — 세션이 쓴 시간, 더하면 DB Time 에 가깝다)로 본다. 전체 표(Wait Classes by
+    Total Wait Time)는 백그라운드 프로세스의 대기까지 들어 합이 DB Time 을 넘는다 — 포그라운드 표가 없는 리포트만 그것으로(`wait_classes`).
+
 검증 범위: 19c 2노드 RAC(Exadata)의 리포트 한 벌 114장(`AWR_VERIFIED_NOTE`). 11.2.0.3 리포트 5장으로 본 것(2026-12-05): Top 이벤트
-(「Top 5 Timed Foreground Events」) · 대기 클래스(foreground wait class) · 파라미터(init.ora parameters) 표는 summary 문구가 달라
-아직 못 읽고, IO Profile 은 그 판에 없다. 12c 의 문구와 RAC 전체 리포트(awrgrpt)는 아직 못 봤다.
+(「Top 5 Timed Foreground Events」) · 파라미터(init.ora parameters) 표는 summary 문구가 달라 아직 못 읽고, wait class 는 포그라운드 표만
+있어 그것을 읽는다. IO Profile 은 그 판에 없다. 12c 의 문구와 RAC 전체 리포트(awrgrpt)는 아직 못 봤다.
 Exadata 구역 · DB 쪽 cell 통계는 app/perf_awrexa.py 가 읽고 「Exadata」 화면을 만든다.
 DB · LLM 을 쓰지 않는다. 서버는 받은 파일을 남기지 않는다.
 """
@@ -47,8 +50,8 @@ from app.perf_bundle import (
 logger = logging.getLogger(__name__)
 
 AWR_BASIS = "19c AWR HTML 리포트(인스턴스별 awrrpt)"
-AWR_VERIFIED_NOTE = ("19c 2노드 RAC · Exadata 리포트 한 벌(114장)로 확인. 11.2.0.3 리포트 5장은 Top 이벤트 · 대기 클래스 · 파라미터 표의 문구가 달라 "
-                     "아직 못 읽고 IO Profile 은 그 판에 없다. 12c 와 RAC 전체 리포트(awrgrpt)는 미검증")
+AWR_VERIFIED_NOTE = ("19c 2노드 RAC · Exadata 리포트 한 벌(114장)로 확인. 11.2.0.3 리포트 5장은 Top 이벤트 · 파라미터 표의 문구가 달라 "
+                     "아직 못 읽고(wait class 는 포그라운드 표로 읽는다) IO Profile 은 그 판에 없다. 12c 와 RAC 전체 리포트(awrgrpt)는 미검증")
 
 MAX_REPORTS = 3000                              # 한 번에 읽는 리포트 수
 MAX_TOTAL_HTML_BYTES = 4 * 1024 * 1024 * 1024   # 풀어서 읽는 전체(한 장씩 읽고 버린다 — 메모리에 쌓지 않는다)
@@ -421,6 +424,19 @@ def _db_time_s(r: dict) -> float | None:
     return None if r["aas"] is None else r["aas"] * _dur(r)
 
 
+def wait_classes(r: dict) -> tuple[dict[str, dict], str]:
+    """리포트 한 장의 wait class — 세션이 쓴 시간(DB CPU + 대기)을 보는 곳(「대기」 화면 · 두 구간 비교 app/perf_awrcmp.py)이 같이 쓴다.
+    'fg' = Foreground Wait Class: 더하면 DB Time 에 가깝다(오라클이 DB Time 과 대기를 따로 재서 어긋난다 — 그 비율이 리포트의 'Captured Time'.
+    실제 19c 한 벌에서 전체 합으로는 몇 %, 인스턴스 하나 · 리포트 한 장으로는 그보다 크게 어긋난 것도 있었다).
+    'full' = Wait Classes by Total Wait Time: 백그라운드 프로세스의 대기까지 들어 합이 DB Time 을 넘는다(실제 19c 한 벌 — 합성 표본으로는
+    안 보였다) — 포그라운드 표가 없는 리포트만 이것으로. '' = 둘 다 없다. 시간이 빈 줄은 뺀다."""
+    for how, tbl in (("fg", r.get("fgwclass") or {}), ("full", r.get("wclass") or {})):
+        got = {c: v for c, v in tbl.items() if v.get("time") is not None}
+        if got:
+            return got, how
+    return {}, ""
+
+
 # ── 화면 ─────────────────────────────────────────────────────────────
 
 def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> tuple[dict, dict]:
@@ -581,29 +597,55 @@ def _screen_wait(s: AwrSet) -> dict:
             if e["cls"]:
                 cls_of.setdefault(e["event"], e["cls"])
 
+    # wait class 는 포그라운드 표(세션이 쓴 시간)로 쌓는다 — 전체 표는 백그라운드 프로세스의 대기까지 들어 쌓은 높이가 평균 활성 세션을 넘는다
+    # (실제 19c 한 벌에서 본 일). 전체 표의 시간은 합계 표의 「백그라운드 포함」 열로만 보인다.
+    wc_of = {id(r): wait_classes(r) for r in s.reports}
+    FG_SRC, ALL_SRC = "AWR › Foreground Wait Class", "AWR › Wait Classes by Total Wait Time"
     for key in s.keys():
         tag = {"inst": key}
         cells = s.cells(key)
         flat = [r for cell in cells for r in cell]
         dbt = _sum(_db_time_s(r) for r in flat)
+        how = [wc_of[id(r)][1] for r in flat]
+        n_full, n_none = how.count("full"), how.count("")
+        fixes = ([f"포그라운드 표가 없는 리포트 {n_full}장은 전체 표(백그라운드 포함)로 쌓았다 — 그 자리는 평균 활성 세션보다 높게 나온다."] if n_full else []) + \
+                ([f"wait class 표가 없는 리포트 {n_none}장은 빠졌다 — 그 자리는 받은 리포트만 쌓았다."] if n_none else [])
 
-        classes = list(OrderedDict.fromkeys(c for r in flat for c in r["wclass"]))
+        classes = list(OrderedDict.fromkeys(c for r in flat for c in wc_of[id(r)][0]))
         series = []
         for c in classes:
-            data = [_r(_sum(r["wclass"].get(c, {}).get("aas") for r in cell), 3) for cell in cells]
+            data = [_r(_sum(wc_of[id(r)][0][c]["time"] / _dur(r) for r in cell if c in wc_of[id(r)][0] and _dur(r)), 3) for cell in cells]
             if any(data):
                 series.append({"name": c, "data": data, "color": WAIT_COLOR.get(c)})
         if series:
-            panels.append(p_line("Wait class 별 평균 활성 세션", s.labels, series, "세션", ["AWR › Wait Classes by Total Wait Time"], stacked=True, wide=True, tags=tag,
-                                 note="쌓은 높이 = 그 구간의 평균 활성 세션. DB CPU 는 대기가 아니라 CPU 를 쓴 시간이다."))
+            panels.append(p_line("Wait class 별 평균 활성 세션", s.labels, series, "세션", [FG_SRC] + ([ALL_SRC] if n_full else []), stacked=True, wide=True, tags=tag,
+                                 note=" ".join(["쌓은 높이 ≈ 그 구간의 평균 활성 세션 — 세션이 쓴 시간(포그라운드)만 쌓는다. 백그라운드 프로세스의 대기는 "
+                                                "DB Time 에 들지 않아 뺐다. 오라클이 DB Time 과 대기를 따로 재서 높이가 평균 활성 세션과 어긋날 수 있다(그 비율이 "
+                                                "리포트의 'Captured Time … of Total DB time'). DB CPU 는 대기가 아니라 CPU 를 쓴 시간이다.", *fixes])))
+
+        # 「백그라운드 포함」 열 — 포그라운드 표로 더한 리포트 중 전체 표도 있는 것의 전체 표 시간. 포그라운드 시간이 0 이고 백그라운드만 있는 class 도 줄로 낸다
+        both = [r for r in flat if wc_of[id(r)][1] == "fg" and r["wclass"]]
         rows = []
-        for c in classes:
-            tm = _sum(r["wclass"].get(c, {}).get("time") for r in flat)
-            if tm:
-                rows.append([c, _r(tm, 1), _r(tm / dbt * 100, 2) if dbt else None, max((r["wclass"].get(c, {}).get("pct") or 0) for r in flat)])
-        rows.sort(key=lambda x: -(x[1] or 0))
+        for c in OrderedDict.fromkeys(classes + [c for r in both for c in r["wclass"]]):
+            tm = _sum(wc_of[id(r)][0].get(c, {}).get("time") for r in flat)
+            bg = _sum(r["wclass"].get(c, {}).get("time") for r in both) if both else None
+            if not tm and not bg:
+                continue
+            pcts = []
+            for r in flat:
+                v, dt = wc_of[id(r)][0].get(c), _db_time_s(r)
+                if v:
+                    pcts.append(v["pct"] if v.get("pct") is not None else v["time"] / dt * 100 if dt else None)
+            row = [c, _r(tm or 0, 1), _r((tm or 0) / dbt * 100, 2) if dbt else None, _r(max((p for p in pcts if p is not None), default=None), 2)]
+            rows.append(row + ([_r(bg, 1)] if both else []))
+        rows.sort(key=lambda x: (-(x[1] or 0), -(x[4] or 0) if both else 0))
         if rows:
-            panels.append(p_table("Wait class — 구간 합계", ["Wait class", "시간(초)", "DB Time 대비 %", "한 구간 최대 %"], rows, ["AWR › Wait Classes by Total Wait Time"], tags=tag))
+            note = ["시간 = 세션이 쓴 시간(포그라운드 표). DB Time 대비 % 를 더하면 100 과 어긋날 수 있다(오라클이 따로 잰다 — 리포트의 'Captured Time')."]
+            if both:
+                note.append("백그라운드 포함 = 전체 표(Wait Classes by Total Wait Time)의 시간 — 두 열의 차이가 백그라운드 프로세스(로그 · DB 쓰기 등)의 대기다"
+                            + (f"(두 표가 다 있는 리포트 {len(both)}장의 합)." if len(both) < len(flat) else "."))
+            panels.append(p_table("Wait class — 구간 합계", ["Wait class", "시간(초)", "DB Time 대비 %", "한 구간 최대 %"] + (["백그라운드 포함(초)"] if both else []), rows,
+                                  [FG_SRC] + ([ALL_SRC] if both or n_full else []), note=" ".join(note + fixes), tags=tag))
 
         agg: dict[str, dict] = {}
         for r in flat:

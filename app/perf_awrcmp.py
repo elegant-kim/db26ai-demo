@@ -22,7 +22,17 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from app.perf_awrset import MAX_FG_EVENTS, MAX_REPORTS, MAX_SQL_ROWS, AwrSet, _db_time_s, _dur, _key_label, _r
+from app.perf_awrset import (
+    MAX_FG_EVENTS,
+    MAX_REPORTS,
+    MAX_SQL_ROWS,
+    AwrSet,
+    _db_time_s,
+    _dur,
+    _key_label,
+    _r,
+    wait_classes,
+)
 from app.perf_bundle import BundleError, _span, p_line, p_stats, p_table
 
 INPUT_VERSION = 1
@@ -89,13 +99,12 @@ def compare_input(s: AwrSet) -> dict | None:
             if e["cls"]:
                 ev_cls.setdefault(e["event"], e["cls"])
         # 시간 구성은 포그라운드 표로 — 전체 표(Wait Classes by Total Wait Time)는 백그라운드 프로세스의 대기까지 들어 합이 DB Time 을 넘는다
-        # (실제 19c 리포트에서 본 일 — 합성 표본으로는 안 보였다). 포그라운드 표가 없는 리포트만 전체 표로, 표시를 남긴다.
-        fg = {c: v["time"] for c, v in (r.get("fgwclass") or {}).items() if v.get("time") is not None}
-        full = {c: v["time"] for c, v in r["wclass"].items() if v.get("time") is not None}
-        wc = {c: round(t, 3) for c, t in (fg or full).items()}
+        # (실제 19c 리포트에서 본 일 — 합성 표본으로는 안 보였다). 포그라운드 표가 없는 리포트만 전체 표로, 표시를 남긴다. 고르는 규칙은 「대기」 화면과 하나다.
+        got, how = wait_classes(r)
+        wc = {c: round(v["time"], 3) for c, v in got.items()}
         if "DB CPU" not in wc and r["cpu"] is not None:      # 표에 DB CPU 줄이 없으면 Load Profile 의 값으로
             wc["DB CPU"] = round(r["cpu"] * sec, 3)
-        wsrc = {} if fg else {"wa": 1} if full else {"wn": 1}      # wa = 전체 표를 썼다 · wn = wait class 표가 없다(DB CPU 만)
+        wsrc = {"fg": {}, "full": {"wa": 1}}.get(how, {"wn": 1})      # wa = 전체 표를 썼다 · wn = wait class 표가 없다(DB CPU 만)
         sql: dict[str, list] = {}
         for q in r["sql_elapsed"]:
             el = q["elapsed"] if q["elapsed"] is not None else q["value"]
@@ -428,7 +437,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
             for c in classes if max(A["wc"].get(c) or 0, B["wc"].get(c) or 0) >= MIN_AAS]      # 두 구간 모두 0 인 class(Queueing …)는 뺀다
     body.sort(key=lambda x: -(x[3] or 0))
     panels.append(p_table("시간 구성 — 정상 대 문제", ["항목", "정상(세션)", "문제(세션)", "차이", "배율", "정상 중 %", "문제 중 %"], rows + body, src_wc, tags=tag,
-                          note="늘어난 순. 세션 = 평균 활성 세션(초/초), 배율 = 문제 ÷ 정상, % = DB Time 대비. 항목의 합은 DB Time 과 거의 같고 몇 % 어긋날 수 있다 — "
+                          note="늘어난 순. 세션 = 평균 활성 세션(초/초), 배율 = 문제 ÷ 정상, % = DB Time 대비. 항목의 합은 DB Time 에 가깝지만 어긋날 수 있다 — "
                                "DB Time 과 대기 시간을 오라클이 따로 재기 때문이다(리포트의 Foreground Wait Class 위에 적힌 'Captured Time … of Total DB time' 이 "
                                "그 비율). 두 구간 모두 거의 0 인 class 는 뺐다."))
 

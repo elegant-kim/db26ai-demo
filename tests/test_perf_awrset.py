@@ -5,12 +5,15 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from app.perf_awr_sample import MISSING, build_sample_awr_zip, build_sample_reports
 from app.perf_awrset import (
     AwrSet,
+    _db_time_s,
+    _dur,
     _ms,
     _n,
     _time,
@@ -18,6 +21,7 @@ from app.perf_awrset import (
     parse_awr_files,
     parse_awr_zip,
     read_report,
+    wait_classes,
 )
 from app.perf_bundle import BundleError
 from app.perf_intake import analyze_upload
@@ -199,6 +203,78 @@ class TestView:
     def test_호스트_CPU_요약(self, view):
         rows = _panel(_screen(view, "os"), "호스트 CPU — 인스턴스별")["rows"]
         assert rows[0][0] == "DEMODB1" and rows[0][2] >= 80 and rows[0][4] >= 1 and rows[1][4] == 0
+
+
+class TestWaitScreen:
+    """「대기」 화면의 wait class 는 포그라운드 표(세션이 쓴 시간)로 — 전체 표는 백그라운드 프로세스의 대기까지 들어 쌓은 높이가 평균 활성
+    세션을 넘는다(실제 19c 한 벌에서 본 일). 하루치 표본도 전체 표에만 백그라운드 몫을 더해 실제 리포트처럼 두 표가 갈린다."""
+    FG = re.compile(r'<h3 class="awr">Foreground Wait Class</h3>\s*<table[^>]*foreground wait class statistics.*?</table>', re.S)
+    ALL = re.compile(r'<h3 class="awr">Wait Classes by Total Wait Time</h3>\s*<table[^>]*ordered by total wait time.*?</table>', re.S)
+
+    def _cut(self, reports, cut, pick=lambda n: True):
+        out, k = [], 0
+        for n, h in reports:
+            if pick(n):
+                for rx in cut:
+                    h, m = rx.subn("", h)
+                    assert m == 1
+                k += 1
+            out.append((n, h))
+        return _screen(parse_awr_files(out), "wait"), k
+
+    def test_표_고르기(self):
+        fg = {"DB CPU": {"time": 1.0, "pct": 50.0}}
+        full = {"DB CPU": {"time": 1.0, "pct": 50.0}, "System I/O": {"time": 3.0, "pct": None}}
+        assert wait_classes({"fgwclass": fg, "wclass": full}) == (fg, "fg")
+        assert wait_classes({"fgwclass": {}, "wclass": full}) == (full, "full")
+        assert wait_classes({"fgwclass": {"Other": {"time": None, "pct": None}}, "wclass": {}}) == ({}, "")
+
+    def test_표본의_두_표는_실제처럼_갈린다(self, reports):
+        for r in (read_report(n, h) for n, h in reports):
+            dbt = _db_time_s(r)
+            assert sum(v["time"] for v in r["fgwclass"].values()) == pytest.approx(dbt, rel=0.01)
+            assert sum(v["time"] for v in r["wclass"].values()) > dbt * 1.005
+            assert wait_classes(r)[1] == "fg"
+
+    def test_쌓은_높이는_DB_Time_나누기_길이(self, view, reports):
+        s = AwrSet([r for r in (read_report(n, h) for n, h in reports) if r])
+        for key in s.keys():
+            p = _panel(_screen(view, "wait"), "Wait class 별 평균 활성 세션", inst=key)
+            assert p["src"] == ["AWR › Foreground Wait Class"] and "포그라운드" in p["note"]
+            for i, cell in enumerate(s.cells(key)):
+                if cell:
+                    want = sum(_db_time_s(r) / _dur(r) for r in cell)
+                    # 계열마다 소수 셋째 자리로 반올림해 보낸다 — class 가 열 개 남짓이면 합이 0.005 쯤 흔들린다(새벽의 작은 값에서 1% 를 넘는다)
+                    assert sum(x["data"][i] or 0 for x in p["series"]) == pytest.approx(want, rel=0.01, abs=0.006), (key, p["labels"][i])
+
+    def test_백그라운드_포함_열(self, view):
+        t = _panel(_screen(view, "wait"), "Wait class — 구간 합계", inst="00")
+        assert t["columns"][-1] == "백그라운드 포함(초)" and "AWR › Wait Classes by Total Wait Time" in t["src"]
+        rows = {r[0]: r for r in t["rows"]}
+        assert rows["System I/O"][4] > rows["System I/O"][1] * 2 and rows["Other"][4] > rows["Other"][1]
+        assert rows["DB CPU"][4] == rows["DB CPU"][1] and rows["User I/O"][4] == rows["User I/O"][1]
+        assert sum(r[2] for r in t["rows"]) == pytest.approx(100, abs=1), "DB Time 대비 % 를 더하면 100 — 표본은 그렇게 만들었다"
+
+    def test_포그라운드_표가_없으면_전체_표로_쌓고_적는다(self, reports):
+        w, k = self._cut(reports, [self.FG], lambda n: "_INST_1_" in n)
+        p = _panel(w, "Wait class 별 평균 활성 세션", inst="01")
+        assert f"포그라운드 표가 없는 리포트 {k}장은 전체 표" in p["note"] and "AWR › Wait Classes by Total Wait Time" in p["src"]
+        assert "포그라운드 표가 없는" not in _panel(w, "Wait class 별 평균 활성 세션", inst="02")["note"]
+        assert "백그라운드 포함(초)" not in _panel(w, "Wait class — 구간 합계", inst="01")["columns"], "전체 표로 쌓은 리포트뿐이면 같은 값이라 열을 내지 않는다"
+        both = sum(1 for n, _ in reports if "_INST_2_" in n)
+        assert f"두 표가 다 있는 리포트 {both}장의 합" in _panel(w, "Wait class — 구간 합계", inst="00")["note"]
+
+    def test_전체_표가_없으면_포그라운드만(self, reports):
+        """11g 리포트가 그렇다 — 전체 표의 summary 문구가 달라 읽지 못하고 포그라운드 표만 있다."""
+        w, _ = self._cut(reports, [self.ALL])
+        t = _panel(w, "Wait class — 구간 합계", inst="00")
+        assert t["columns"] == ["Wait class", "시간(초)", "DB Time 대비 %", "한 구간 최대 %"] and t["src"] == ["AWR › Foreground Wait Class"]
+        assert _panel(w, "Wait class 별 평균 활성 세션", inst="00")["series"]
+
+    def test_둘_다_없으면_빠지고_적는다(self, reports):
+        w, k = self._cut(reports, [self.FG, self.ALL], lambda n: "_INST_2_" in n)
+        assert f"wait class 표가 없는 리포트 {k}장은 빠졌다" in _panel(w, "Wait class 별 평균 활성 세션", inst="00")["note"]
+        assert not any(p.get("title") == "Wait class 별 평균 활성 세션" and p["tags"].get("inst") == "02" for p in w["panels"])
 
 
 class TestIntake:

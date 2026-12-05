@@ -362,7 +362,8 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
     base_aas = 업무량(트랜잭션 · 호출 수를 정하는 평균 활성 세션 — 사고로 는 시간은 빼고), sql_extra = {SQL ID: (더 든 평균 활성 세션, %CPU)},
     sql_per = {SQL ID: 건당 초} — 실행 횟수를 구간끼리 견줄 SQL 의 건당을 고정한다(난수는 그대로 꺼내 다른 값이 바뀌지 않게),
     bg = {wait class: 평균 활성 세션} — 백그라운드 프로세스의 대기. 전체 표(Wait Classes by Total Wait Time)에만 더한다 — DB Time 에도
-    포그라운드 표(Foreground Wait Class)에도 들지 않는다(실제 리포트에서 전체 표의 합이 DB Time 을 넘는 까닭)."""
+    포그라운드 표(Foreground Wait Class)에도 들지 않는다(실제 리포트에서 전체 표의 합이 DB Time 을 넘는 까닭). 주지 않으면 트랜잭션 수를
+    따라가는 값(로그 · DB 쓰기는 일한 만큼 는다) — 2026-12-05 까지 하루치 표본은 두 표가 같은 숫자였다."""
     name, host = INSTS[inst]
     begin = start + timedelta(hours=h)
     end = begin + timedelta(hours=1, seconds=rng.randint(-8, 8))
@@ -374,6 +375,8 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
     day_w = max(0.05, ((aas if base_aas is None else base_aas) - 0.6) / 9.0)
     batch_w = 1.0 if 1 <= h <= 3 else 0.0
     tx = 40 + 900 * day_w + 20 * batch_w
+    if bg is None:
+        bg = {"System I/O": 0.04 + 0.0004 * tx + 0.15 * batch_w, "Other": 0.02}      # 난수를 쓰지 않는다 — 다른 값이 그대로
     fmt = "%d-%b-%y %H:%M:%S"
     busy = min(97.0, (cpu * 1.25 + 0.5) / CORES * 100 + 4)
 
@@ -412,7 +415,7 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
     top = [["DB CPU", "", _c(cpu * el_s, 1), "", f"{cpu / aas * 100:.1f}", ""]] + [[e, _c(w), _c(t, 1), _wait(ms), f"{pct:.1f}", c] for e, c, w, t, ms, pct in ev_rows[:9]]
     p.append(_tbl("This table displays top 10 wait events by total wait time", ["Event", "Waits", "Total Wait Time (sec)", "Avg Wait", "% DB time", "Wait Class"], top,
                   "Top 10 Foreground Events by Total Wait Time"))
-    wc = sorted(((c, rate[c] + (bg or {}).get(c, 0.0)) for c in CLASSES), key=lambda x: -x[1])
+    wc = sorted(((c, rate[c] + bg.get(c, 0.0)) for c in CLASSES), key=lambda x: -x[1])
     p.append(_tbl("This table displays wait class statistics ordered by total wait time",
                   ["Wait Class", "Waits", "Total Wait Time (sec)", "Avg Wait Time", "% DB time", "Avg Active Sessions"],
                   [[c, "" if c == "DB CPU" else _c(v * el_s * 900), _c(v * el_s), "" if c == "DB CPU" else "1.10ms", f"{v / aas * 100:.1f}", f"{v:.1f}"] for c, v in wc],
