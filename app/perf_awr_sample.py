@@ -354,16 +354,24 @@ def _exa_cell(h: int, rates: dict, seed: int) -> str:
     return "".join(out)
 
 
-def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_html: str = "") -> tuple[str, str]:
+def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_html: str = "", *, start: datetime = START, snap0: int = 1001,
+            events: list = EVENTS, sqls: list = SQLS, params: list = PARAMS, base_aas: float | None = None,
+            sql_extra: dict[str, tuple[float, float]] | None = None, sql_per: dict[str, float] | None = None,
+            bg: dict[str, float] | None = None) -> tuple[str, str]:
+    """리포트 한 장. 뒤의 이름 붙은 값은 급한 AWR 표본(build_urgent_reports)이 쓴다 — 하루치 표본은 기본값 그대로(같은 씨앗이면 같은 바이트).
+    base_aas = 업무량(트랜잭션 · 호출 수를 정하는 평균 활성 세션 — 사고로 는 시간은 빼고), sql_extra = {SQL ID: (더 든 평균 활성 세션, %CPU)},
+    sql_per = {SQL ID: 건당 초} — 실행 횟수를 구간끼리 견줄 SQL 의 건당을 고정한다(난수는 그대로 꺼내 다른 값이 바뀌지 않게),
+    bg = {wait class: 평균 활성 세션} — 백그라운드 프로세스의 대기. 전체 표(Wait Classes by Total Wait Time)에만 더한다 — DB Time 에도
+    포그라운드 표(Foreground Wait Class)에도 들지 않는다(실제 리포트에서 전체 표의 합이 DB Time 을 넘는 까닭)."""
     name, host = INSTS[inst]
-    begin = START + timedelta(hours=h)
+    begin = start + timedelta(hours=h)
     end = begin + timedelta(hours=1, seconds=rng.randint(-8, 8))
     el_s = (end - begin).total_seconds()
-    snap = 1001 + h
+    snap = snap0 + h
     aas = sum(rate.values())
     cpu = rate["DB CPU"]
     dbt_s = aas * el_s
-    day_w = max(0.05, (aas - 0.6) / 9.0)
+    day_w = max(0.05, ((aas if base_aas is None else base_aas) - 0.6) / 9.0)
     batch_w = 1.0 if 1 <= h <= 3 else 0.0
     tx = 40 + 900 * day_w + 20 * batch_w
     fmt = "%d-%b-%y %H:%M:%S"
@@ -392,7 +400,7 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
                   [[k, _c(v, nd), _c(v / tx, 2), "0.00", "0.00"] for k, v, nd in lp], "Load Profile"))
 
     ev_rows = []
-    for ev, cls, share, ms in EVENTS:
+    for ev, cls, share, ms in events:
         t = rate[cls] * share * el_s
         ms = ms * rng.uniform(0.9, 1.15) * (1.6 if cls == "User I/O" and batch_w else 1.0)
         ev_rows.append((ev, cls, t / (ms / 1000), t, ms, t / dbt_s * 100))
@@ -404,11 +412,15 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
     top = [["DB CPU", "", _c(cpu * el_s, 1), "", f"{cpu / aas * 100:.1f}", ""]] + [[e, _c(w), _c(t, 1), _wait(ms), f"{pct:.1f}", c] for e, c, w, t, ms, pct in ev_rows[:9]]
     p.append(_tbl("This table displays top 10 wait events by total wait time", ["Event", "Waits", "Total Wait Time (sec)", "Avg Wait", "% DB time", "Wait Class"], top,
                   "Top 10 Foreground Events by Total Wait Time"))
-    wc = sorted(((c, rate[c]) for c in CLASSES), key=lambda x: -x[1])
+    wc = sorted(((c, rate[c] + (bg or {}).get(c, 0.0)) for c in CLASSES), key=lambda x: -x[1])
     p.append(_tbl("This table displays wait class statistics ordered by total wait time",
                   ["Wait Class", "Waits", "Total Wait Time (sec)", "Avg Wait Time", "% DB time", "Avg Active Sessions"],
                   [[c, "" if c == "DB CPU" else _c(v * el_s * 900), _c(v * el_s), "" if c == "DB CPU" else "1.10ms", f"{v / aas * 100:.1f}", f"{v:.1f}"] for c, v in wc],
                   "Wait Classes by Total Wait Time"))
+    fg_wc = sorted(((c, rate[c]) for c in CLASSES), key=lambda x: -x[1])
+    p.append(_tbl("This table displays foreground wait class statistics", ["Wait Class", "Waits", "%Time -outs", "Total Wait Time (s)", "Avg wait", "%DB time"],
+                  [[c, "" if c == "DB CPU" else _c(v * el_s * 900), "" if c == "DB CPU" else "0", _c(v * el_s), "" if c == "DB CPU" else "1.10ms", f"{v / aas * 100:.1f}"]
+                   for c, v in fg_wc], "Foreground Wait Class"))
     p.append(_tbl("This table displays system load statistics", ["CPUs", "Cores", "Sockets", "Load Average Begin", "Load Average End", "%User", "%System", "%WIO", "%Idle"],
                   [[CORES * 2, CORES, 2, f"{cpu * 1.1 + 0.4:.2f}", f"{cpu * 1.2 + 0.5:.2f}", f"{busy * 0.82:.1f}", f"{busy * 0.18:.1f}", f"{0.1 + 1.5 * batch_w:.1f}", f"{100 - busy:.1f}"]], "Host CPU"))
     p.append(_tbl("This table displays CPU usage and wait statistics", ["%Total CPU", "%Busy CPU", "%DB time waiting for CPU (Resource Manager)"],
@@ -429,12 +441,18 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
                   [[e, _c(w), "", _c(t), _wait(ms), f"{w / (tx * el_s):.2f}", f"{pct:.2f}"] for e, _c2, w, t, ms, pct in ev_rows], "Foreground Wait Events"))
 
     sq = []
-    for sid, mod, text, dw, bw, cpu_pct in SQLS:
+    for sid, mod, text, dw, bw, cpu_pct in sqls:
         el = (dw * day_w + bw * batch_w) * el_s * 0.11 * rng.uniform(0.85, 1.15) * (1.0 if inst == 1 else 0.3)
         if el < 5:
             continue          # 상위 목록에 못 든 구간 — 실제 리포트에서도 그 자리는 비어 있다
         per = 0.004 * (1 + 2 * rng.random()) if mod.startswith("JDBC") else el
-        sq.append((sid, mod, text, el, max(1, round(el / per)), cpu_pct * rng.uniform(0.96, 1.0)))
+        if sql_per and sid in sql_per:
+            per = sql_per[sid]
+        execs = max(1, round(el / per))
+        if sql_extra and sid in sql_extra:      # 실행 횟수는 그대로인데 시간이 더 든다 — 실행계획이 바뀐 SQL
+            add, cpu_pct = sql_extra[sid]
+            el += add * el_s
+        sq.append((sid, mod, text, el, execs, cpu_pct * rng.uniform(0.96, 1.0)))
     sq.sort(key=lambda r: -r[3])
     p.append(_tbl("This table displays top SQL by elapsed time", ["Elapsed Time (s)", "Executions", "Elapsed Time per Exec (s)", "%Total", "%CPU", "%IO", "SQL Id", "SQL Module", "SQL Text"],
                   [[_c(el, 2), _c(ex), _c(el / ex, 2), f"{el / dbt_s * 100:.2f}", f"{cp:.2f}", f"{max(0.0, 96 - cp):.2f}", sid, mod, text[:40]] for sid, mod, text, el, ex, cp in sq],
@@ -456,7 +474,7 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
         rows.append([name, _c(total), _c(per_s, 2), _c(per_s / tx, 2)])
     p.append(_tbl("This table displays Instance activity statistics. For each instance, activity total, activity per second, and activity per transaction are displayed",
                   ["Statistic", "Total", "per Second", "per Trans"], rows, "Instance Activity Stats"))
-    sql_of = {q[0]: q for q in SQLS}
+    sql_of = {q[0]: q for q in sqls}
     off = []
     for sid, f, execs in ((("5h3x0j8w6m1dq", 0.55, 1), ("9c1t6v4p2r0ks", 0.3, 1)) if batch_w else (("1b7g4s9e2u6zn", 0.5, int(tx * el_s * 0.02)), ("8d5a2k7c3v9fy", 0.25, 3))):
         e = x["eligible"] * el_s * f / GB
@@ -469,7 +487,7 @@ def _report(inst: int, h: int, rate: dict[str, float], rng: random.Random, cell_
                   ["Offload Elig (GB)", "Inter connect(GB)", "Uncompress (GB)", "%Ret SS", "Executions", "%Cell Eff", "%Total", "SQL Id", "SQL Module", "SQL Text"],
                   off, "SQL ordered by Offload Eligible Bytes"))
     p.append(_tbl("This table displays name and value of the modified initialization parameters", ["Parameter Name", "Begin value", "End value (if different)"],
-                  [[k, v, ""] for k, v in PARAMS], "init.ora Parameters"))
+                  [[k, v, ""] for k, v in params], "init.ora Parameters"))
     if cell_html:
         p.append('<h2 class="awr">Exadata Configuration and Statistics</h2>\n' + cell_html)
     p.append("</body></html>\n")
@@ -483,6 +501,63 @@ def build_sample_reports(seed: int = 26) -> list[tuple[str, str]]:
     rng = random.Random(seed + 1)
     cells = {h: _exa_cell(h, rates, seed) for h in range(HOURS)}       # 셀 쪽 표는 시간마다 하나 — 두 인스턴스의 리포트에 같은 것
     return [_report(inst, h, rates[inst, h], rng, cells[h]) for h in range(HOURS) for inst in INSTS if (inst, h) not in MISSING]
+
+
+# ── 급한 AWR 분석 표본 (2026-12-05) ─────────────────────────────────────
+# 이야기(지어낸 것): 11/24(화) 오전부터 주문 조회 화면이 느려졌다. 같은 요일 지난주(11/17) 같은 시각과 견준다 — 받을 때 문제 구간 ·
+# 정상 구간을 폴더로 나눠 받았다(0.수집-가이드의 안내 그대로). 문제 구간에서 바뀐 것: 주문 조회 SQL(7k2m9qz1x4c8a)의 실행 횟수는
+# 그대로인데 한 번에 드는 시간이 길어졌다 — 인덱스 대신 전체를 읽어 cell multiblock physical read 가 새로 보이고 User I/O 가 는다.
+# 그 사이 optimizer_index_cost_adj 가 바뀌었고, 월간 매출을 보는 임시 조회가 하나 새로 돈다. 읽는 쪽: app/perf_awrcmp.py(두 구간 비교).
+URGENT_PERIODS = (           # (폴더, 그날 0시, 첫 스냅샷 번호 — 한 주 뒤면 168개 뒤) — 시간은 URGENT_HOURS
+    ("정상구간_1117", datetime(2026, 11, 17, 0, 0, 9), 3001, False),
+    ("문제구간_1124", datetime(2026, 11, 24, 0, 0, 14), 3001 + 7 * 24, True),
+)
+URGENT_HOURS = (10, 11)
+URGENT_SQL = "7k2m9qz1x4c8a"
+URGENT_NEW_SQL = ("2v6c9w1k8d4mz", "SQL Developer", "SELECT /* 월간 매출 확인 */ s.region, SUM(s.amt) FROM sales s WHERE s.sale_dt >= :1", 1.2, 0.0, 22)
+URGENT_PARAM = ("optimizer_index_cost_adj", "400")
+URGENT_BG = {"System I/O": 0.35, "Other": 0.08}      # 백그라운드(로그 · DB 쓰기)의 대기 — 전체 wait class 표에만. 두 구간 비교는 포그라운드 표를 써야 DB Time 과 맞는다
+URGENT_EVENTS = [            # 문제 구간 — User I/O 의 몫이 전체 읽기 쪽으로 옮겨 간다
+    ("cell single block physical read", "User I/O", 0.18, 0.24), ("cell multiblock physical read", "User I/O", 0.70, 1.35),
+    ("cell smart table scan", "User I/O", 0.08, 0.95), ("direct path read", "User I/O", 0.04, 0.62),
+] + [e for e in EVENTS if e[1] != "User I/O"]
+
+
+def _day_rate(day: float, j) -> dict[str, float]:
+    """낮 시간의 wait class 별 평균 활성 세션 — _rates 와 같은 식(배치 없음)."""
+    return {"DB CPU": 0.78 * day * j(), "User I/O": 0.07 * day * j(), "System I/O": 0.05 * j(), "Commit": 0.04 * day * j(),
+            "Cluster": 0.05 * day * j(), "Application": 0.01 * day * j(), "Concurrency": 0.02 * day * j(), "Network": 0.005 * day * j(),
+            "Other": 0.01 * j(), "Administrative": 0.0, "Configuration": 0.0, "Queueing": 0.0}
+
+
+def build_urgent_reports(seed: int = 27) -> list[tuple[str, str]]:
+    """(폴더/파일 이름, HTML) 목록 — 정상 구간 4장 · 문제 구간 4장(인스턴스 2개 × 1시간 구간 2개)."""
+    rng = random.Random(seed)
+
+    def j():
+        return rng.uniform(0.95, 1.05)
+    out = []
+    for folder, start, snap0, bad in URGENT_PERIODS:
+        rates: dict[tuple[int, int], dict[str, float]] = {}
+        base: dict[tuple[int, int], float] = {}
+        for inst in INSTS:
+            for h in URGENT_HOURS:
+                r = _day_rate((0.6 + 9.0 * math.exp(-((h - 13.5) ** 2) / 14)) * (1.0 if inst == 1 else 0.3), j)
+                base[inst, h] = sum(r.values())
+                if bad:                                   # 그 SQL 하나가 더 쓰는 시간 — 대부분 I/O, 조금 CPU
+                    r["User I/O"] += (3.2 if inst == 1 else 0.9) * j()
+                    r["DB CPU"] += (0.7 if inst == 1 else 0.2) * j()
+                rates[inst, h] = r
+        cells = {h: _exa_cell(h, rates, seed) for h in URGENT_HOURS}
+        for h in URGENT_HOURS:
+            for inst in INSTS:
+                kw: dict = {"start": start, "snap0": snap0, "sql_per": {URGENT_SQL: 0.006}, "bg": URGENT_BG}
+                if bad:
+                    kw.update(events=URGENT_EVENTS, sqls=SQLS + [URGENT_NEW_SQL], params=PARAMS + [URGENT_PARAM], base_aas=base[inst, h],
+                              sql_extra={URGENT_SQL: (sum(rates[inst, h].values()) - base[inst, h], 31.0)})
+                fname, html = _report(inst, h, rates[inst, h], rng, cells[h], **kw)
+                out.append((f"{folder}/{fname}", html))
+    return out
 
 
 def build_sample_awr_zip(seed: int = 26) -> bytes:

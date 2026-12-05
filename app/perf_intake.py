@@ -113,18 +113,20 @@ class _Collector:
         self.csvs = 0
         self.seen = 0
 
-    def add(self, name: str, src: Source, depth: int = 0, group: str = "") -> None:
+    def add(self, name: str, src: Source, depth: int = 0, group: str = "", where: str = "") -> None:
+        """`where` = 이 파일을 담은 zip 의 경로(맨 위 파일은 빈 값). 그것까지 붙인 경로로 AWR 리포트의 폴더를 안다 — 두 구간 비교가 폴더로 구간을 가른다."""
         path = name.replace("\\", "/")
         base = path.rsplit("/", 1)[-1]
         low = base.lower()
         if not base or low in _JUNK or base.startswith("._") or "__MACOSX/" in path:
             return
+        full = f"{where}/{path}" if where else path
         if low.endswith(".zip"):              # zip 은 그릇 — 안의 파일을 센다
-            self._zip(base, src, depth)
+            self._zip(base, src, depth, full)
             return
         self.seen += 1
         if low.endswith(_HTML):
-            self.awr.add(base, _read(src, MAX_FILE_BYTES))
+            self.awr.add(full, _read(src, MAX_FILE_BYTES))
         elif low.endswith(".json"):
             data = _read(src, MAX_JSON_BYTES)
             if len(data) > MAX_JSON_BYTES:
@@ -145,7 +147,7 @@ class _Collector:
             else:
                 self.sar.add(base, data)
 
-    def _zip(self, base: str, src: Source, depth: int) -> None:
+    def _zip(self, base: str, src: Source, depth: int, where: str = "") -> None:
         if depth >= MAX_DEPTH:
             self.skipped.append((base, "zip 안의 zip 안의 zip — 두 겹까지만 연다"))
             return
@@ -174,11 +176,11 @@ class _Collector:
                         self.skipped.append((n, "zip 안의 zip 이 너무 크다"))
                         continue
                     try:
-                        self._zip(f"{base}/{n.rsplit('/', 1)[-1]}", tmp, depth + 1)
+                        self._zip(f"{base}/{n.rsplit('/', 1)[-1]}", tmp, depth + 1, f"{where or base}/{n}")
                     finally:
                         tmp.close()
                 else:
-                    self.add(n, fh, depth, group=base)
+                    self.add(n, fh, depth, group=base, where=where or base)
 
     # ── 화면 만들기 ──
     def build(self) -> dict:
@@ -264,7 +266,10 @@ def combine(parts: list[dict], skipped: list[tuple[str, str]], files: int) -> di
         "skipped": len(skipped) + int(awr_m.get("skipped") or 0), "files": files, "files_with_data": max(files - len(skipped), 0),
         "parser_basis": " · ".join(BASIS[k][0] for k in kinds), "verified_note": " / ".join(BASIS[k][1] for k in kinds),
     })
-    return {"meta": meta, "screens": [s for s in screens if s["id"] == "overview" or s["panels"]]}
+    out = {"meta": meta, "screens": [s for s in screens if s["id"] == "overview" or s["panels"]]}
+    if by.get("awr", {}).get("compare_input"):          # 두 구간 비교의 재료(AWR) — 구간을 바꾸면 되돌아온다
+        out["compare_input"] = by["awr"]["compare_input"]
+    return out
 
 
 # ── 입구 ─────────────────────────────────────────────────────────────

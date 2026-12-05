@@ -41,6 +41,8 @@ const labels = computed(() => {
 })
 const single = computed(() => (props.panel.type === 'line' || props.panel.type === 'bar') && props.panel.series.length === 1)
 const statValue = (v: string | number) => (typeof v === 'number' ? fmtNum(v, 2) : v)
+// 긴 값(SQL ID · "10.80 → 11.86")은 한 단계 작게 — 여섯 칸 줄의 카드 하나에 24px 로 12자 남짓이 들어간다
+const statSize = (v: string | number) => (String(statValue(v)).length > 12 ? 'md' : 'lg')
 // 제목 붙은 줄(정기 점검 개요 — 자료마다 한 줄)은 칸 수를 하나로 맞춘다: 줄마다 항목 수가 달라도(AWR 5 · sar 6 · EXAchk 2) 카드가 같은 자리에 선다
 const statCols = computed(() => (props.panel.type === 'stats' && (props.panel.title || props.panel.items.length > 5) ? 'xl:grid-cols-6' : 'xl:grid-cols-5'))
 </script>
@@ -49,7 +51,7 @@ const statCols = computed(() => (props.panel.type === 'stats' && (props.panel.ti
   <div v-if="panel.type === 'stats'" class="flex flex-col lg:flex-row gap-x-4 gap-y-1.5">
     <div v-if="panel.title" class="lg:w-28 shrink-0 lg:pt-3 text-xs font-semibold" style="color: var(--text-muted);">{{ panel.title }}</div>
     <div class="grid gap-3 grid-cols-2 md:grid-cols-4 grow" :class="statCols">
-      <Stat v-for="s in panel.items" :key="s.label" :label="s.label" :value="statValue(s.value)" :hint="s.hint" />
+      <Stat v-for="s in panel.items" :key="s.label" :label="s.label" :value="statValue(s.value)" :hint="s.hint" :size="statSize(s.value)" />
     </div>
   </div>
   <Card v-else :title="panel.title" compact>

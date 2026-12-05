@@ -32,9 +32,8 @@ export const PERF_TABS: PerfTabDef[] = [
   },
   {
     id: 'analyze', label: '1.분석', icon: Activity, phase: 0,
-    desc: '받은 자료를 넣으면 시간 흐름으로 풀어 봅니다 — AWR 리포트 여러 장(Exadata 면 스마트 스캔 · 셀까지) · 서버 자원 로그(sar.sh) · EXAchk 결과를 같이 넣으면 정기 점검 한 벌이 한 화면에 모입니다(AWR 수집 결과 csv.zip 은 따로). 종류는 알아서 구분하고, LLM 을 거치지 않습니다.',
+    desc: '받은 자료를 넣으면 시간 흐름으로 풀어 봅니다 — AWR 리포트 여러 장(Exadata 면 스마트 스캔 · 셀까지) · 서버 자원 로그(sar.sh) · EXAchk 결과를 같이 넣으면 정기 점검 한 벌이 한 화면에 모입니다(AWR 수집 결과 csv.zip 은 따로). 급한 AWR 분석은 문제 구간과 정상 구간을 「두 구간 비교」 로 나란히 봅니다. 종류는 알아서 구분하고, LLM 을 거치지 않습니다.',
     items: [
-      { name: '두 구간 비교', desc: '문제 구간 대 정상 구간 — 지표별 증감과 새로 나타난 SQL · 대기 이벤트(급한 AWR 분석의 핵심)' },
       { name: '외부 프로그램 결과 가져오기', desc: '사내 PC 에서 도는 분석 프로그램이 뽑은 CSV 를 받아 같은 화면 · 같은 진단결과 · 같은 보고서로 잇는다. 그 프로그램이 읽는 옛 버전 AWR · Statspack · ExaWatcher · OSWatcher 까지 받게 된다 — CSV 한 벌을 보고 만든다' },
     ],
   },

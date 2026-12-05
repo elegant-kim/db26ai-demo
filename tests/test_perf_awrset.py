@@ -119,7 +119,7 @@ class TestSet:
 
 class TestView:
     def test_화면과_JSON_직렬화(self, view):
-        assert [s["id"] for s in view["screens"]] == ["overview", "load", "wait", "sql", "sqltrack", "os", "exadata"]
+        assert [s["id"] for s in view["screens"]] == ["overview", "compare", "load", "wait", "sql", "sqltrack", "os", "exadata"]
         m = view["meta"]
         assert (m["kind"], m["db_name"], m["instances"], m["reports"], m["skipped"]) == ("awrhtml", "DEMODB", ["1", "2"], 47, 0)
         assert m["begin"] == "2026-11-10 00:00" and m["end"] == "2026-11-11 00:00"

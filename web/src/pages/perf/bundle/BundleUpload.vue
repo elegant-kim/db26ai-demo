@@ -4,7 +4,7 @@
  *  ① 이 Mac에서 분석: 정기 점검 한 벌(AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과 — 파일 · 폴더 · zip 그대로, 섞어서) 또는
  *     AWR 수집 결과(csv.zip). 종류는 서버가 알아본다. 자료 올리기가 꺼진 서버(운영)에서는 잠겨 있다 — 고객 자료는 로컬에서만 다룬다.
  *  ② 외부 프로그램 결과 가져오기: 사내 PC 의 분석 프로그램이 만든 결과 — 프로그램을 확보한 뒤 만든다(자리만).
- *  ③ 표본으로 보기: 지어낸 숫자의 묶음 — 정기 점검 한 벌 · AWR 리포트만 · csv.zip.
+ *  ③ 표본으로 보기: 지어낸 숫자의 묶음 — 정기 점검 한 벌 · AWR 리포트만 · 급한 AWR 분석(정상 · 문제 구간) · csv.zip.
  */
 import { ref } from 'vue'
 import { UploadCloud, FolderInput, FlaskConical, Lock, HardDriveDownload, Laptop } from 'lucide-vue-next'
@@ -47,7 +47,7 @@ async function drop(e: DragEvent) {
             @click="!store.loading && fileInput?.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="drop">
             <UploadCloud :size="28" :stroke-width="1.5" style="color: var(--accent-primary);" />
             <div class="text-sm font-medium" style="color: var(--text-primary);">파일이나 폴더를 끌어다 놓기</div>
-            <div class="text-xs" style="color: var(--text-muted); line-height: 1.5;">정기 점검 자료 폴더를 그대로 — AWR 리포트(.html) ·<br />sar.sh 로그 · EXAchk 결과(zip), 또는 AWR 수집 결과(csv.zip)</div>
+            <div class="text-xs" style="color: var(--text-muted); line-height: 1.5;">정기 점검 자료 폴더를 그대로 — AWR 리포트(.html) ·<br />sar.sh 로그 · EXAchk 결과(zip), 또는 AWR 수집 결과(csv.zip).<br />급한 분석은 정상 · 문제 구간 폴더 둘을 같이</div>
           </div>
           <div class="flex gap-2">
             <Button variant="secondary" size="sm" :disabled="store.loading" @click="fileInput?.click()">파일 선택</Button>
@@ -91,11 +91,12 @@ async function drop(e: DragEvent) {
           <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">표본으로 보기</h4>
         </header>
         <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
-          지어낸 숫자로 만든 Exadata 2노드 RAC 입니다 — 정기 점검 한 벌(AWR 리포트 하루치 · sar.sh 로그 사흘치 · EXAchk 결과) 또는 AWR 만. 화면을 익히거나 시연할 때 씁니다.
+          지어낸 숫자로 만든 Exadata 2노드 RAC 입니다 — 정기 점검 한 벌(AWR 리포트 하루치 · sar.sh 로그 사흘치 · EXAchk 결과), AWR 만, 또는 급한 AWR 분석(지난주 같은 시각의 정상 구간과 문제 구간을 폴더 둘로). 화면을 익히거나 시연할 때 씁니다.
         </p>
         <div class="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('hc')">정기 점검 한 벌</Button>
           <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('awr')">AWR 리포트 47장</Button>
+          <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('urgent')">급한 AWR 분석(정상 · 문제 구간)</Button>
           <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('csv')">AWR 수집 결과(csv.zip)</Button>
         </div>
       </section>

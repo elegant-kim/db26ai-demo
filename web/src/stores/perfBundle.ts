@@ -1,9 +1,13 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { errorMessage } from '@/lib/api'
-import { getPerfMeta, loadSampleBundle, uploadBundle, type BundleResult, type BundleView, type PerfMeta, type SampleKind } from '@/lib/perfBundle'
+import {
+  compareRanges, getPerfMeta, loadSampleBundle, uploadBundle,
+  type BundleResult, type BundleView, type PerfMeta, type SampleKind, type SlotRange,
+} from '@/lib/perfBundle'
 
-export interface BundleSession { id: number; filename: string; sample: boolean; timestamp: string; elapsedMs: number; view: BundleView }
+/** sampleKind = 표본이면 그 종류 — 두 구간 비교를 다시 계산할 때 재료 대신 이 이름만 보낸다 */
+export interface BundleSession { id: number; filename: string; sample: boolean; sampleKind?: SampleKind; timestamp: string; elapsedMs: number; view: BundleView }
 
 /**
  * 「1.분석」 에 넣은 자료(AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과 · AWR 수집 결과 csv.zip). 서버는 올린 파일을 남기지 않고 화면 정의를 한 번에 돌려준다 —
@@ -25,22 +29,22 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     try { meta.value = await getPerfMeta() } catch (e) { error.value = errorMessage(e, '설정을 읽지 못했습니다.') }
   }
 
-  function push(r: BundleResult) {
+  function push(r: BundleResult, sampleKind?: SampleKind) {
     sessions.value.push({
-      id: ++seq, filename: r.filename, sample: r.sample, elapsedMs: r.elapsed_ms, view: r.view,
+      id: ++seq, filename: r.filename, sample: r.sample, sampleKind, elapsedMs: r.elapsed_ms, view: r.view,
       timestamp: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
     })
     active.value = sessions.value.length - 1
   }
 
-  async function run(fn: () => Promise<BundleResult>, fallback: string) {
+  async function run(fn: () => Promise<BundleResult>, fallback: string, sampleKind?: SampleKind) {
     if (loading.value) return
     loading.value = true
     error.value = null
     try {
       const r = await fn()
       if (!r.success) { error.value = r.error || fallback; return }
-      push(r)
+      push(r, sampleKind)
     } catch (e) { error.value = errorMessage(e, fallback) } finally { loading.value = false }
   }
 
@@ -59,7 +63,16 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     if (big) { error.value = `zip 이 너무 큽니다(${big.name}, 최대 ${maxMb}MB). zip 대신 폴더째 넣어 주세요.`; return Promise.resolve() }
     return run(() => uploadBundle(files, ignored), '자료를 읽지 못했습니다.')
   }
-  const loadSample = (kind: SampleKind = 'awr') => run(() => loadSampleBundle(kind), '표본을 불러오지 못했습니다.')
+  const loadSample = (kind: SampleKind = 'awr') => run(() => loadSampleBundle(kind), '표본을 불러오지 못했습니다.', kind)
+
+  /** 두 구간 비교를 고른 구간으로 다시 — 서버가 계산한 화면으로 「두 구간 비교」 만 갈아 끼운다(정기 점검 한 벌이면 그 화면의 자료 표시는 지킨다).
+   *  표본은 이름만, 넣은 자료는 화면 정의에 실려 온 재료를 되돌려 보낸다. 실패하면 던진다 — 부르는 쪽이 그 자리에 적는다 */
+  async function recompare(s: BundleSession, a: SlotRange, b: SlotRange) {
+    const r = await compareRanges(s.sampleKind ? { sample: s.sampleKind, a, b } : { input: s.view.compare_input, a, b })
+    if (!r.success) throw new Error(r.error || '두 구간을 다시 견주지 못했습니다.')
+    const i = s.view.screens.findIndex((x) => x.id === 'compare')
+    if (i >= 0) s.view.screens.splice(i, 1, { ...r.screen, part: s.view.screens[i].part })
+  }
 
   function select(i: number) { active.value = i }
   function remove(i: number) {
@@ -67,5 +80,5 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     if (active.value >= sessions.value.length) active.value = Math.max(0, sessions.value.length - 1)
   }
 
-  return { meta, sessions, active, current, loading, error, uploadEnabled, loadMeta, upload, loadSample, select, remove }
+  return { meta, sessions, active, current, loading, error, uploadEnabled, loadMeta, upload, loadSample, recompare, select, remove }
 })

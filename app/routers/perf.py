@@ -3,11 +3,13 @@
 「1.분석」 에 넣은 자료를 읽어 화면 정의를 돌려준다. 자료 종류는 서버가 알아본다(app/perf_intake.py) —
 AWR 수집 결과(csv.zip)는 app/perf_bundle.py, AWR HTML 리포트 여러 장은 app/perf_awrset.py, 서버 자원 로그(sar.sh)는 app/perf_sar.py,
 EXAchk 결과는 app/perf_exachk.py 가 읽는다. 정기 점검의 세 자료(AWR · sar · EXAchk)를 같이 넣으면 한 화면 정의로 모인다(2026-12-04).
-서버는 올린 파일을 남기지 않는다 — 응답 한 번에 화면 전체가 실리고, 브라우저가 들고 있다.
+서버는 올린 파일을 남기지 않는다 — 응답 한 번에 화면 전체가 실리고, 브라우저가 들고 있다. AWR 리포트의 「두 구간 비교」 는 구간을 바꿀 때
+브라우저가 비교 재료(화면 정의의 `compare_input`)를 되돌려 보내 다시 계산한다(`POST /compare`, 2026-12-05 — app/perf_awrcmp.py).
 
 고객 자료 올리기는 `PERF_UPLOAD=on` 인 서버(로컬)에서만 된다. 꺼진 서버는 합성 표본만 보여 준다.
 """
 import asyncio
+import json
 import logging
 import time
 from functools import lru_cache
@@ -21,7 +23,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
 from app.database import check_connection, get_pool, is_warming
-from app.perf_awr_sample import build_sample_reports
+from app.perf_awr_sample import build_sample_reports, build_urgent_reports
+from app.perf_awrcmp import screen_compare
 from app.perf_awrexa import EXA_VERIFIED_NOTE
 from app.perf_awrset import AWR_BASIS, AWR_VERIFIED_NOTE, MAX_REPORTS, parse_awr_files
 from app.perf_bundle import (
@@ -63,6 +66,7 @@ router = APIRouter(prefix="/api/perf", tags=["perf"])
 MAX_UPLOAD_FILES = 1000      # 한 요청의 파일 수 — 프레임워크(multipart)의 한도. 더 많으면 zip 으로 묶는다
 UPLOAD_EXT = (".zip", ".html", ".htm", ".log", ".txt", ".json", ".csv")
 MB = 1024 * 1024
+MAX_COMPARE_BYTES = 64 * MB      # 두 구간 비교의 재료(리포트 3,000장이면 수 MB) — 이보다 크면 받지 않는다
 
 
 def upload_enabled() -> bool:
@@ -90,6 +94,8 @@ SAMPLES = {      # kind → (이름, 화면 정의 만들기)
     "hc": ("표본 — 정기 점검 한 벌: AWR 47장 · sar.sh 3일 · EXAchk(합성 데이터)", lambda: analyze_upload(_hc_sample_files())),
     "sar": ("표본 — sar.sh 로그 3일(합성 데이터)", lambda: analyze_upload(build_sample_sar_logs())),
     "exachk": ("표본 — EXAchk 결과(합성 데이터)", lambda: analyze_upload([(f"{EXACHK_SAMPLE_RUN}.zip", build_sample_exachk_zip())])),
+    "urgent": ("표본 — 급한 AWR 분석: 정상 구간 · 문제 구간 리포트 8장(합성 데이터)",
+               lambda: analyze_upload((n, h.encode()) for n, h in build_urgent_reports())),
 }
 
 
@@ -103,7 +109,8 @@ def _sample(kind: str) -> tuple[str, dict, int]:
 
 @router.get("/bundle/sample")
 async def perf_bundle_sample(kind: str = "csv"):
-    """합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk. 모르는 값은 400.
+    """합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk ·
+    urgent(급한 AWR 분석 — 정상 구간 · 문제 구간을 폴더 둘로). 모르는 값은 400.
     자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. 한 번 만들어 둔다."""
     if kind not in SAMPLES:
         return JSONResponse(status_code=400, content={"success": False, "error": f"모르는 표본입니다: {kind} — {' · '.join(SAMPLES)} 중 하나"})
@@ -116,6 +123,7 @@ async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFi
     """받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만.
 
     `file` 하나 또는 `files` 여러 개(multipart), `ignored` = 브라우저가 읽지 않는 종류라 보내지 않은 파일 이름(「걸러 낸 것」 에 적는다).
+    폴더째 넣으면 파일 이름에 그 안의 경로가 붙어 온다(`정상/awrrpt_1_…html`) — AWR 리포트를 폴더 둘로 나눠 넣었으면 두 구간 비교가 그 폴더로 구간을 가른다.
     서버는 파일을 남기지 않는다.
     """
     if not upload_enabled():
@@ -133,7 +141,8 @@ async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFi
             u.file.seek(0)
             yield u.filename or "", u.file
 
-    label = uploads[0].filename if len(uploads) == 1 else f"{uploads[0].filename} 외 {len(uploads) - 1}개"
+    first = (uploads[0].filename or "").replace("\\", "/").rsplit("/", 1)[-1]      # 폴더째 넣으면 이름에 경로가 붙어 온다 — 이름표에는 파일 이름만
+    label = first if len(uploads) == 1 else f"{first} 외 {len(uploads) - 1}개"
     start = time.time()
     try:
         view = await asyncio.to_thread(analyze_upload, items(), ignored or [])      # 압축 풀기 · 파싱은 동기 CPU 작업 — 이벤트 루프를 막지 않는다
@@ -143,6 +152,56 @@ async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFi
         logger.exception("올린 자료를 읽다 실패: %s", label)
         return JSONResponse(status_code=500, content={"success": False, "error": f"자료를 읽다 실패했습니다: {type(e).__name__}: {e}"})
     return {"success": True, "filename": label, "sample": False, "elapsed_ms": round((time.time() - start) * 1000), "view": view}
+
+
+async def _read_capped(request: Request, limit: int) -> bytes | None:
+    """요청 본문을 한도까지만 읽는다 — 넘으면 None(길이 머리줄이 없는 chunked 요청도)."""
+    size = request.headers.get("content-length", "")
+    if size.isdigit() and int(size) > limit:
+        return None
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            return None
+    return bytes(body)
+
+
+@router.post("/compare")
+async def perf_compare(request: Request):
+    """「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간).
+    서버는 올린 자료를 남기지 않는다 — 재료(화면 정의의 `compare_input`)는 브라우저가 들고 있다가 보낸다. 그래서 재료를 받는 것은
+    자료 올리기가 켜진 서버(로컬)에서만이고, 꺼진 서버는 표본만 비교한다(서버가 만들어 둔 것). 응답 {success, screen}."""
+    raw = await _read_capped(request, MAX_COMPARE_BYTES)
+    if raw is None:
+        return JSONResponse(status_code=413, content={"success": False, "error": f"비교 재료가 너무 큽니다({MAX_COMPARE_BYTES // MB}MB 넘음)."})
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        return JSONResponse(status_code=400, content={"success": False, "error": "본문이 JSON 이 아닙니다."})
+    if not isinstance(data, dict):
+        return JSONResponse(status_code=400, content={"success": False, "error": "본문은 {sample 또는 input, a, b} 입니다."})
+    kind, inp = data.get("sample"), data.get("input")
+    if kind:
+        if kind not in SAMPLES:
+            return JSONResponse(status_code=400, content={"success": False, "error": f"모르는 표본입니다: {kind}"})
+        _, view, _ = await asyncio.to_thread(_sample, kind)
+        inp = view.get("compare_input")
+        if not inp:
+            return JSONResponse(status_code=400, content={"success": False, "error": "이 표본에는 두 구간 비교가 없습니다 — AWR 리포트가 든 표본(awr · hc · urgent)만."})
+    elif inp is not None:
+        if not upload_enabled():
+            return JSONResponse(status_code=403, content={"success": False, "error": "이 서버에서는 자료 올리기가 꺼져 있습니다 — 표본만 비교합니다."})
+    else:
+        return JSONResponse(status_code=400, content={"success": False, "error": "비교할 것이 없습니다 — sample 또는 input."})
+    try:
+        screen = await asyncio.to_thread(screen_compare, inp, data.get("a"), data.get("b"))
+    except BundleError as e:
+        return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError, ZeroDivisionError) as e:      # 손댄 재료 · 다른 판의 재료
+        logger.warning("두 구간 비교 재료가 맞지 않음: %s: %s", type(e).__name__, e)
+        return JSONResponse(status_code=400, content={"success": False, "error": "비교 재료가 맞지 않습니다 — 자료를 다시 넣어 주세요."})
+    return {"success": True, "screen": screen}
 
 
 # ── 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있고 이 컴퓨터의 브라우저에만 준다 ──────────

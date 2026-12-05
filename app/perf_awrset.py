@@ -64,7 +64,8 @@ _WANTED = [
     ("snap", "snapshot information"),
     ("load", "displays load profile"),
     ("top10", "wait events by total wait time"),
-    ("wclass", "wait class statistics ordered by total wait time"),
+    ("wclass", "wait class statistics ordered by total wait time"),     # 모든 세션(백그라운드 포함) — 19c
+    ("fgwclass", "foreground wait class statistics"),                    # 포그라운드만(DB Time 의 몫) — 19c 에도 11g 에도 있다
     ("hostcpu", "system load statistics"),
     ("instcpu", "cpu usage and wait statistics"),
     ("io", "displays io profile"),
@@ -255,6 +256,11 @@ def read_report(name: str, html: str) -> dict | None:
         cls = _get(d, "wait class")
         if cls:
             wclass[cls] = {"time": _n(_get(d, "total wait time")), "pct": _n(_get(d, "% db time")), "aas": _n(_get(d, "avg active"))}
+    fgwclass = OrderedDict()      # 포그라운드만 — 머리줄이 '%DB time'(띄어쓰기 없음)
+    for d in _dicts(t["fgwclass"][0]) if t.get("fgwclass") else []:
+        cls = _get(d, "wait class")
+        if cls:
+            fgwclass[cls] = {"time": _n(_get(d, "total wait time")), "pct": _n(_get(d, "% db time", "%db time"))}
 
     def events(rows, with_class):
         out = []
@@ -291,7 +297,7 @@ def read_report(name: str, html: str) -> dict | None:
         "sockets": _n(_get(host, "sockets")), "mem_gb": _n(_get(host, "memory")),
         "begin": begin, "end": end, "begin_snap": _n(snap.get("begin snap id")), "end_snap": _n(snap.get("end snap id")),
         "elapsed_min": elapsed_min, "db_time_min": snap.get("db time"), "sessions": _n(snap.get("end sessions")),
-        "aas": aas, "cpu": cpu, "load": load, "wclass": wclass,
+        "aas": aas, "cpu": cpu, "load": load, "wclass": wclass, "fgwclass": fgwclass,
         "top10": events(t["top10"][0], True) if t.get("top10") else [],
         "fg": events(t["fgevents"][0], False) if t.get("fgevents") else [],
         "host_busy": None if idle is None else round(100 - idle, 2), "host_user": _n(_get(hostcpu, "%user")), "host_sys": _n(_get(hostcpu, "%system")),
@@ -790,13 +796,19 @@ def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: i
     if not reports:
         why = f" (예: {skipped[0][0]} — {skipped[0][1]})" if skipped else ""
         raise BundleError("AWR HTML 리포트를 찾지 못했습니다" + why)
-    from app.perf_awrexa import screen_exadata  # 순환 참조 회피
+    from app.perf_awrcmp import compare_input, screen_compare  # 순환 참조 회피
+    from app.perf_awrexa import screen_exadata
     s = AwrSet(reports)
     overview, meta = _screen_overview(s, skipped, files)
-    screens = [overview, _screen_load(s), _screen_wait(s), _screen_sql(s), _screen_sqltrack(s), _screen_os(s), screen_exadata(s)]
+    cmp_in = compare_input(s)             # 시간 자리가 둘 이상일 때만 — 구간을 바꾸면 이 재료가 되돌아온다(app/perf_awrcmp.py)
+    screens = [overview] + ([screen_compare(cmp_in)] if cmp_in else []) + [
+        _screen_load(s), _screen_wait(s), _screen_sql(s), _screen_sqltrack(s), _screen_os(s), screen_exadata(s)]
     meta.update({"files": files, "files_with_data": len(s.reports), "exa_files": 0, "exa_files_with_data": 0,
                  "parser_basis": AWR_BASIS, "verified_note": AWR_VERIFIED_NOTE, "version_mismatch": False})
-    return {"meta": meta, "screens": [x for x in screens if x["id"] == "overview" or x["panels"]]}
+    view = {"meta": meta, "screens": [x for x in screens if x["id"] == "overview" or x["panels"]]}
+    if cmp_in:
+        view["compare_input"] = cmp_in
+    return view
 
 
 class AwrReader:
@@ -809,6 +821,9 @@ class AwrReader:
         self.total = 0
 
     def add(self, name: str, raw: bytes | str) -> None:
+        """`name` 은 경로여도 된다(폴더/…/파일.html) — 파일 이름은 r["file"], 폴더는 r["folder"](두 구간 비교가 폴더로 구간을 가른다)."""
+        path = name.replace("\\", "/")
+        folder, _, name = path.rpartition("/")
         self.files += 1
         if self.files > MAX_REPORTS:
             raise BundleError(f"리포트가 너무 많습니다(최대 {MAX_REPORTS}장). 기간을 나눠 올려 주세요.")
@@ -829,6 +844,7 @@ class AwrReader:
         if r is None:
             self.skipped.append((name, "AWR 리포트가 아니거나 처음 보는 모양(RAC 전체 리포트 awrgrpt 는 아직 읽지 않는다)"))
         else:
+            r["folder"] = folder
             self.reports.append(r)
 
 
@@ -850,11 +866,11 @@ def awr_part(view: dict) -> dict:
     head = dict(summary, title="AWR")
     label = f"AWR 리포트 {m['reports']}장 · {m['db_name']}" + (f" · {m['begin'][5:16]} ~ {m['end'][5:16]}" if m.get("begin") else "")
     return {"kind": "awr", "label": label, "summary": head, "overview": rest, "screens": view["screens"][1:],
-            "notes": notes["rows"] if notes else [], "meta": m}
+            "notes": notes["rows"] if notes else [], "meta": m, "compare_input": view.get("compare_input")}
 
 
 def iter_zip_html(data: bytes):
-    """zip 안의 .html — (이름, 내용). 크기 한도는 parse_awr_files 가 본다."""
+    """zip 안의 .html — (zip 안의 경로, 내용). 크기 한도는 parse_awr_files 가 본다."""
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as e:
@@ -865,7 +881,7 @@ def iter_zip_html(data: bytes):
         if i.is_dir() or not base.lower().endswith((".html", ".htm")) or base.startswith("._") or "__MACOSX/" in name:
             continue
         with zf.open(i) as fh:
-            yield base, fh.read(MAX_FILE_BYTES + 1)
+            yield name, fh.read(MAX_FILE_BYTES + 1)      # 경로째 — 폴더로 두 구간을 가른다
 
 
 def parse_awr_zip(data: bytes) -> dict:

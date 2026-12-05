@@ -2,8 +2,9 @@
 /**
  * 넣은 자료 한 벌 — 화면을 고르고, 화면마다 고르는 값(인스턴스 · 기준 …)으로 패널을 거른다.
  * 화면 목록은 서버가 자료 종류에 맞춰 준다: AWR 수집 결과(csv.zip) = 개요 · 부하 · 대기 · Top SQL · 메모리 · ASH,
- * AWR 리포트 여러 장 = 개요 · 부하 · 대기 · Top SQL · SQL 추적 · 「OS · 메모리」 · Exadata(Exadata 구역이 있을 때), sar.sh 로그 = DB 서버 · 스토리지 서버,
+ * AWR 리포트 여러 장 = 개요 · 두 구간 비교 · 부하 · 대기 · Top SQL · SQL 추적 · 「OS · 메모리」 · Exadata(Exadata 구역이 있을 때), sar.sh 로그 = DB 서버 · 스토리지 서버,
  * EXAchk = 점검 결과 · 항목별 상세. 정기 점검 한 벌(둘 이상)은 개요 하나에 자료마다의 화면이 붙고, 화면 고르기를 자료별로 묶어 보인다.
+ * 「두 구간 비교」 는 위에 구간 고르기(BundleCompareBar)가 붙는다 — 고르면 서버가 그 화면만 다시 계산한다.
  */
 import { computed, reactive, watch } from 'vue'
 import { TriangleAlert } from 'lucide-vue-next'
@@ -14,11 +15,12 @@ import { useSubTab } from '@/composables/useSubTab'
 import { visiblePanels, type Panel, type PartKind, type Screen } from '@/lib/perfBundle'
 import type { BundleSession } from '@/stores/perfBundle'
 import BundlePanel from './BundlePanel.vue'
+import BundleCompareBar from './BundleCompareBar.vue'
 
 const props = defineProps<{ session: BundleSession }>()
 const view = computed(() => props.session.view)
 // 화면은 주소(?screen=)와 맞춘다 — 대본 링크 하나로 그 화면이 열리게
-const SCREENS = ['overview', 'load', 'wait', 'sql', 'sqltrack', 'memory', 'ash', 'os', 'exadata', 'host', 'cell', 'exachk', 'exachk_item']
+const SCREENS = ['overview', 'compare', 'load', 'wait', 'sql', 'sqltrack', 'memory', 'ash', 'os', 'exadata', 'host', 'cell', 'exachk', 'exachk_item']
 const { sub: screenId, set: setScreen } = useSubTab<string>(SCREENS, 'overview', 'screen')
 const screen = computed(() => view.value.screens.find((s) => s.id === screenId.value) ?? view.value.screens[0])
 
@@ -107,6 +109,7 @@ const parts = computed(() => m.value.parts ?? [])
         <Segmented :options="g.options" :model-value="screen.id" @update:model-value="setScreen" />
       </div>
     </div>
+    <BundleCompareBar v-if="screen.compare" :session="session" :info="screen.compare" />
     <div v-for="p in screen.pickers" :key="screen.id + p.key" class="flex items-center gap-2 flex-wrap">
       <span class="text-xs shrink-0" style="color: var(--text-muted);">{{ p.label }}</span>
       <div v-if="p.options.length > MANY" class="w-full max-w-2xl">

@@ -829,7 +829,7 @@ class TestPerfBundle:
         d = client.get("/api/perf/bundle/sample", params={"kind": "awr"}).json()
         assert d["success"] is True and d["sample"] is True
         assert d["view"]["meta"]["kind"] == "awrhtml" and d["view"]["meta"]["reports"] == 47
-        assert [s["id"] for s in d["view"]["screens"]] == ["overview", "load", "wait", "sql", "sqltrack", "os", "exadata"]
+        assert [s["id"] for s in d["view"]["screens"]] == ["overview", "compare", "load", "wait", "sql", "sqltrack", "os", "exadata"]
 
     def test_AWR_HTML_여러_장_올리기는_설정을_따른다(self, client):
         """파일 여러 개(files) — 종류는 서버가 알아본다."""
@@ -871,6 +871,36 @@ class TestPerfBundle:
         else:
             assert r.status_code == 403
 
+
+    def test_두_구간_비교(self, client):
+        """급한 AWR 분석 표본(폴더 둘) — 기본 구간은 폴더, 구간을 바꾸면 다시 계산한다. 재료(input)를 받는 것은 올리기가 켜진 서버에서만."""
+        meta = client.get("/api/perf/meta").json()
+        v = client.get("/api/perf/bundle/sample", params={"kind": "urgent"}).json()["view"]
+        screen = next(s for s in v["screens"] if s["id"] == "compare")
+        assert (screen["compare"]["a"], screen["compare"]["b"], screen["compare"]["default"]["how"]) == ([0, 1], [2, 3], "folder")
+        r = client.post("/api/perf/compare", json={"sample": "urgent", "a": [0, 0], "b": [3, 3]}).json()
+        assert r["success"] and (r["screen"]["compare"]["a"], r["screen"]["compare"]["b"]) == ([0, 0], [3, 3])
+        for bad in ({"sample": "csv"}, {"sample": "nope"}, {"sample": "urgent", "a": [0, 9]}, {}):
+            assert client.post("/api/perf/compare", json=bad).status_code == 400, bad
+        assert client.post("/api/perf/compare", content=b"not json", headers={"content-type": "application/json"}).status_code == 400
+        x = client.post("/api/perf/compare", json={"input": v["compare_input"]})
+        if meta["upload_enabled"]:
+            assert x.status_code == 200 and x.json()["screen"] == screen
+            broken = client.post("/api/perf/compare", json={"input": {**v["compare_input"], "reps": "x"}})
+            assert broken.status_code == 400
+        else:
+            assert x.status_code == 403
+
+    def test_폴더째_올리면_폴더로_구간을_가른다(self, client):
+        """브라우저는 폴더 안의 경로를 파일 이름에 붙여 보낸다 — 서버가 그 경로를 지켜야 폴더 둘이 두 구간이 된다."""
+        meta = client.get("/api/perf/meta").json()
+        if not meta["upload_enabled"]:
+            pytest.skip("자료 올리기가 꺼진 서버")
+        from app.perf_awr_sample import build_urgent_reports
+        r = client.post("/api/perf/bundle", files=[("files", (n, h.encode(), "text/html")) for n, h in build_urgent_reports()])
+        d = r.json()
+        assert r.status_code == 200 and "/" not in d["filename"]
+        assert next(s for s in d["view"]["screens"] if s["id"] == "compare")["compare"]["default"]["how"] == "folder"
 
 class TestPerfKms:
     """⑥ DB성능관리 › 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있다. 연결되지 않은 서버는 안내와 표본만."""

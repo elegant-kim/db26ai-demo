@@ -4,7 +4,7 @@
  *  · bundle: 받은 자료를 넣어 시간 흐름으로 본다 — 정기 점검 한 벌(AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과, 2026-12-04)이
  *            한 화면에 모이고, AWR 수집 결과(csv.zip, 2026-12-03)는 따로. 종류는 서버가 알아보고, LLM 을 거치지 않는다. 이쪽이 정기 점검 · 급한 AWR 분석의 본줄기다.
  *  · html:   AWR HTML 리포트 한 건을 LLM 이 읽는 옛 「AWR 분석」 — 시연용으로 남긴다(고객 자료에는 쓰지 않는다).
- * `&run=1`(또는 awr) 은 AWR 리포트 표본, `&run=hc` 는 정기 점검 한 벌, `&run=csv` · `sar` · `exachk` 는 그 표본을 바로 연다.
+ * `&run=1`(또는 awr) 은 AWR 리포트 표본, `&run=hc` 는 정기 점검 한 벌, `&run=urgent` 는 급한 AWR 분석(정상 · 문제 구간), `&run=csv` · `sar` · `exachk` 는 그 표본을 바로 연다.
  */
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
@@ -43,7 +43,7 @@ onMounted(() => {
   // `&run=` — 표본을 바로 연다(1 = AWR 리포트)
   else if (typeof route.query.run === 'string' && RUNS[route.query.run] && input.value === 'bundle' && !bundle.sessions.length) void bundle.loadSample(RUNS[route.query.run])
 })
-const RUNS: Record<string, SampleKind> = { 1: 'awr', awr: 'awr', csv: 'csv', hc: 'hc', sar: 'sar', exachk: 'exachk' }
+const RUNS: Record<string, SampleKind> = { 1: 'awr', awr: 'awr', csv: 'csv', hc: 'hc', sar: 'sar', exachk: 'exachk', urgent: 'urgent' }
 
 const STEPS = [
   { label: 'HTML 파싱', detail: '23개 섹션 제목을 찾아 표 데이터를 추출하고 있습니다…' },
@@ -71,7 +71,7 @@ const bundleTabs = computed(() => bundle.sessions.map((s) => ({ id: s.id, label:
       </template>
       <EmptyState v-else-if="!bundle.loading" :icon="PackageOpen" title="아직 넣은 자료가 없습니다"
         desc="위에서 자료를 넣거나 표본을 열면 됩니다. 여러 벌을 열면 탭으로 오가며 볼 수 있습니다." compact />
-      <PerfPlanned tab="analyze" title="앞으로 더해질 것" :phase="2" />
+      <PerfPlanned tab="analyze" title="앞으로 더해질 것" badge="CSV 한 벌을 받은 뒤" />
     </template>
 
     <template v-else>
