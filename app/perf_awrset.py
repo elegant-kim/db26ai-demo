@@ -13,7 +13,10 @@
   · 평균 활성 세션 = Load Profile 의 DB Time(초/초). CPU 비중 = DB CPU ÷ DB Time (둘 다 구간 길이로 가중).
   · Top 이벤트 · Top SQL 의 합계는 **리포트마다 상위 목록에 든 것만** 더한 값이다 — 목록 밖으로 밀린 구간의 값은 빠진다.
 
-검증 범위: 19c 2노드 RAC(Exadata)의 리포트 한 벌 114장(`AWR_VERIFIED_NOTE`). 11g · 12c 의 summary 문구와 RAC 전체 리포트(awrgrpt)는 아직 못 봤다.
+검증 범위: 19c 2노드 RAC(Exadata)의 리포트 한 벌 114장(`AWR_VERIFIED_NOTE`). 11.2.0.3 리포트 5장으로 본 것(2026-12-05): Top 이벤트
+(「Top 5 Timed Foreground Events」) · 대기 클래스(foreground wait class) · 파라미터(init.ora parameters) 표는 summary 문구가 달라
+아직 못 읽고, IO Profile 은 그 판에 없다. 12c 의 문구와 RAC 전체 리포트(awrgrpt)는 아직 못 봤다.
+Exadata 구역 · DB 쪽 cell 통계는 app/perf_awrexa.py 가 읽고 「Exadata」 화면을 만든다.
 DB · LLM 을 쓰지 않는다. 서버는 받은 파일을 남기지 않는다.
 """
 from __future__ import annotations
@@ -44,7 +47,8 @@ from app.perf_bundle import (
 logger = logging.getLogger(__name__)
 
 AWR_BASIS = "19c AWR HTML 리포트(인스턴스별 awrrpt)"
-AWR_VERIFIED_NOTE = "19c 2노드 RAC · Exadata 리포트 한 벌(114장)로 확인. 11g · 12c 와 RAC 전체 리포트(awrgrpt)는 미검증"
+AWR_VERIFIED_NOTE = ("19c 2노드 RAC · Exadata 리포트 한 벌(114장)로 확인. 11.2.0.3 리포트 5장은 Top 이벤트 · 대기 클래스 · 파라미터 표의 문구가 달라 "
+                     "아직 못 읽고 IO Profile 은 그 판에 없다. 12c 와 RAC 전체 리포트(awrgrpt)는 미검증")
 
 MAX_REPORTS = 3000                              # 한 번에 읽는 리포트 수
 MAX_TOTAL_HTML_BYTES = 4 * 1024 * 1024 * 1024   # 풀어서 읽는 전체(한 장씩 읽고 버린다 — 메모리에 쌓지 않는다)
@@ -274,6 +278,10 @@ def read_report(name: str, html: str) -> dict | None:
     hostcpu = (_dicts(t["hostcpu"][0])[:1] or [{}])[0] if t.get("hostcpu") else {}
     instcpu = (_dicts(t["instcpu"][0])[:1] or [{}])[0] if t.get("instcpu") else {}
     idle = _n(_get(hostcpu, "%idle"))
+    exa = None
+    if "of Exadata Cells" in html or "cell physical IO interconnect bytes" in html:     # Exadata 구역 · DB 쪽 cell 통계 — 없으면 읽지 않는다
+        from app.perf_awrexa import read_exa  # 순환 참조 회피 — perf_awrexa 가 이 모듈의 값 읽기를 쓴다
+        exa = read_exa(html)
     return {
         "file": name,
         "db_name": info.get("db name", ""), "dbid": str(_get(info, "db id") or ""), "release": _get(info, "release") or "", "rac": (_get(info, "rac") or "").upper(),
@@ -296,6 +304,7 @@ def read_report(name: str, html: str) -> dict | None:
         "sql_cpu": sqls(t["sql_cpu"][0], "cpu time (s)") if t.get("sql_cpu") else [],
         "params": [(d.get("parameter name", ""), d.get("begin value", "")) for d in _dicts(t["params"][0])] if t.get("params") else [],
         "exadata": "of Exadata Cells" in html,          # Exadata 섹션의 표 summary 에만 나오는 문구
+        "exa": exa,                                     # Exadata 숫자(app/perf_awrexa.py) — 셀 쪽 표 · DB 쪽 cell 통계 · 오프로드 대상 Top SQL
     }
 
 
@@ -436,9 +445,17 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
         note = "Load Profile 의 DB Time(초/초). 이 값이 코어 수에 가까워지면 CPU 가 모자란다" + (f" — 이 장비는 노드당 {' · '.join(str(c) for c in cores)}코어." if cores else ".")
         panels.append(p_line("평균 활성 세션 추이", s.labels, aas, "세션", ["AWR › Load Profile"], note=note, wide=True))
 
+    cell_model = next(((r.get("exa") or {}).get("cell", {}).get("model") for r in reversed(s.reports) if (r.get("exa") or {}).get("cell", {}).get("model")), None)
+    exadata = ""
+    if any(r["exadata"] for r in s.reports):
+        exadata = "예" + (f" — 셀 {int(cell_model['cells'])}대 · {cell_model['model']}" if cell_model and cell_model.get("cells") else "") + " (「Exadata」 화면)"
+    else:
+        from app.perf_awrexa import exa_db_signal  # 순환 참조 회피
+        if any(exa_db_signal(r) for r in s.reports):      # 11g — 셀 구역이 없고 DB 쪽 cell 통계만 있다
+            exadata = "예 — DB 쪽 cell 통계로 보아(리포트에 셀 구역이 없다) (「Exadata」 화면)"
     panels.append(p_kv("DB", {
         "DB 이름": first["db_name"], "DBID": first["dbid"], "버전": first["release"], "에디션": first["edition"], "역할": first["role"],
-        "RAC": first["rac"], "CDB": first["cdb"], "Exadata": "예" if any(r["exadata"] for r in s.reports) else "",
+        "RAC": first["rac"], "CDB": first["cdb"], "Exadata": exadata,
     }, ["AWR › 리포트 머리"]))
 
     rows = []
@@ -773,9 +790,10 @@ def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: i
     if not reports:
         why = f" (예: {skipped[0][0]} — {skipped[0][1]})" if skipped else ""
         raise BundleError("AWR HTML 리포트를 찾지 못했습니다" + why)
+    from app.perf_awrexa import screen_exadata  # 순환 참조 회피
     s = AwrSet(reports)
     overview, meta = _screen_overview(s, skipped, files)
-    screens = [overview, _screen_load(s), _screen_wait(s), _screen_sql(s), _screen_sqltrack(s), _screen_os(s)]
+    screens = [overview, _screen_load(s), _screen_wait(s), _screen_sql(s), _screen_sqltrack(s), _screen_os(s), screen_exadata(s)]
     meta.update({"files": files, "files_with_data": len(s.reports), "exa_files": 0, "exa_files_with_data": 0,
                  "parser_basis": AWR_BASIS, "verified_note": AWR_VERIFIED_NOTE, "version_mismatch": False})
     return {"meta": meta, "screens": [x for x in screens if x["id"] == "overview" or x["panels"]]}

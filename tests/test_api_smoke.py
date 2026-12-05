@@ -829,7 +829,7 @@ class TestPerfBundle:
         d = client.get("/api/perf/bundle/sample", params={"kind": "awr"}).json()
         assert d["success"] is True and d["sample"] is True
         assert d["view"]["meta"]["kind"] == "awrhtml" and d["view"]["meta"]["reports"] == 47
-        assert [s["id"] for s in d["view"]["screens"]] == ["overview", "load", "wait", "sql", "sqltrack", "os"]
+        assert [s["id"] for s in d["view"]["screens"]] == ["overview", "load", "wait", "sql", "sqltrack", "os", "exadata"]
 
     def test_AWR_HTML_여러_장_올리기는_설정을_따른다(self, client):
         """파일 여러 개(files) — 종류는 서버가 알아본다."""

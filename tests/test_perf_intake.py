@@ -60,7 +60,7 @@ class TestHealthCheck:
         m = hc["meta"]
         assert (m["kind"], m["title"], m["db_name"], [p["kind"] for p in m["parts"]]) == ("hc", "DEMODB", "DEMODB", ["awr", "sar", "exachk"])
         assert [(s["id"], s.get("part")) for s in hc["screens"]] == [
-            ("overview", None), ("load", "awr"), ("wait", "awr"), ("sql", "awr"), ("sqltrack", "awr"), ("os", "awr"),
+            ("overview", None), ("load", "awr"), ("wait", "awr"), ("sql", "awr"), ("sqltrack", "awr"), ("os", "awr"), ("exadata", "awr"),
             ("host", "sar"), ("cell", "sar"), ("exachk", "exachk"), ("exachk_item", "exachk")]
         assert m["files"] == 47 + 3 + 1 and m["skipped"] == 0      # EXAchk 결과 한 벌 = 한 건(그 안의 log · outfiles · HTML 은 세지 않는다)
         json.dumps(hc, ensure_ascii=False)

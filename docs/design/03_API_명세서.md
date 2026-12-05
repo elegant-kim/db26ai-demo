@@ -160,19 +160,19 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. | `app/routers/perf.py:113` |
-| `GET` | `/api/perf/bundle/sample` | — | 합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk. 모르는 값은 400. | `app/routers/perf.py:103` |
-| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:167` |
-| `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:324` |
-| `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:277` |
-| `DELETE` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다. | `app/routers/perf.py:289` |
-| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:192` |
-| `PUT` | `/api/perf/kms/entry/{code}` | KmsEntryBody | 항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다. | `app/routers/perf.py:283` |
-| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:180` |
-| `DELETE` | `/api/perf/kms/term` | raw JSON | 용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409. | `app/routers/perf.py:307` |
-| `POST` | `/api/perf/kms/term` | KmsTermBody | 새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json). | `app/routers/perf.py:295` |
-| `PUT` | `/api/perf/kms/term` | KmsTermBody | 용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409. | `app/routers/perf.py:301` |
-| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:72` |
+| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. | `app/routers/perf.py:115` |
+| `GET` | `/api/perf/bundle/sample` | — | 합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk. 모르는 값은 400. | `app/routers/perf.py:105` |
+| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:169` |
+| `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:326` |
+| `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:279` |
+| `DELETE` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다. | `app/routers/perf.py:291` |
+| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:194` |
+| `PUT` | `/api/perf/kms/entry/{code}` | KmsEntryBody | 항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다. | `app/routers/perf.py:285` |
+| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:182` |
+| `DELETE` | `/api/perf/kms/term` | raw JSON | 용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409. | `app/routers/perf.py:309` |
+| `POST` | `/api/perf/kms/term` | KmsTermBody | 새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json). | `app/routers/perf.py:297` |
+| `PUT` | `/api/perf/kms/term` | KmsTermBody | 용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409. | `app/routers/perf.py:303` |
+| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:73` |
 
 ## ⑦ Select AI Agent
 

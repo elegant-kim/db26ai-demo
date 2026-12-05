@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.config import settings
 from app.database import check_connection, get_pool, is_warming
 from app.perf_awr_sample import build_sample_reports
+from app.perf_awrexa import EXA_VERIFIED_NOTE
 from app.perf_awrset import AWR_BASIS, AWR_VERIFIED_NOTE, MAX_REPORTS, parse_awr_files
 from app.perf_bundle import (
     MAX_ZIP_BYTES,
@@ -74,6 +75,7 @@ async def perf_meta():
     return {"upload_enabled": upload_enabled(), "max_mb": MAX_ZIP_BYTES // MB, "max_upload_mb": MAX_UPLOAD_ZIP_BYTES // MB,
             "max_files": MAX_UPLOAD_FILES, "max_reports": MAX_REPORTS,
             "parser_basis": PARSER_BASIS, "verified_note": VERIFIED_NOTE, "awr_basis": AWR_BASIS, "awr_verified_note": AWR_VERIFIED_NOTE,
+            "exa_verified_note": EXA_VERIFIED_NOTE,
             "sar_basis": SAR_BASIS, "sar_verified_note": SAR_VERIFIED_NOTE, "exachk_basis": EXACHK_BASIS, "exachk_verified_note": EXACHK_VERIFIED_NOTE}
 
 

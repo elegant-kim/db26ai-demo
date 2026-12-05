@@ -39,6 +39,8 @@ export interface PerfMeta {
   /** zip 하나의 한도(csv.zip 이 아닌 것 — EXAchk · 리포트 묶음) */
   max_upload_mb?: number
   sar_basis?: string; sar_verified_note?: string; exachk_basis?: string; exachk_verified_note?: string
+  /** AWR 리포트의 Exadata 구역 · DB 쪽 cell 통계(「Exadata」 화면)를 어디까지 확인했나 */
+  exa_verified_note?: string
 }
 export type SampleKind = 'awr' | 'csv' | 'hc' | 'sar' | 'exachk'
 

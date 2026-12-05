@@ -102,6 +102,7 @@ async function drop(e: DragEvent) {
     </div>
     <p v-if="store.meta" class="text-xs m-0 mt-3" style="color: var(--text-muted); line-height: 1.6;">
       읽기 기준과 검증 상태 — AWR 리포트: {{ store.meta.awr_basis }} · {{ store.meta.awr_verified_note }}
+      <template v-if="store.meta.exa_verified_note"><br />AWR 의 Exadata 구역: {{ store.meta.exa_verified_note }}</template>
       <template v-if="store.meta.sar_basis"><br />서버 자원 로그: {{ store.meta.sar_basis }} · {{ store.meta.sar_verified_note }}</template>
       <template v-if="store.meta.exachk_basis"><br />EXAchk: {{ store.meta.exachk_basis }} · {{ store.meta.exachk_verified_note }}</template>
       <br />AWR 수집 결과(csv.zip): 수집 스크립트 {{ store.meta.parser_basis }} · {{ store.meta.verified_note }}
