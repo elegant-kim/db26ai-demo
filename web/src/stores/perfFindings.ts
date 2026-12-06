@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { emptyBook, type Decision, type ExachkChoice, type FindingBook, type ManualFinding } from '@/lib/perfFindings'
+import type { ReportPrefs } from '@/lib/perfReport'
 
 const KEY = 'db26ai.perf.findings'
 const KEEP = 20          // 자료 몇 벌까지 기억하나 — 오래된 것부터 버린다
@@ -56,13 +57,23 @@ export const usePerfFindingsStore = defineStore('perfFindings', () => {
   function chooseExachk(fp: string, id: string, c: ExachkChoice) {
     edit(fp, (b) => { b.exachk[id] = { ...c } })
   }
-  /** 이 자료에 대해 정한 것을 모두 지운다 */
+  /** 3.보고서의 설정 — 바꾼 것만 덮어쓴다(undefined 는 지운다) */
+  function setReport(fp: string, patch: Partial<ReportPrefs>) {
+    edit(fp, (b) => {
+      const r: Record<string, unknown> = { ...(b.report ?? {}) }
+      for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete r[k]; else r[k] = v }
+      b.report = r as ReportPrefs
+    })
+  }
+  /** 이 자료에 대해 정한 것을 모두 지운다 — 3.보고서의 설정(제목 · 메모 · 별칭 …)은 남긴다 */
   function reset(fp: string) {
+    const keep = books.value[fp]?.report
     const next = { ...books.value }
     delete next[fp]
+    if (keep) next[fp] = { ...emptyBook(), report: keep }
     books.value = next
     save()
   }
 
-  return { books, book, decide, addManual, updateManual, removeManual, chooseExachk, reset }
+  return { books, book, decide, addManual, updateManual, removeManual, chooseExachk, setReport, reset }
 })

@@ -180,22 +180,50 @@ def _inst_label(n: str) -> str:
 
 # ── 패널 ─────────────────────────────────────────────────────────────
 
-def p_stats(items: list[dict]) -> dict:
-    return {"type": "stats", "items": [i for i in items if i.get("value") not in (None, "")]}
+# 패널의 `key` — 3.보고서(app/perf_report.py)가 패널을 찾는 이름(제목이 바뀌어도 그대로 찾는다). 화면은 쓰지 않는다. 없으면 싣지 않는다.
+
+def _keyed(panel: dict, key: str) -> dict:
+    if key:
+        panel["key"] = key
+    return panel
 
 
-def p_kv(title: str, data: dict, src: list[str], note: str = "") -> dict:
-    return {"type": "kv", "title": title, "data": {k: v for k, v in data.items() if v not in (None, "")}, "src": src, "note": note}
+def p_stats(items: list[dict], key: str = "") -> dict:
+    return _keyed({"type": "stats", "items": [i for i in items if i.get("value") not in (None, "")]}, key)
 
 
-def p_table(title: str, columns: list[str], rows: list[list], src: list[str], note: str = "", tags: dict | None = None) -> dict:
-    return {"type": "table", "title": title, "columns": columns, "rows": rows, "src": src, "note": note, "tags": tags or {}}
+def p_kv(title: str, data: dict, src: list[str], note: str = "", key: str = "") -> dict:
+    return _keyed({"type": "kv", "title": title, "data": {k: v for k, v in data.items() if v not in (None, "")}, "src": src, "note": note}, key)
+
+
+def p_table(title: str, columns: list[str], rows: list[list], src: list[str], note: str = "", tags: dict | None = None, key: str = "") -> dict:
+    return _keyed({"type": "table", "title": title, "columns": columns, "rows": rows, "src": src, "note": note, "tags": tags or {}}, key)
 
 
 def p_line(title: str, labels: list[str], series: list[dict], unit: str, src: list[str], note: str = "",
-           stacked: bool = False, wide: bool = False, tags: dict | None = None, bar: bool = False) -> dict:
-    return {"type": "bar" if bar else "line", "title": title, "labels": labels, "series": series, "unit": unit, "src": src,
-            "note": note, "stacked": stacked, "wide": wide, "tags": tags or {}}
+           stacked: bool = False, wide: bool = False, tags: dict | None = None, bar: bool = False, key: str = "") -> dict:
+    return _keyed({"type": "bar" if bar else "line", "title": title, "labels": labels, "series": series, "unit": unit, "src": src,
+                   "note": note, "stacked": stacked, "wide": wide, "tags": tags or {}}, key)
+
+
+# 이름 목록 — 읽는 쪽이 자료에서 본 식별 이름을 종류마다 적어 둔다(meta.names). 3.보고서가 별칭으로 바꾼다(설계서 07 §15).
+# 순서 = 한 이름이 두 종류에 보일 때 이기는 쪽. 셀이 DB 서버보다 앞 — EXAchk 의 HOST 점검은 셀에서도 돌아 셀이 서버 쪽에 섞여 오기 쉽다.
+NAME_KINDS = ("db", "instance", "cluster", "cell", "host", "ilom")
+
+
+def merge_names(*groups: dict | None) -> dict[str, list[str]]:
+    """여러 자료의 이름 목록을 하나로 — 종류마다 처음 본 순서, 대소문자만 다른 이름은 하나로. 빈 종류는 뺀다.
+    한 이름이 두 종류에 있으면 앞 종류(NAME_KINDS 순)에만 둔다 — 별칭은 하나여야 한다."""
+    seen: set[str] = set()
+    out: dict[str, list[str]] = {}
+    for kind in NAME_KINDS:
+        for g in groups:
+            for name in (g or {}).get(kind) or []:
+                n = str(name).strip()
+                if n and n.lower() not in seen:
+                    seen.add(n.lower())
+                    out.setdefault(kind, []).append(n)
+    return out
 
 
 def _has_values(series: list[dict]) -> bool:

@@ -170,8 +170,9 @@ def _summary(results: list[dict]) -> dict:
             "DB Home - Version - Names": {"/u01/app/oracle/product/19.0.0.0/dbhome_1 - 19.21.0.0.0 -  DEMODB database :: [Name, RAC/SingleInstance, Type, Role]":
                                           ["DEMODB, RAC, Traditional, PRIMARY"]},
             "Exadata Version": SYSTEM["ExadataVersion"], "Number of nodes": str(len(DB_SERVERS) + len(CELLS)),
-            "Database Servers": {str(len(DB_SERVERS)): [f"{h} : {h}-ilom" for h in DB_SERVERS]},
-            "Storage Servers": {str(len(CELLS)): [f"{c} : {c}-ilom" for c in CELLS]},
+            # 「호스트 : 장비 모델」 — 실제 결과의 모양(칸 맞춤 빈칸까지). 뒤는 관리(ILOM) 이름이 아니다
+            "Database Servers": {str(len(DB_SERVERS)): [f"{h}   : {SYSTEM['HardwareType']}" for h in DB_SERVERS]},
+            "Storage Servers": {str(len(CELLS)): [f"{c}   :   {SYSTEM['HardwareType']}" for c in CELLS]},
             "EXAchk Version": SYSTEM["modelVersion"], "Collection": RUN, "Duration": "18 mins, 41 seconds", "Executed by": "root",
         },
         "Maximum Availability Architecture (MAA) Scorecard": {

@@ -41,6 +41,7 @@ from app.perf_bundle import (
     BundleError,
     _decode,
     _span,
+    merge_names,
     p_kv,
     p_line,
     p_stats,
@@ -472,14 +473,14 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
          "hint": f"{s.labels[peak_i][5:] if s.timed else s.labels[peak_i]} 시작 구간" + (" · 인스턴스 합" if len(s.insts) > 1 else "") if peak_i is not None else ""},
         {"label": "평균 활성 세션(구간 평균)", "value": _r(dbt / span_s) if dbt and span_s else None, "hint": "DB Time ÷ 경과 시간" + (" · 인스턴스 합" if len(s.insts) > 1 else "")},
         {"label": "DB Time 중 CPU", "value": f"{cpu_s / dbt * 100:.0f}%" if dbt and cpu_s is not None else None, "hint": "DB CPU ÷ DB Time — 높으면 CPU 를 쓰는 부하, 낮으면 기다리는 부하"},
-    ])]
+    ], key="awr.stats")]
     panels[0]["role"] = "summary"      # 다른 자료와 합칠 때 개요 맨 위에 모은다(app/perf_intake.py)
 
     aas = s.by_inst(lambda r: r["aas"])
     if _has(aas):
         cores = sorted({int(r["cores"]) for r in s.reports if r["cores"]})
         note = "Load Profile 의 DB Time(초/초). 이 값이 코어 수에 가까워지면 CPU 가 모자란다" + (f" — 이 장비는 노드당 {' · '.join(str(c) for c in cores)}코어." if cores else ".")
-        panels.append(p_line("평균 활성 세션 추이", s.labels, aas, "세션", ["AWR › Load Profile"], note=note, wide=True))
+        panels.append(p_line("평균 활성 세션 추이", s.labels, aas, "세션", ["AWR › Load Profile"], note=note, wide=True, key="awr.overview.aas"))
 
     cell_model = next(((r.get("exa") or {}).get("cell", {}).get("model") for r in reversed(s.reports) if (r.get("exa") or {}).get("cell", {}).get("model")), None)
     exadata = ""
@@ -492,7 +493,7 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
     panels.append(p_kv("DB", {
         "DB 이름": first["db_name"], "DBID": first["dbid"], "버전": first["release"], "에디션": first["edition"], "역할": first["role"],
         "RAC": first["rac"], "CDB": first["cdb"], "Exadata": exadata,
-    }, ["AWR › 리포트 머리"]))
+    }, ["AWR › 리포트 머리"], key="awr.overview.db"))
 
     rows = []
     for i in s.insts:
@@ -502,7 +503,8 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
         rows.append([i, r0["inst_name"], r0["host"], r0["cpus"], r0["cores"], r0["sockets"], r0["mem_gb"], len(mine),
                      _fmt_dt(mine[0]["begin"]), _fmt_dt(mine[-1]["end"]), len(missing), " · ".join(m[5:] if s.timed else m for m in missing[:6]) + (" …" if len(missing) > 6 else "")])
     panels.append(p_table("인스턴스 · 받은 리포트", ["인스턴스", "이름", "호스트", "CPU", "코어", "소켓", "메모리(GB)", "리포트", "첫 구간 시작", "끝 구간 끝", "빠진 구간", "빠진 구간 시작 시각"],
-                          rows, ["AWR › 리포트 머리"], note="빠진 구간 = 다른 인스턴스에는 있는데 이 인스턴스에는 없는 시간 자리. 차트에서는 그 자리가 끊겨 보인다."))
+                          rows, ["AWR › 리포트 머리"], note="빠진 구간 = 다른 인스턴스에는 있는데 이 인스턴스에는 없는 시간 자리. 차트에서는 그 자리가 끊겨 보인다.",
+                          key="awr.overview.insts"))
 
     if len(total) > 1:
         order = sorted((i for i, v in enumerate(total) if v is not None), key=lambda i: -total[i])[:5]
@@ -513,7 +515,8 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
             c, d = _sum(r["cpu"] for r in cell), _sum(r["aas"] for r in cell)
             per = [_r(s.at[n][s.slots[i]]["aas"]) if s.slots[i] in s.at[n] else None for n in s.insts] if len(s.insts) > 1 else []
             prow.append([s.labels[i], _r(total[i])] + per + [_r(c / d * 100, 1) if c is not None and d else None])
-        panels.append(p_table("부하가 높았던 구간", cols, prow, ["AWR › Load Profile"], note="평균 활성 세션이 큰 순서로 5개. 빈칸이 있는 구간의 합은 받은 인스턴스만 더한 값이다."))
+        panels.append(p_table("부하가 높았던 구간", cols, prow, ["AWR › Load Profile"], note="평균 활성 세션이 큰 순서로 5개. 빈칸이 있는 구간의 합은 받은 인스턴스만 더한 값이다.",
+                              key="awr.overview.peaks"))
 
     notes = []
     if s.mixed:
@@ -546,7 +549,9 @@ def _screen_overview(s: AwrSet, skipped: list[tuple[str, str]], files: int) -> t
 
     meta = {"kind": "awrhtml", "db_name": first["db_name"], "dbid": first["dbid"], "begin": begin, "end": end, "instances": [str(i) for i in s.insts],
             "version": first["release"], "collector_version": "", "collected_at": "", "reports": len(s.reports), "skipped": len(skipped),
-            "interval_min": round(s.interval) if s.interval else None, "peak": s.labels[peak_i] if peak_i is not None else ""}
+            "interval_min": round(s.interval) if s.interval else None, "peak": s.labels[peak_i] if peak_i is not None else "",
+            "names": {"db": [first["db_name"]], "instance": [s.inst_name(i) for i in s.insts],      # 3.보고서의 이름 바꾸기 — 인스턴스 번호 순
+                      "host": list(OrderedDict.fromkeys(r["host"] for i in s.insts for r in [max(s.at[i].values(), key=s.slot_of)] if r["host"]))}}
     return {"id": "overview", "label": "개요", "pickers": [], "panels": panels}, meta
 
 
@@ -568,9 +573,9 @@ def _screen_load(s: AwrSet) -> dict:
     panels: list[dict] = []
     groups: list[str] = []
 
-    def add(title, series, unit, group, src, note=""):
+    def add(title, series, unit, group, src, note="", key=""):
         if _has(series):
-            panels.append(p_line(title, s.labels, series, unit, [src], note=note, tags={"group": group}))
+            panels.append(p_line(title, s.labels, series, unit, [src], note=note, tags={"group": group}, key=key))
             if group not in groups:
                 groups.append(group)
 
@@ -579,7 +584,7 @@ def _screen_load(s: AwrSet) -> dict:
         add(name, s.by_inst(lambda r, n=name: r["load"].get(n)), "/초", _load_group(name), "AWR › Load Profile")
     add("로그 전환 — 시간당", s.by_inst(lambda r: _per_hour(r["log_switches"], r)), "회/시간", "activity", "AWR › Thread Activity",
         note="온라인 리두 로그를 다 쓰고 다음 그룹으로 넘어간 횟수(log switches (derived))를 구간 길이로 나눈 값. "
-             "Oracle 은 많아야 20분에 한 번(시간당 3회)을 권한다 — 2.진단결과의 「리두 로그 전환」 규칙.")
+             "Oracle 은 많아야 20분에 한 번(시간당 3회)을 권한다 — 2.진단결과의 「리두 로그 전환」 규칙.", key="awr.load.log_switch")
     for name in _TIME_MODEL:
         add(f"{name} — DB Time 대비", s.by_inst(lambda r, n=name: r["timemodel"].get(n)), "%", "timemodel", "AWR › Time Model Statistics")
     for name in list(OrderedDict.fromkeys(k for r in s.reports for k in r["io"])):
@@ -595,7 +600,8 @@ def _screen_load(s: AwrSet) -> dict:
             row += [_r(sum(vals) / len(vals)), _r(max(vals))] if vals else [None, None]
         rows.append(row)
     if rows:
-        panels.append(p_table("Load Profile — 구간 평균과 최대(초당)", cols, rows, ["AWR › Load Profile"], note="평균은 리포트 값의 단순 평균이다(구간 길이가 같다고 본다)."))
+        panels.append(p_table("Load Profile — 구간 평균과 최대(초당)", cols, rows, ["AWR › Load Profile"], note="평균은 리포트 값의 단순 평균이다(구간 길이가 같다고 본다).",
+                              key="awr.load.profile"))
     labels = {"activity": "활동", "calls": "호출 · 트랜잭션", "io": "I/O", "rac": "RAC", "timemodel": "시간 구성", "ioprofile": "I/O Profile"}
     pickers = [{"key": "group", "label": "시계열", "options": [{"value": g, "label": labels[g]} for g in labels if g in groups]}] if groups else []
     return {"id": "load", "label": "부하", "pickers": pickers, "panels": panels}
@@ -620,6 +626,7 @@ def _screen_wait(s: AwrSet) -> dict:
     FG_SRC, ALL_SRC = "AWR › Foreground Wait Class", "AWR › Wait Classes by Total Wait Time"
     for key in s.keys():
         tag = {"inst": key}
+        rk = key == s.all_key()       # 보고서는 전체(인스턴스가 하나면 그 인스턴스)만 찾는다
         cells = s.cells(key)
         flat = [r for cell in cells for r in cell]
         dbt = _sum(_db_time_s(r) for r in flat)
@@ -636,6 +643,7 @@ def _screen_wait(s: AwrSet) -> dict:
                 series.append({"name": c, "data": data, "color": WAIT_COLOR.get(c)})
         if series:
             panels.append(p_line("Wait class 별 평균 활성 세션", s.labels, series, "세션", [FG_SRC] + ([ALL_SRC] if n_full else []), stacked=True, wide=True, tags=tag,
+                                 key="awr.wait.classes" if rk else "",
                                  note=" ".join(["쌓은 높이 ≈ 그 구간의 평균 활성 세션 — 세션이 쓴 시간(포그라운드)만 쌓는다. 백그라운드 프로세스의 대기는 "
                                                 "DB Time 에 들지 않아 뺐다. 오라클이 DB Time 과 대기를 따로 재서 높이가 평균 활성 세션과 어긋날 수 있다(그 비율이 "
                                                 "리포트의 'Captured Time … of Total DB time'). DB CPU 는 대기가 아니라 CPU 를 쓴 시간이다.", *fixes])))
@@ -662,7 +670,7 @@ def _screen_wait(s: AwrSet) -> dict:
                 note.append("백그라운드 포함 = 전체 표(Wait Classes by Total Wait Time)의 시간 — 두 열의 차이가 백그라운드 프로세스(로그 · DB 쓰기 등)의 대기다"
                             + (f"(두 표가 다 있는 리포트 {len(both)}장의 합)." if len(both) < len(flat) else "."))
             panels.append(p_table("Wait class — 구간 합계", ["Wait class", "시간(초)", "DB Time 대비 %", "한 구간 최대 %"] + (["백그라운드 포함(초)"] if both else []), rows,
-                                  [FG_SRC] + ([ALL_SRC] if both or n_full else []), note=" ".join(note + fixes), tags=tag))
+                                  [FG_SRC] + ([ALL_SRC] if both or n_full else []), note=" ".join(note + fixes), tags=tag, key="awr.wait.class_table" if rk else ""))
 
         agg: dict[str, dict] = {}
         for r in flat:
@@ -686,7 +694,7 @@ def _screen_wait(s: AwrSet) -> dict:
             panels.append(p_table("Top 이벤트(foreground) — 구간 합계",
                                   ["이벤트", "Wait class", "대기 횟수", "대기 시간(초)", "평균(ms)", "DB Time 대비 %", "한 구간 최대 %", "나온 리포트"], rows,
                                   ["AWR › Foreground Wait Events", "AWR › Top 10 Foreground Events"], tags=tag,
-                                  note="Wait class 는 Top 10 표에 한 번이라도 든 이벤트만 채워진다. 평균(ms) = 합계 시간 ÷ 합계 횟수."))
+                                  note="Wait class 는 Top 10 표에 한 번이라도 든 이벤트만 채워진다. 평균(ms) = 합계 시간 ÷ 합계 횟수.", key="awr.wait.top" if rk else ""))
 
     # 이벤트별 평균 대기 — 계열은 인스턴스(느려진 노드가 보인다)
     total: dict[str, float] = {}
@@ -745,7 +753,8 @@ def _screen_sql(s: AwrSet) -> dict:
                 rows.append([sid, _r(a["value"], 1), int(a["execs"]), _r(a["value"] / a["execs"], 3) if a["execs"] else None, a["n"], _r(a["pct"], 2),
                              _r(a["cpu_w"] / el, 1) if el else None, _r(a["io_w"] / el, 1) if el else None, a["module"], a["text"]])
             panels.append(p_table(f"Top SQL — {mlabel} 합계", ["SQL ID", f"{mlabel}(초)", "실행", "건당(초)", "나온 리포트", "한 구간 최대 %Total", "CPU %", "I/O %", "모듈", "SQL(앞부분)"],
-                                  rows, [src], tags=tag, note="합계 = 상위 목록에 든 리포트의 값만 더한 것. 건당 = 합계 ÷ 실행. CPU % · I/O % 는 경과시간으로 가중한 평균. SQL 하나를 시간 흐름으로 보려면 「SQL 추적」 화면."))
+                                  rows, [src], tags=tag, note="합계 = 상위 목록에 든 리포트의 값만 더한 것. 건당 = 합계 ÷ 실행. CPU % · I/O % 는 경과시간으로 가중한 평균. SQL 하나를 시간 흐름으로 보려면 「SQL 추적」 화면.",
+                                  key=f"awr.sql.top_{mid}" if key == s.all_key() else ""))
     pickers = _inst_picker(s)
     if len(seen) > 1:
         pickers.append({"key": "metric", "label": "기준", "options": [{"value": m, "label": lab} for m, lab, *_ in _SQL_METRICS if m in seen]})
@@ -820,7 +829,7 @@ def _screen_os(s: AwrSet) -> dict:
     panels: list[dict] = []
     busy = s.by_inst(lambda r: r["host_busy"])
     if _has(busy):
-        panels.append(p_line("호스트 CPU 사용률", s.labels, busy, "%", ["AWR › Host CPU"], wide=True,
+        panels.append(p_line("호스트 CPU 사용률", s.labels, busy, "%", ["AWR › Host CPU"], wide=True, key="awr.os.host_cpu",
                              note="100 − %Idle. 그 서버에서 도는 모든 것(다른 DB · OS 포함)의 사용률이고, 리포트 구간의 평균이라 짧은 튐은 묻힌다."))
         rows = []
         for i, ser in zip(s.insts, busy, strict=True):
@@ -828,7 +837,8 @@ def _screen_os(s: AwrSet) -> dict:
             if vals:
                 top = max(vals)
                 rows.append([s.inst_name(i), _r(sum(v for v, _ in vals) / len(vals), 1), top[0], top[1], sum(1 for v, _ in vals if v >= 80), len(vals)])
-        panels.append(p_table("호스트 CPU — 인스턴스별", ["인스턴스", "평균 %", "최대 %", "최대였던 구간", "80% 이상인 구간", "구간 수"], rows, ["AWR › Host CPU"]))
+        panels.append(p_table("호스트 CPU — 인스턴스별", ["인스턴스", "평균 %", "최대 %", "최대였던 구간", "80% 이상인 구간", "구간 수"], rows, ["AWR › Host CPU"],
+                              key="awr.os.host_cpu_table"))
     for title, fn, unit, src, note in (
         ("%User", lambda r: r["host_user"], "%", "AWR › Host CPU", ""),
         ("%System", lambda r: r["host_sys"], "%", "AWR › Host CPU", ""),
@@ -857,9 +867,10 @@ def build_awr_view(reports: list[dict], skipped: list[tuple[str, str]], files: i
         why = f" (예: {skipped[0][0]} — {skipped[0][1]})" if skipped else ""
         raise BundleError("AWR HTML 리포트를 찾지 못했습니다" + why)
     from app.perf_awrcmp import compare_input, screen_compare  # 순환 참조 회피
-    from app.perf_awrexa import screen_exadata
+    from app.perf_awrexa import exa_names, screen_exadata
     s = AwrSet(reports)
     overview, meta = _screen_overview(s, skipped, files)
+    meta["names"] = merge_names(meta["names"], exa_names(s.reports))
     cmp_in = compare_input(s)             # 시간 자리가 둘 이상일 때만 — 구간을 바꾸면 이 재료가 되돌아온다(app/perf_awrcmp.py)
     screens = [overview] + ([screen_compare(cmp_in)] if cmp_in else []) + [
         _screen_load(s), _screen_wait(s), _screen_sql(s), _screen_sqltrack(s), _screen_os(s), screen_exadata(s)]

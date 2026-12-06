@@ -8,7 +8,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, ClipboardCheck, ExternalLink, Plus, RotateCcw } from 'lucide-vue-next'
+import { ArrowRight, ClipboardCheck, ExternalLink, FileText, Plus, RotateCcw } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
@@ -42,6 +42,7 @@ onMounted(() => {
 })
 const openSample = (k: SampleKind) => void bundle.loadSample(k)
 const goAnalyze = () => void router.push({ query: { sub: 'analyze', input: 'bundle' } })
+const goReport = () => void router.push({ query: { sub: 'report' } })
 
 const tabs = computed(() => bundle.sessions.map((s) => ({ id: s.id, label: s.filename, sub: s.view.meta.db_name || s.view.meta.title || (s.sample ? '표본' : ''), time: s.timestamp })))
 const s = computed(() => bundle.current)
@@ -184,6 +185,7 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
             <Segmented :options="parts" :model-value="part" @update:model-value="setPart" />
             <div class="ml-auto flex items-center gap-2">
               <Button size="sm" variant="secondary" :disabled="adding" @click="adding = true"><Plus :size="14" />직접 추가</Button>
+              <Button size="sm" variant="secondary" title="채택한 것 · 고른 EXAchk 항목으로 보고서 초안을 만든다" @click="goReport"><FileText :size="14" />3.보고서로</Button>
               <Button size="sm" variant="ghost" :disabled="!decidedAny" title="이 자료에 대해 정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기)을 모두 지운다" @click="resetOpen = true">
                 <RotateCcw :size="14" />정한 것 지우기
               </Button>
@@ -266,7 +268,7 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
       <Button size="sm" variant="ghost" @click="goAnalyze">1.분석에서 자료 넣기</Button>
     </EmptyState>
 
-    <PerfPlanned tab="findings" title="앞으로 더해질 것" badge="4 · 5단계에서" />
+    <PerfPlanned tab="findings" title="앞으로 더해질 것" badge="5단계에서" />
 
     <ConfirmModal :open="!!removing" title="직접 추가한 진단결과를 지울까요?" danger confirm-label="지우기" @confirm="confirmRemove" @cancel="removing = null">
       「{{ removing?.title }}」 — 이 브라우저에만 있던 글이라 지우면 되돌릴 수 없습니다.

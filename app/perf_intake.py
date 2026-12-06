@@ -20,7 +20,7 @@ from itertools import chain
 from typing import BinaryIO
 
 from app.perf_awrset import AWR_BASIS, AWR_VERIFIED_NOTE, AwrReader, AwrSet, awr_part, build_awr_view
-from app.perf_bundle import MAX_FILE_BYTES, MAX_ZIP_BYTES, BundleError, p_table, parse_bundle
+from app.perf_bundle import MAX_FILE_BYTES, MAX_ZIP_BYTES, BundleError, merge_names, p_table, parse_bundle
 from app.perf_exachk import EXACHK_BASIS, EXACHK_VERIFIED_NOTE, MAX_JSON_BYTES, ExachkSet, exachk_part
 from app.perf_rules import findings_view
 from app.perf_sar import MAX_LOG_BYTES, SAR_BASIS, SAR_VERIFIED_NOTE, SarSet, looks_like_sar, sar_part
@@ -237,6 +237,18 @@ def _group_notes(skipped: list[tuple[str, str]]) -> list[list[str]]:
     return rows
 
 
+def _part_info(p: dict) -> dict:
+    """meta.parts 한 줄 — 자료마다 기간이 다르다(AWR 하루 · sar.sh 사흘 · EXAchk 한 시점). 화면 정의의 begin · end 는 AWR 의 것이라
+    3.보고서는 이것으로 자료 전체의 기간을 적는다."""
+    m = p.get("meta") or {}
+    out = {"kind": p["kind"], "label": p["label"]}
+    if m.get("begin") and m.get("end"):
+        out.update(begin=m["begin"], end=m["end"])
+    if m.get("exachk_at"):
+        out["at"] = m["exachk_at"]
+    return out
+
+
 def combine(parts: list[dict], skipped: list[tuple[str, str]], files: int) -> dict:
     """자료마다의 조각 → 화면 정의 하나. 개요 = 자료마다의 숫자 줄 → 자료마다 가장 먼저 볼 패널 → 나머지 → 걸러 낸 것."""
     notes = [list(n) for p in parts for n in p["notes"]] + _group_notes(skipped)
@@ -266,9 +278,10 @@ def combine(parts: list[dict], skipped: list[tuple[str, str]], files: int) -> di
     meta.update(awr_m)                      # AWR 가 있으면 DB 이름 · 구간 · 인스턴스는 AWR 의 것
     meta.update({k: v for k, v in {**sar_m, **exa_m}.items() if k not in ("begin", "end")})
     meta.update({
+        "names": merge_names(*(p["meta"].get("names") for p in parts)),      # 3.보고서의 이름 바꾸기 — 자료마다 본 이름을 하나로
         "kind": "hc" if len(parts) > 1 else kinds[0],
         "title": awr_m.get("db_name") or ("EXAchk" if kinds == ["exachk"] else "서버 자원 로그" if kinds == ["sar"] else "정기 점검 자료"),
-        "parts": [{"kind": p["kind"], "label": p["label"]} for p in parts],
+        "parts": [_part_info(p) for p in parts],
         "skipped": len(skipped) + int(awr_m.get("skipped") or 0), "files": files, "files_with_data": max(files - len(skipped), 0),
         "parser_basis": " · ".join(BASIS[k][0] for k in kinds), "verified_note": " / ".join(BASIS[k][1] for k in kinds),
     })

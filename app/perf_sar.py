@@ -647,11 +647,13 @@ def _screen_host(s: SarSet, tl: _Timeline) -> dict | None:
                                                   "run queue 평균", "run queue 최대", "메모리 사용 %", "메모리 실사용 %", "실사용 최대 %", "swap 최대 %",
                                                   "Ethernet 받은 MB/s", "보낸 MB/s", "인터커넥트 받은 MB/s", "보낸 MB/s", "받은 최대", "보낸 최대", "표본 수"],
                           rows, ["sar.sh › DBMS Server"],
-                          note=CPU_NOTE + f" 메모리 사용 = (전체 − free) ÷ 전체, 실사용 = (전체 − free − inactive) ÷ 전체(sar.sh 의 식). 최대는 {sw}의 최대, 시각은 그 표본이 든 5분 칸."))
+                          note=CPU_NOTE + f" 메모리 사용 = (전체 − free) ÷ 전체, 실사용 = (전체 − free − inactive) ÷ 전체(sar.sh 의 식). 최대는 {sw}의 최대, 시각은 그 표본이 든 5분 칸.",
+                          key="sar.host.summary"))
 
     cpu_series = [{"name": n.name, "data": tl.series(n, "cpu")} for n in dbs]
     if _has(cpu_series):
-        panels.append(p_line("DB 서버 CPU 사용률 — 노드별", tl.labels, cpu_series, "%", ["sar.sh › DBMS Server"], note=f"{CPU_NOTE} {step}.", wide=True))
+        panels.append(p_line("DB 서버 CPU 사용률 — 노드별", tl.labels, cpu_series, "%", ["sar.sh › DBMS Server"], note=f"{CPU_NOTE} {step}.", wide=True,
+                             key="sar.host.cpu"))
 
     # 분포 — 표본이 어느 구간에 몰려 있나(10% 칸)
     bins = [f"{i * 10}–{i * 10 + 10}" for i in range(10)]
@@ -677,7 +679,7 @@ def _screen_host(s: SarSet, tl: _Timeline) -> dict | None:
         prof.append({"name": n.name, "data": avg})
     if prof:
         panels.append(p_line("시간대별 CPU 평균 — 노드별", hours, prof, "%", ["sar.sh › DBMS Server"],
-                             note="받은 날들의 같은 시(時)를 평균했다. 매일 같은 시간에 오르면 업무 · 배치의 피크다."))
+                             note="받은 날들의 같은 시(時)를 평균했다. 매일 같은 시간에 오르면 업무 · 배치의 피크다.", key="sar.host.hourly"))
 
     tops = []
     for n in dbs:
@@ -707,16 +709,16 @@ def _screen_host(s: SarSet, tl: _Timeline) -> dict | None:
             panels.append(p_line(f"CPU 내역 — {n.name}", tl.labels, parts, "%", ["sar.sh › DBMS Server"], stacked=True, wide=True, tags={"node": n.name},
                                  note=f"쌓은 높이 = CPU 사용률. 「그 밖」 은 CPU 사용률에서 나머지를 뺀 것(steal · irq 같은, sar.sh 가 따로 적지 않은 몫). {step}."))
 
-    def per_node(title, key, unit, note="", what="avg"):
+    def per_node(title, key, unit, note="", what="avg", rkey=""):
         ser = [{"name": n.name, "data": tl.series(n, key, what)} for n in dbs]
         if _has(ser):
-            panels.append(p_line(title, tl.labels, ser, unit, ["sar.sh › DBMS Server"], note=note or f"{step}."))
+            panels.append(p_line(title, tl.labels, ser, unit, ["sar.sh › DBMS Server"], note=note or f"{step}.", key=rkey))
 
-    per_node("Run queue — 노드별", "runq", "개", note=f"실행을 기다리는 프로세스 수. 코어 수보다 오래 크면 CPU 가 모자란다. {step}.")
-    per_node("메모리 실사용률 — 노드별", "rmem", "%", note=f"(전체 − free − inactive) ÷ 전체. {step}.")
-    per_node("메모리 사용률(캐시 포함) — 노드별", "umem", "%", note=f"(전체 − free) ÷ 전체 — 파일 캐시까지 든 값이라 늘 높다. {step}.")
-    per_node("swap 사용률 — 노드별", "swap", "%")
-    per_node("메모리 사용량(GB) — 노드별", "mem_used_gb", "GB", note=f"이 판의 sar.sh 는 메모리를 GB 로 적는다(free 와 더하면 전체). {step}.")
+    per_node("Run queue — 노드별", "runq", "개", note=f"실행을 기다리는 프로세스 수. 코어 수보다 오래 크면 CPU 가 모자란다. {step}.", rkey="sar.host.runq")
+    per_node("메모리 실사용률 — 노드별", "rmem", "%", note=f"(전체 − free − inactive) ÷ 전체. {step}.", rkey="sar.host.mem_real")
+    per_node("메모리 사용률(캐시 포함) — 노드별", "umem", "%", note=f"(전체 − free) ÷ 전체 — 파일 캐시까지 든 값이라 늘 높다. {step}.", rkey="sar.host.mem_used")
+    per_node("swap 사용률 — 노드별", "swap", "%", rkey="sar.host.swap")
+    per_node("메모리 사용량(GB) — 노드별", "mem_used_gb", "GB", note=f"이 판의 sar.sh 는 메모리를 GB 로 적는다(free 와 더하면 전체). {step}.", rkey="sar.host.mem_gb")
     per_node("swap 사용량(GB) — 노드별", "swap_gb", "GB")
     per_node("Ethernet 받은 MB/s — 노드별", "eth_rv", "MB/s")
     per_node("Ethernet 보낸 MB/s — 노드별", "eth_tr", "MB/s")
@@ -761,30 +763,31 @@ def _screen_cell(s: SarSet, tl: _Timeline) -> dict | None:
                                                     "PMEM 읽기 MB/s", f"{net} 받은 MB/s", "보낸 MB/s"],
                           rows, src, note="사용률 = 셀 안 디스크들의 %util(sar -d) 평균 · 최대, 서비스 시간 = svctm 평균, IOPS = tps 합. "
                           "「합계」 는 sar.sh 가 셀을 모은 줄이다 — MB/s · IOPS · 네트워크는 셀을 더한 값, 사용률 · 서비스 시간 · CPU 는 셀의 평균. "
-                          "값이 없는 열은 이 장비 · 판에 없는 것이다."))
+                          "값이 없는 열은 이 장비 · 판에 없는 것이다.", key="sar.cell.summary"))
 
-    def per_cell(title, key, unit, note="", wide=False, what="avg"):
+    def per_cell(title, key, unit, note="", wide=False, what="avg", rkey=""):
         ser = [{"name": n.name, "data": tl.series(n, key, what)} for n in cells]
         if _has(ser):
-            panels.append(p_line(title, tl.labels, ser, unit, src, note=note or f"{step}.", wide=wide))
+            panels.append(p_line(title, tl.labels, ser, unit, src, note=note or f"{step}.", wide=wide, key=rkey))
 
     if cpu_key == "cpu":
-        per_cell("셀 CPU 사용률 — 셀별", "cpu", "%", note=f"{CPU_NOTE} {step}.", wide=True)
+        per_cell("셀 CPU 사용률 — 셀별", "cpu", "%", note=f"{CPU_NOTE} {step}.", wide=True, rkey="sar.cell.cpu")
     else:
-        per_cell("셀 CPU(user %) — 셀별", "cpu_usr", "%", note=f"이 판의 sar.sh 는 셀 CPU 를 user % 로만 적는다(sys · wait 는 빠져 있다). {step}.", wide=True)
+        per_cell("셀 CPU(user %) — 셀별", "cpu_usr", "%", note=f"이 판의 sar.sh 는 셀 CPU 를 user % 로만 적는다(sys · wait 는 빠져 있다). {step}.", wide=True,
+                 rkey="sar.cell.cpu")
     for t in tot:
         rw = [{"name": "읽기", "data": tl.series(t, "fls_r")}, {"name": "쓰기", "data": tl.series(t, "fls_w")}]
         if _has(rw):
-            panels.append(p_line("Flash 처리량 — 셀 합계", tl.labels, rw, "MB/s", src, note=f"{step}.", stacked=True))
+            panels.append(p_line("Flash 처리량 — 셀 합계", tl.labels, rw, "MB/s", src, note=f"{step}.", stacked=True, key="sar.cell.flash_mbps"))
         rw = [{"name": "읽기", "data": tl.series(t, "dsk_r")}, {"name": "쓰기", "data": tl.series(t, "dsk_w")}]
         if _has(rw):
-            panels.append(p_line("Disk 처리량 — 셀 합계", tl.labels, rw, "MB/s", src, note=f"{step}.", stacked=True))
+            panels.append(p_line("Disk 처리량 — 셀 합계", tl.labels, rw, "MB/s", src, note=f"{step}.", stacked=True, key="sar.cell.disk_mbps"))
     per_cell("Flash IOPS — 셀별", "fls_tps", "IOPS")
-    per_cell("Flash 사용률(디스크 평균 %util) — 셀별", "fls_avg", "%")
-    per_cell("Flash 서비스 시간 — 셀별", "fls_svctm", "ms", note=f"svctm 평균. {step}.")
+    per_cell("Flash 사용률(디스크 평균 %util) — 셀별", "fls_avg", "%", rkey="sar.cell.flash_util")
+    per_cell("Flash 서비스 시간 — 셀별", "fls_svctm", "ms", note=f"svctm 평균. {step}.", rkey="sar.cell.flash_svc")
     per_cell("Disk IOPS — 셀별", "dsk_tps", "IOPS")
-    per_cell("Disk 사용률(디스크 평균 %util) — 셀별", "dsk_avg", "%")
-    per_cell("Disk 서비스 시간 — 셀별", "dsk_svctm", "ms", note=f"svctm 평균. {step}.")
+    per_cell("Disk 사용률(디스크 평균 %util) — 셀별", "dsk_avg", "%", rkey="sar.cell.disk_util")
+    per_cell("Disk 서비스 시간 — 셀별", "dsk_svctm", "ms", note=f"svctm 평균. {step}.", rkey="sar.cell.disk_svc")
     per_cell("PMEM 읽기 — 셀별", "pmem_r", "MB/s")
     per_cell(f"셀 {net} 받은 MB/s — 셀별", "net_rv", "MB/s")
     per_cell(f"셀 {net} 보낸 MB/s — 셀별", "net_tr", "MB/s")
@@ -833,7 +836,7 @@ def sar_part(s: SarSet) -> dict:
         sv = [st["avg"] for n in cells if (st := _stat(n, "fls_svctm"))]
         if sv:
             items.append({"label": "Flash 서비스 시간 평균", "value": f"{sum(sv) / len(sv):.2f}ms", "hint": f"셀 {len(sv)}대 평균"})
-    summary = p_stats(items)
+    summary = p_stats(items, key="sar.stats")
     summary["title"] = "서버 자원(sar.sh)"
     summary["role"] = "summary"
 
@@ -876,8 +879,9 @@ def sar_part(s: SarSet) -> dict:
         "기간": f"{_fmt(first)} ~ {_fmt(last)}", "간격": f"{iv}초" + (f"(실제 {act:.1f}초)" if act else "") if iv else "",
         "DB 서버": f"{len(dbs)}대 — {' · '.join(n.name for n in dbs)}" if dbs else "", "스토리지 서버": f"{len(cells)}대 — {' · '.join(n.name for n in cells)}" if cells else "",
         "파일": f"{len(s.files)}개", "차트의 점": f"{tl.step_min}분 평균" if tl.step_min < 60 else f"{tl.step_min // 60}시간 평균",
-    }, ["sar.sh"])]
+    }, ["sar.sh"], key="sar.info")]
     label = f"서버 자원 로그 {_span_text(first, last)} · DB 서버 {len(dbs)}대" + (f" · 스토리지 서버 {len(cells)}대" if cells else "")
     meta = {"begin": _fmt(first), "end": _fmt(last), "sar_version": " · ".join(versions), "interval_s": iv,
-            "db_nodes": [n.name for n in dbs], "cells": [n.name for n in cells]}
+            "db_nodes": [n.name for n in dbs], "cells": [n.name for n in cells],
+            "names": {"host": [n.name for n in dbs], "cell": [n.name for n in cells]}}      # 3.보고서의 이름 바꾸기
     return {"kind": "sar", "label": label, "summary": summary, "overview": over, "screens": screens, "notes": notes, "meta": meta}

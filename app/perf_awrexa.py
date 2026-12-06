@@ -449,6 +449,35 @@ def _read_outliers(frags: list[tuple[str, str]]) -> list[tuple]:
     return out
 
 
+_NOT_NAME = re.compile(r"^(all|total|other|asm)\b", re.I)
+_HOSTISH = re.compile(r"^[A-Za-z][\w.-]*$")
+
+
+def exa_names(reports: list[dict]) -> dict[str, list[str]]:
+    """3.보고서의 이름 바꾸기(app/perf_report.py)가 쓸 이름 — 셀 구역에 찍힌 셀 이름과 같은 셀을 쓰는 다른 DB 이름.
+    'All (3)' · 'Total' · 'OTHER' · 'ASM' 은 이름이 아니다. 디스크 이름(CD_00_<셀>)은 셀 이름을 바꾸면 같이 바뀐다."""
+    cells: OrderedDict = OrderedDict()
+    dbs: OrderedDict = OrderedDict()
+
+    def put(d: OrderedDict, name) -> None:
+        n = str(name or "").replace("(*)", "").strip()
+        if n and not _NOT_NAME.match(n) and _HOSTISH.match(n):
+            d.setdefault(n, None)
+    for r in reports:
+        c = (r.get("exa") or {}).get("cell") or {}
+        for n in re.split(r"[,\s]+", (c.get("model") or {}).get("names") or ""):
+            put(cells, n)
+        for n in c.get("cellcpu") or {}:
+            put(cells, n)
+        for n in c.get("smart") or {}:
+            put(cells, n)
+        for _lab, _dtype, cell, _disk, _vals in c.get("outliers") or []:
+            put(cells, cell)
+        for name, *_ in c.get("dbs") or []:
+            put(dbs, name)
+    return {"cell": list(cells), "db": list(dbs)}
+
+
 # ── 화면 ─────────────────────────────────────────────────────────────
 
 SRC_STATS = ["AWR › Instance Activity Stats"]
@@ -535,7 +564,7 @@ def screen_exadata(s: AwrSet) -> dict:
         {"label": "이상치가 나온 구간", "value": f"{len(outl)} / {len(s.slots)}" if seen_outlier else "",
          "hint": "셀 · 디스크 이상치 표에 이름이 찍힌 구간" + (" — 없음" if seen_outlier and not outl else "")},
     ]
-    panels.append(p_stats(items))
+    panels.append(p_stats(items, key="awr.exa.stats"))
 
     # ── 스마트 스캔 (DB 쪽 — 인스턴스마다) ──
     v_smart = ("smart", "스마트 스캔")
@@ -547,11 +576,13 @@ def screen_exadata(s: AwrSet) -> dict:
         gap = " 빈칸 = 대상이 없거나 스마트 스캔이 돌지 않은 구간(아래 「이 화면의 숫자」)." if skipped else " 빈칸 = 그 구간에 대상이 없다."
         if any(st(r, "passthru") is not None for r in s.reports):          # 11.2 리포트에는 이 통계가 없다
             add(*v_smart, p_line("Passthru — 대상 중", s.labels, s.by_inst(lambda r: None if no_scan(r) else _pct(st(r, "passthru"), st(r, "eligible"))), "%", SRC_STATS,
-                                 note="cell num bytes in passthru during predicate offload ÷ 대상. 높으면 셀이 거르지 않고 블록째 돌려준 것이다 — 스마트 스캔이 일을 하지 않았다." + gap))
+                                 note="cell num bytes in passthru during predicate offload ÷ 대상. 높으면 셀이 거르지 않고 블록째 돌려준 것이다 — 스마트 스캔이 일을 하지 않았다." + gap,
+                                 key="awr.exa.passthru"))
         add(*v_smart, p_line("스마트 스캔으로 줄인 전송", s.labels,
                              s.by_inst(lambda r: _r(100 - _pct(st(r, "returned"), st(r, "eligible"), 3), 1)
                                        if st(r, "returned") is not None and st(r, "eligible") and not no_scan(r) else None),
-                             "%", SRC_STATS, note="1 − cell physical IO interconnect bytes returned by smart scan ÷ 대상. 셀이 걸러서 덜 보낸 몫 — Passthru 면 0 에 가깝다." + gap))
+                             "%", SRC_STATS, note="1 − cell physical IO interconnect bytes returned by smart scan ÷ 대상. 셀이 걸러서 덜 보낸 몫 — Passthru 면 0 에 가깝다." + gap,
+                             key="awr.exa.saved"))
         if any(st(r, "si_saved") is not None for r in s.reports):
             add(*v_smart, p_line("Storage Index 로 건너뛴 읽기 — 대상 중", s.labels, s.by_inst(lambda r: None if no_scan(r) else _pct(st(r, "si_saved"), st(r, "eligible"))),
                                  "%", SRC_STATS, note="cell physical IO bytes saved by storage index ÷ 대상. 셀이 디스크를 읽지 않고 건너뛴 몫." + gap))
@@ -592,7 +623,7 @@ def screen_exadata(s: AwrSet) -> dict:
         add(*v_smart, p_table("스마트 스캔 — 구간 합계", cols, rows, SRC_STATS,
                               note="받은 리포트의 Total 을 더한 것. 비율 = 합계끼리 나눈 값" + (" — 줄인 전송 · Passthru · Storage Index 는 대상에서 '스마트 스캔이 안 돈 대상' 을 뺀 값으로 "
                                                                                        "나눴다(돌려받은 · Passthru · Storage Index 도 그 구간 것은 더하지 않았다)" if skipped else "")
-                                   + ". 빈칸 = 그 통계가 리포트에 없다(0 과 다르다)."))
+                                   + ". 빈칸 = 그 통계가 리포트에 없다(0 과 다르다).", key="awr.exa.smart_table"))
     smart = [c.get("smart") if c else None for c in cell_at]
     if any(smart):
         def total_row(sm):
@@ -685,7 +716,8 @@ def screen_exadata(s: AwrSet) -> dict:
     if any(cpu):
         names = list(OrderedDict.fromkeys(k for d in cpu if d for k in d))
         add(*v_io, p_line("셀 CPU 사용률 — 셀별", s.labels, [{"name": n, "data": [d.get(n) if d else None for d in cpu]} for n in names], "%",
-                          [f"{SRC_EXA} › Top Cells by CPU"], note="셀 서버의 CPU. 높으면 셀이 스마트 스캔을 거르지 못하고 넘기기도 한다(Passthru · Reverse Offload)."))
+                          [f"{SRC_EXA} › Top Cells by CPU"], note="셀 서버의 CPU. 높으면 셀이 스마트 스캔을 거르지 못하고 넘기기도 한다(Passthru · Reverse Offload).",
+                          key="awr.exa.cell_cpu"))
     rsn = [c.get("reasons") if c else None for c in cell_at]
     if any(rsn):
         ragg: OrderedDict = OrderedDict()

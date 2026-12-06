@@ -7,7 +7,11 @@ import type { Findings, Narrow } from './perfFindings'
 export type Cell = string | number | null
 export interface Series { name: string; data: (number | null)[]; color?: string | null }
 /** role: summary = 자료마다의 숫자 줄(정기 점검 개요에서 자료 이름을 붙여 쌓는다) · notes = 「읽으면서 걸러 낸 것」 */
-interface PanelBase { title?: string; note?: string; src?: string[]; tags?: Record<string, string>; role?: 'summary' | 'notes' }
+interface PanelBase {
+  title?: string; note?: string; src?: string[]; tags?: Record<string, string>; role?: 'summary' | 'notes'
+  /** 3.보고서가 패널을 찾는 이름(읽는 쪽이 단다 — 제목이 바뀌어도 그대로). 보고서에 쓰는 패널에만 있다 */
+  key?: string
+}
 export interface StatsPanel extends PanelBase { type: 'stats'; items: { label: string; value: string | number; hint?: string }[] }
 export interface KvPanel extends PanelBase { type: 'kv'; data: Record<string, string | number> }
 export interface TablePanel extends PanelBase { type: 'table'; columns: string[]; rows: Cell[][] }
@@ -38,6 +42,8 @@ export interface BundleMeta {
   db_name: string; dbid: string; begin: string; end: string; instances: string[]; version: string
   collector_version: string; collected_at: string; files: number; files_with_data: number
   exa_files: number; exa_files_with_data: number; parser_basis: string; verified_note: string; version_mismatch: boolean
+  /** 자료에서 본 이름(종류 → 이름들: db · instance · cluster · cell · host · ilom) — 3.보고서의 이름 바꾸기가 쓴다 */
+  names?: Record<string, string[]>
 }
 /** compare_input = 두 구간 비교의 재료(리포트마다의 숫자) — 서버는 자료를 남기지 않으니 구간을 바꿀 때 이것을 되돌려 보낸다. 안은 보지 않는다.
  *  findings = 2.진단결과(규칙이 찾은 것 · 두 구간 좁히기 · EXAchk 고르기, app/perf_rules.py) — csv.zip 에는 없다 */

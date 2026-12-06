@@ -906,6 +906,57 @@ class TestPerfBundle:
         assert r.status_code == 200 and "/" not in d["filename"]
         assert next(s for s in d["view"]["screens"] if s["id"] == "compare")["compare"]["default"]["how"] == "folder"
 
+
+class TestPerfReport:
+    """⑥ DB성능관리 › 3.보고서 — 표본은 어느 서버에서나, 넣은 자료(view)는 올리기가 켜진 서버에서만. 서버는 만든 보고서를 남기지 않는다."""
+
+    OPT = {"date": "2026-12-06", "include": "pending"}
+
+    def test_표본으로_만든다(self, client):
+        r = client.post("/api/perf/report", json={"sample": "hc", "options": self.OPT})
+        d = r.json()
+        assert r.status_code == 200 and d["success"] and d["type"] == "hc" and d["title"] == "DB-A 정기 점검 결과서" and d["date"] == "2026-12-06"
+        assert d["counts"]["charts"] == len(d["charts"]) > 0 and d["counts"]["pending"] > 0 and d["leftover"] == []
+        assert d["html"].count("<svg") == len(d["charts"]) and all(set(c) == {"file", "title"} for c in d["charts"])     # SVG 는 HTML 안에만
+        assert "DEMODB" not in d["md"] and next(n for n in d["names"] if n["name"] == "DEMODB")["alias"] == "DB-A"
+
+    def test_표본은_고른_두_구간으로_다시_계산한다(self, client):
+        d = client.post("/api/perf/report", json={"sample": "urgent", "a": [0, 0], "b": [3, 3], "options": self.OPT}).json()
+        assert d["type"] == "urgent" and "- **정상 구간**: 2026-11-17 10:00 ~ 11:00" in d["md"] and "엔지니어가 고른 구간" in d["md"]
+        again = client.get("/api/perf/bundle/sample", params={"kind": "urgent"}).json()["view"]          # 만들어 둔 표본은 그대로
+        assert next(s for s in again["screens"] if s["id"] == "compare")["compare"]["a"] == [0, 1]
+
+    def test_zip_으로_내려받는다(self, client):
+        import io
+        import zipfile
+        z = client.post("/api/perf/report", params={"format": "zip"}, json={"sample": "hc", "options": self.OPT})
+        assert z.status_code == 200 and z.headers["content-type"] == "application/zip"
+        assert "filename*=UTF-8''" in z.headers["content-disposition"]
+        with zipfile.ZipFile(io.BytesIO(z.content)) as f:
+            names = f.namelist()
+        assert names[:2] == ["보고서.md", "보고서.html"] and len(names) > 2 and all(n.startswith("charts/") and n.endswith(".svg") for n in names[2:])
+
+    def test_틀린_요청은_400(self, client):
+        for bad in ({"sample": "nope"}, {"sample": "csv"}, {}, []):
+            r = client.post("/api/perf/report", json=bad)
+            assert r.status_code == 400 and r.json()["success"] is False, bad
+        assert client.post("/api/perf/report", content=b"not json", headers={"content-type": "application/json"}).status_code == 400
+
+    def test_넣은_자료는_설정을_따른다(self, client):
+        meta = client.get("/api/perf/meta").json()
+        v = client.get("/api/perf/bundle/sample", params={"kind": "hc"}).json()["view"]
+        x = client.post("/api/perf/report", json={"view": v, "options": self.OPT})
+        if meta["upload_enabled"]:
+            same = client.post("/api/perf/report", json={"sample": "hc", "options": self.OPT}).json()
+            assert x.status_code == 200 and x.json()["md"] == same["md"]          # 표본 이름으로 만든 것과 같다
+            for bad in ("x", {"meta": {}, "screens": "x"}, {"meta": "x", "screens": []}, {"meta": {}, "screens": []}):     # 마지막 = 진단결과가 없는 것(csv.zip)
+                assert client.post("/api/perf/report", json={"view": bad}).status_code == 400, bad
+            odd = client.post("/api/perf/report", json={"view": {"meta": {}, "screens": [], "findings": {"rules": "x"}}})
+            assert odd.status_code == 200 and odd.json()["counts"]["findings"] == 0          # 모양이 덜 맞는 것은 빈 보고서로(500 이 아니다)
+        else:
+            assert x.status_code == 403 and "꺼져" in x.json()["error"]
+
+
 class TestPerfKms:
     """⑥ DB성능관리 › 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있다. 연결되지 않은 서버는 안내와 표본만."""
 

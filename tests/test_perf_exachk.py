@@ -14,6 +14,8 @@ from app.perf_exachk import (
     ExachkSet,
     _checks,
     _detail,
+    _names,
+    _Run,
     exachk_part,
     json_role,
     rec_sections,
@@ -186,3 +188,31 @@ class TestChecks:
         s = part["summary"]
         assert s["title"] == "EXAchk" and s["role"] == "summary" and s["items"][1]["value"] == "1 · 3"
         assert part["overview"][0]["title"] == "EXAchk — CRITICAL · FAIL (4개)" and len(part["overview"][0]["rows"]) == 4
+
+
+def test_보고서가_가릴_이름_실제_결과의_모양():
+    """실제 결과의 클러스터 요약은 「호스트 : 장비 모델」 이다(관리 이름이 아니다). 스토리지 서버 점검의 노드에는 그 점검을 돌린 DB 서버와
+    'Cluster Wide' 가 섞여 온다 — 그대로 모으면 보고서가 DB 서버를 「셀4」 로, 모델(X8-2)을 「관리1」 로 바꿨다(2026-12-06 실제 자료)."""
+    run = _Run("x")
+    run.summary = {"Cluster Summary": {
+        "Cluster Name": "demo-clu",
+        "Database Servers": {"2": ["demodb01   : X8-2", "demodb02   : X8-2"]},
+        "Storage Servers": {"3": ["democel01   :   X8-2", "democel02   :   X8-2", "democel03   :   X8-2"]}}}
+    run.results = (
+        [{"exachkTargetType": "STORAGE_CELL", "NodeName": n} for n in ("demodb01", "democel01", "democel02", "democel03", "Cluster Wide")]
+        + [{"exachkTargetType": "CLUSTER", "NodeName": "Cluster Wide"}, {"exachkTargetType": "CRS", "NodeName": "Cluster Wide"}]
+        + [{"exachkTargetType": "HOST", "NodeName": n} for n in ("demodb01", "democel02")]
+        + [{"exachkTargetType": "RDBMS", "NodeName": f"demodb0{i}", "InstanceName": f"DEMODB{i}", "DBName": "DEMODB"} for i in (1, 2)])
+    n = _names(run)
+    assert n["cell"] == ["democel01", "democel02", "democel03"]
+    assert n["host"] == ["demodb01", "demodb02"]
+    assert n["cluster"] == ["demo-clu"] and "ilom" not in n
+    # 요약이 없으면 스토리지 서버 점검의 노드 중 DB 쪽 점검에 나오지 않는 것만 셀
+    run.summary = None
+    n = _names(run)
+    assert n["cell"] == ["democel01", "democel02", "democel03"] and n["host"] == ["demodb01", "demodb02"] and "cluster" not in n
+    # 뒤가 모델 꼴이 아니면 관리 이름일 수 있다 — 가린다
+    run.summary = {"Cluster Summary": {"Database Servers": {"1": ["demodb01 : demodb01-ilom"]},
+                                       "Storage Servers": {"1": ["democel01 : X9M-2L", "democel02 : X10M", "democel03 : X8M-2"]}}}
+    assert _names(run)["ilom"] == ["demodb01-ilom"]
+

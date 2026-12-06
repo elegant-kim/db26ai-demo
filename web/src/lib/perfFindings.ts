@@ -1,6 +1,7 @@
 // ⑥ DB성능관리 › 2.진단결과 — 규칙이 찾은 것(서버 app/perf_rules.py 가 화면 정의에 실어 보낸다)과 사람이 정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기).
 // 판정은 규칙이 하고 확정은 사람이 한다. LLM 을 거치지 않는다. 기준값(선마다 출처 · 검증 상태)도 서버가 같이 보낸다 — 화면은 보여 주기만 한다.
 import type { Cell, SlotRange } from './perfBundle'
+import type { ReportPrefs } from './perfReport'
 
 export type Verdict = 'bad' | 'warn' | 'ok' | 'na'
 export const VERDICT_LABEL: Record<Verdict, string> = { bad: '문제', warn: '주의', ok: '양호', na: '판정하지 못함' }
@@ -56,6 +57,8 @@ export interface FindingBook {
   decisions: Record<string, Decision>
   manual: ManualFinding[]
   exachk: Record<string, ExachkChoice>
+  /** 3.보고서의 설정(종류 · 제목 · 메모 · 이름 바꾸기 …) — 같은 자료면 다시 쓴다 */
+  report?: ReportPrefs
 }
 export const emptyBook = (): FindingBook => ({ at: Date.now(), decisions: {}, manual: [], exachk: {} })
 

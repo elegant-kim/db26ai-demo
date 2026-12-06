@@ -351,23 +351,26 @@ def screen_compare(inp: dict, a: list[int] | None = None, b: list[int] | None = 
     insts = inp["insts"]
     keys = (["00"] if len(insts) > 1 else []) + [f"{i:02d}" for i, _ in insts]
     panels: list[dict] = []
-    for key in keys:
-        panels += _panels(inp, a, b, None if key == "00" else int(key), {"inst": key})
+    for key in keys:      # 3.보고서는 맨 앞(전체, 인스턴스가 하나면 그 인스턴스)의 패널만 key 로 찾는다
+        panels += _panels(inp, a, b, None if key == "00" else int(key), {"inst": key}, rk=key == keys[0])
     pickers = [{"key": "inst", "label": "인스턴스", "options": [{"value": k, "label": _key_label(k)} for k in keys]}] if len(keys) > 1 else []
     return {"id": "compare", "label": "두 구간 비교", "pickers": pickers, "panels": panels,
             "compare": {"starts": inp["starts"], "ends": inp["ends"], "a": a, "b": b,
                         "default": {"a": d["a"], "b": d["b"], "how": d.get("how", ""), "why": d.get("why", "")}}}
 
 
-def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) -> list[dict]:
+def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict, rk: bool = False) -> list[dict]:
     A, B = _period(inp, a, inst), _period(inp, b, inst)
+
+    def K(name: str) -> str:
+        return f"cmp.{name}" if rk else ""
     names = {i: nm for i, nm in inp["insts"]}
     starts, ends = inp["starts"], inp["ends"]
     multi = inst is None and len(inp["insts"]) > 1
     if not A["reps"] or not B["reps"]:
         empty = A_NAME if not A["reps"] else B_NAME
         return [{**p_table("두 구간 비교", ["무엇", "어떻게 했나"], [[f"{empty}에 리포트가 없다",
-                 "이 인스턴스는 그 구간의 리포트가 없다 — 구간이나 인스턴스를 바꿔 고른다"]], []), "tags": tag}]
+                 "이 인스턴스는 그 구간의 리포트가 없다 — 구간이나 인스턴스를 바꿔 고른다"]], [], key=K("empty")), "tags": tag}]
 
     def where(P) -> str:
         s, e = starts[P["lo"]], ends[P["hi"]]
@@ -399,7 +402,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
         {"label": "가장 크게 늘어난 시간", "value": top_c, "hint": grew_hint(A["wc"].get(top_c), B["wc"].get(top_c)) if top_c else ""},
         {"label": "가장 크게 늘어난 SQL", "value": top_q,
          "hint": (grew_hint((A["sql"].get(top_q) or {}).get("el"), B["sql"][top_q]["el"]) + " · " + inp["sql_info"].get(top_q, ["", ""])[1][:30]) if top_q else ""},
-    ]), "tags": tag})
+    ], key=K("stats")), "tags": tag})
 
     # 시간 축 위의 두 구간
     per_slot: list[float | None] = [None] * len(starts)
@@ -418,7 +421,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
     series = [{"name": "그 밖", "data": part(lambda k: not in_a(k) and not in_b(k)), "color": REST_COLOR},
               {"name": A_NAME, "data": part(in_a), "color": A_COLOR}, {"name": B_NAME, "data": part(in_b), "color": B_COLOR}]
     panels.append(p_line("평균 활성 세션 — 두 구간의 자리", starts, [x for x in series if any(v is not None for v in x["data"])], "세션", src_lp,
-                         note="고른 두 구간을 색으로 나눴다. 구간은 위에서 바꾼다." + (" 인스턴스의 합." if multi else ""), wide=True, tags=tag))
+                         note="고른 두 구간을 색으로 나눴다. 구간은 위에서 바꾼다." + (" 인스턴스의 합." if multi else ""), wide=True, tags=tag, key=K("aas")))
 
     # 시간 구성 — DB CPU · wait class
     src_wc = ["AWR › Foreground Wait Class", "AWR › Load Profile"] + (["AWR › Wait Classes by Total Wait Time"] if A["wa"] or B["wa"] else [])
@@ -430,7 +433,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
                               {"name": B_NAME, "data": [_r(B["wc"].get(c) or 0, 3) for c in shown], "color": B_COLOR}],
                              "평균 활성 세션", src_wc, note="DB CPU 와 wait class 마다 평균 활성 세션(초/초) — 두 막대의 차이가 문제 구간에 더 든 시간이다. "
                                                          "세션이 기다린 시간(포그라운드)만 — 백그라운드 프로세스의 대기는 DB Time 에 들지 않는다.",
-                             wide=True, bar=True, tags=tag))
+                             wide=True, bar=True, tags=tag, key=K("class_bar")))
     rows = [["DB Time(합계)", _r(A["aas"], 3), _r(B["aas"], 3), _d(A["aas"], B["aas"]), _ratio(A["aas"], B["aas"]), 100.0, 100.0]]
     body = [[c, _r(A["wc"].get(c), 3), _r(B["wc"].get(c), 3), _d(A["wc"].get(c), B["wc"].get(c)), _ratio(A["wc"].get(c), B["wc"].get(c)),
              _pct(A["wc"].get(c), A["aas"]), _pct(B["wc"].get(c), B["aas"])]
@@ -439,7 +442,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
     panels.append(p_table("시간 구성 — 정상 대 문제", ["항목", "정상(세션)", "문제(세션)", "차이", "배율", "정상 중 %", "문제 중 %"], rows + body, src_wc, tags=tag,
                           note="늘어난 순. 세션 = 평균 활성 세션(초/초), 배율 = 문제 ÷ 정상, % = DB Time 대비. 항목의 합은 DB Time 에 가깝지만 어긋날 수 있다 — "
                                "DB Time 과 대기 시간을 오라클이 따로 재기 때문이다(리포트의 Foreground Wait Class 위에 적힌 'Captured Time … of Total DB time' 이 "
-                               "그 비율). 두 구간 모두 거의 0 인 class 는 뺐다."))
+                               "그 비율). 두 구간 모두 거의 0 인 class 는 뺐다.", key=K("class")))
 
     # 대기 이벤트
     rows = []
@@ -459,7 +462,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
         panels.append(p_table("대기 이벤트 — 정상 대 문제", ["이벤트", "Wait class", "정상(세션)", "문제(세션)", "차이", "정상 평균(ms)", "문제 평균(ms)",
                                                        "정상 대기(회/초)", "문제 대기(회/초)", "비고"], _cap(rows, 4), ["AWR › Foreground Wait Events"], tags=tag,
                               note="늘어난 순(가장 많이 준 것은 맨 아래). 평균 = 대기 시간 합 ÷ 횟수 합. 평균이 늘었으면 한 번이 느려진 것이고, "
-                                   "횟수가 늘었으면 일이 많아진 것이다. Wait class 는 Top 10 표에 한 번이라도 든 이벤트만 채워진다."))
+                                   "횟수가 늘었으면 일이 많아진 것이다. Wait class 는 Top 10 표에 한 번이라도 든 이벤트만 채워진다.", key=K("events")))
 
     # Top SQL
     rows = []
@@ -491,7 +494,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
                               ["AWR › SQL ordered by Elapsed Time"], tags=tag,
                               note="경과시간이 늘어난 순. 세션 = 경과시간 ÷ 구간 길이(그 SQL 이 평균 몇 세션을 썼나). 건당 = 경과시간 합 ÷ 실행 합 — "
                                    "실행이 그대로인데 건당이 뛰면 실행계획 · 데이터량 · 대기가 달라진 것이다. CPU 비중(경과시간 중 CPU)이 크게 바뀐 것도 비고에 적는다 — "
-                                   "CPU 위주가 I/O 위주로 바뀌었으면 읽는 길이 달라진 것일 수 있다. 한 SQL 을 시간 흐름으로 보려면 「SQL 추적」."))
+                                   "CPU 위주가 I/O 위주로 바뀌었으면 읽는 길이 달라진 것일 수 있다. 한 SQL 을 시간 흐름으로 보려면 「SQL 추적」.", key=K("sql")))
 
     # Load Profile
     rows = []
@@ -501,7 +504,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
             rows.append([name, _r(va), _r(vb), _d(va, vb, 2), _ratio(va, vb)])
     if rows:
         panels.append(p_table("Load Profile — 정상 대 문제(초당)", ["지표", "정상", "문제", "차이", "배율"], rows, src_lp, tags=tag,
-                              note="리포트마다 초당인 값을 리포트 길이로 가중해 평균했다" + (" — 인스턴스끼리 더했다." if multi else ".")))
+                              note="리포트마다 초당인 값을 리포트 길이로 가중해 평균했다" + (" — 인스턴스끼리 더했다." if multi else "."), key=K("lp")))
 
     # 인스턴스 — 쏠림
     if multi:
@@ -512,7 +515,7 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
                          A["n_by"].get(i, 0), B["n_by"].get(i, 0)])
         panels.append(p_table("인스턴스 — 정상 대 문제", ["인스턴스", "정상(세션)", "문제(세션)", "차이", "문제 구간 몫 %", "정상 호스트 CPU %", "문제 호스트 CPU %",
                                                     "정상 리포트", "문제 리포트"], rows, src_lp + ["AWR › Host CPU"], tags=tag,
-                              note="세션 = 평균 활성 세션. 호스트 CPU = 100 − %Idle 의 시간 가중 평균(그 서버의 모든 것)."))
+                              note="세션 = 평균 활성 세션. 호스트 CPU = 100 − %Idle 의 시간 가중 평균(그 서버의 모든 것).", key=K("insts")))
 
     # 바뀐 초기화 파라미터
     rows = []
@@ -525,7 +528,8 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
                 rows.append([k, names.get(i, str(i)), pa.get(k, "(기본값)"), pb.get(k, "(기본값)")])
     if rows:
         panels.append(p_table("바뀐 초기화 파라미터", ["파라미터", "인스턴스", "정상 구간", "문제 구간"], rows, ["AWR › init.ora Parameters"], tags=tag,
-                              note="구간마다 가장 나중 리포트의 값(그 리포트 구간의 시작 시점). 리포트에는 기본값에서 바꾼 것만 나온다 — 한쪽에만 있으면 다른 쪽은 기본값이었다."))
+                              note="구간마다 가장 나중 리포트의 값(그 리포트 구간의 시작 시점). 리포트에는 기본값에서 바꾼 것만 나온다 — 한쪽에만 있으면 다른 쪽은 기본값이었다.",
+                              key=K("params")))
 
     # 견주기 전에 볼 것
     notes = []
@@ -547,5 +551,5 @@ def _panels(inp: dict, a: list[int], b: list[int], inst: int | None, tag: dict) 
     notes.append(["값은 모두 초당", "구간 길이로 나눴다 — 길이가 다른 두 구간도 견줄 수 있다. 시간은 평균 활성 세션(초/초)."])
     notes.append(["목록에 든 것만", f"리포트마다 대기 이벤트는 상위 {MAX_FG_EVENTS}개, SQL 은 {MAX_SQL_ROWS}개까지 읽는다 — "
                                 "「목록에 없었다」 는 그때 없었다는 뜻이 아니라 상위에 들지 못했다는 뜻이다."])
-    panels.append(p_table("견주기 전에 볼 것", ["무엇", "어떻게 했나"], notes, [], tags=tag))
+    panels.append(p_table("견주기 전에 볼 것", ["무엇", "어떻게 했나"], notes, [], tags=tag, key=K("notes")))
     return panels

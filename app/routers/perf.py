@@ -11,14 +11,15 @@ EXAchk 결과는 app/perf_exachk.py 가 읽는다. 정기 점검의 세 자료(A
 import asyncio
 import json
 import logging
+import re
 import time
 from functools import lru_cache
 from itertools import chain
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import oracledb
 from fastapi import APIRouter, File, Form, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
@@ -55,6 +56,7 @@ from app.perf_kms import (
 from app.perf_kms import entry as kms_entry
 from app.perf_kms import index as kms_index
 from app.perf_kms import search as kms_search
+from app.perf_report import build_report, report_zip
 from app.perf_rules import narrow
 from app.perf_sample import build_sample_zip
 from app.perf_sar import SAR_BASIS, SAR_VERIFIED_NOTE
@@ -68,6 +70,7 @@ MAX_UPLOAD_FILES = 1000      # 한 요청의 파일 수 — 프레임워크(mult
 UPLOAD_EXT = (".zip", ".html", ".htm", ".log", ".txt", ".json", ".csv")
 MB = 1024 * 1024
 MAX_COMPARE_BYTES = 64 * MB      # 두 구간 비교의 재료(리포트 3,000장이면 수 MB) — 이보다 크면 받지 않는다
+MAX_REPORT_BYTES = 64 * MB       # 보고서 — 화면 정의(보고서가 쓰는 패널만) + 사람이 정한 것
 
 
 def upload_enabled() -> bool:
@@ -121,7 +124,7 @@ async def perf_bundle_sample(kind: str = "csv"):
 
 @router.post("/bundle")
 async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None), ignored: list[str] | None = Form(None)):
-    """받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만.
+    """받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. 화면 정의에 `findings`(2.진단결과 — `{rules[], narrow, exachk[], suggest, note}`, 정본 app/perf_rules.py, csv.zip 에는 없다)가 실린다.
 
     `file` 하나 또는 `files` 여러 개(multipart), `ignored` = 브라우저가 읽지 않는 종류라 보내지 않은 파일 이름(「걸러 낸 것」 에 적는다).
     폴더째 넣으면 파일 이름에 그 안의 경로가 붙어 온다(`정상/awrrpt_1_…html`) — AWR 리포트를 폴더 둘로 나눠 넣었으면 두 구간 비교가 그 폴더로 구간을 가른다.
@@ -170,7 +173,7 @@ async def _read_capped(request: Request, limit: int) -> bytes | None:
 
 @router.post("/compare")
 async def perf_compare(request: Request):
-    """「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간).
+    """「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간). 응답 `{success, screen, narrow}` — narrow = 같은 구간의 2.진단결과 두 구간 좁히기.
     서버는 올린 자료를 남기지 않는다 — 재료(화면 정의의 `compare_input`)는 브라우저가 들고 있다가 보낸다. 그래서 재료를 받는 것은
     자료 올리기가 켜진 서버(로컬)에서만이고, 꺼진 서버는 표본만 비교한다(서버가 만들어 둔 것).
     응답 {success, screen, narrow} — narrow = 같은 두 구간을 2.진단결과의 「두 구간 좁히기」 로(app/perf_rules.py)."""
@@ -208,6 +211,64 @@ async def perf_compare(request: Request):
         logger.warning("두 구간 비교 재료가 맞지 않음: %s: %s", type(e).__name__, e)
         return JSONResponse(status_code=400, content={"success": False, "error": "비교 재료가 맞지 않습니다 — 자료를 다시 넣어 주세요."})
     return {"success": True, "screen": screen, "narrow": nr}
+
+
+@router.post("/report")
+async def perf_report(request: Request, format: str = ""):
+    """3.보고서 — 본문 {sample: 표본 종류} 또는 {view: 화면 정의} + a? · b? · decisions · manual · exachk · options → 보고서 초안(Markdown · HTML · 차트 SVG, `?format=zip` 이면 묶어서). 넣은 자료(view)는 올리기가 켜진 서버에서만.
+    view(넣은 자료)는 자료 올리기가 켜진 서버에서만 받고, 표본은 어디서나(서버가 만들어 둔 것 — a · b 를 주면 그 두 구간으로 다시 계산).
+    decisions = {진단결과 id: adopt|reject}(좁히기는 그 구간의 결정만 브라우저가 골라 보낸다), manual = 직접 추가, exachk = {id: {pick, sev, online}},
+    options = {type: hc|urgent, include: adopted|pending, alias, aliases{이름: 별칭}, extra[[말, 바꿀 말]], sql_text, title, memo, date}.
+    응답 {success, title, type, md, html, charts[{file, title}], names, leftover, counts, elapsed_ms} — `?format=zip` 이면 보고서.md · 보고서.html ·
+    charts/*.svg 를 묶은 zip. 서버는 만든 보고서를 남기지 않는다. 정본 app/perf_report.py."""
+    t0 = time.perf_counter()
+    raw = await _read_capped(request, MAX_REPORT_BYTES)
+    if raw is None:
+        return JSONResponse(status_code=413, content={"success": False, "error": f"보낸 자료가 너무 큽니다({MAX_REPORT_BYTES // MB}MB 넘음)."})
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        return JSONResponse(status_code=400, content={"success": False, "error": "본문이 JSON 이 아닙니다."})
+    if not isinstance(data, dict):
+        return JSONResponse(status_code=400, content={"success": False, "error": "본문은 {sample 또는 view, decisions, manual, exachk, options} 입니다."})
+    kind, view = data.get("sample"), data.get("view")
+    if kind:
+        if kind not in SAMPLES:
+            return JSONResponse(status_code=400, content={"success": False, "error": f"모르는 표본입니다: {kind}"})
+        _, view, _ = await asyncio.to_thread(_sample, kind)
+    elif view is not None:
+        if not upload_enabled():
+            return JSONResponse(status_code=403, content={"success": False, "error": "이 서버에서는 자료 올리기가 꺼져 있습니다 — 표본으로만 보고서를 만듭니다."})
+        if not isinstance(view, dict):
+            return JSONResponse(status_code=400, content={"success": False, "error": "화면 정의의 모양이 아닙니다."})
+    else:
+        return JSONResponse(status_code=400, content={"success": False, "error": "보고서를 만들 자료가 없습니다 — sample 또는 view."})
+    a, b = data.get("a"), data.get("b")
+
+    def work():
+        v = view
+        inp = v.get("compare_input")
+        if inp and (a is not None or b is not None):        # 고른 두 구간으로 — 만들어 둔 표본은 고치지 않는다(얕은 복사)
+            sc = screen_compare(inp, a, b)
+            v = dict(v, screens=[sc if isinstance(x, dict) and x.get("id") == "compare" else x for x in v.get("screens") or []])
+            if isinstance(v.get("findings"), dict):
+                v["findings"] = dict(v["findings"], narrow=narrow(inp, sc["compare"]["a"], sc["compare"]["b"]))
+        rep = build_report(v, decisions=data.get("decisions"), manual=data.get("manual"), exachk=data.get("exachk"), options=data.get("options"))
+        return rep, (report_zip(rep) if format == "zip" else None)
+
+    try:
+        rep, packed = await asyncio.to_thread(work)
+    except BundleError as e:
+        return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError, ZeroDivisionError) as e:      # 손댄 화면 정의 · 다른 판의 것
+        logger.warning("보고서를 만들 수 없는 화면 정의: %s: %s", type(e).__name__, e)
+        return JSONResponse(status_code=400, content={"success": False, "error": "화면 정의가 맞지 않습니다 — 자료를 다시 넣어 주세요."})
+    if packed is not None:
+        name = re.sub(r'[\\/:*?"<>|\s]+', "_", rep["title"]).strip("_")[:80] or "report"
+        return Response(content=packed, media_type="application/zip",
+                        headers={"Content-Disposition": f"attachment; filename=\"report.zip\"; filename*=UTF-8''{quote(name + '.zip')}"})
+    return {"success": True, **{k: rep[k] for k in ("title", "type", "date", "md", "html", "names", "leftover", "counts")},
+            "charts": [{"file": c["file"], "title": c["title"]} for c in rep["charts"]], "elapsed_ms": round((time.perf_counter() - t0) * 1000)}
 
 
 # ── 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있고 이 컴퓨터의 브라우저에만 준다 ──────────

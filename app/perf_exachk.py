@@ -20,6 +20,7 @@ import html
 import json
 import logging
 import re
+from collections import OrderedDict
 
 from app.perf_bundle import BundleError, p_kv, p_line, p_stats, p_table
 
@@ -328,7 +329,7 @@ def _infra(summ: dict | None) -> list[list]:
 
 
 def _servers(v) -> list[str]:
-    """클러스터 요약의 서버 목록 — {"2": ["호스트 : 관리 이름", …]} 에서 호스트만."""
+    """클러스터 요약의 서버 목록 — {"2": ["호스트 : 장비 모델", …]} 에서 호스트만(뒤는 실제 자료에서 X8-2 꼴의 모델이었다)."""
     out: list[str] = []
     if isinstance(v, dict):
         for items in v.values():
@@ -379,6 +380,59 @@ def _env(run: _Run, checks: list[dict]) -> dict:
     }
 
 
+# 이름이 아닌 자리표시 — 클러스터 단위 점검의 노드는 'Cluster Wide' 로 온다(실제 자료)
+_NOT_NAMES = ("all", "none", "null", "-", "cluster wide")
+# 클러스터 요약의 서버 목록 「호스트 : 뒤」 의 뒤 — 실제 자료에서는 장비 모델이었다(X8-2 · X8M-2 · X9M-2L · X10M 꼴). 모델 꼴이 아니면 관리(ILOM) 이름일 수 있어 가린다
+_MODEL = re.compile(r"^[VX]\d+[A-Z]?(?:-\d+[A-Z]?)?$", re.I)
+_DB_SIDE = ("RDBMS", "ASM", "CRS", "CRS_HOME", "RDBMS_HOME", "ASM_HOME")
+
+
+def _names(run: _Run) -> dict[str, list[str]]:
+    """3.보고서의 이름 바꾸기(app/perf_report.py)가 쓸 이름 — 클러스터 요약의 서버 · 클러스터 이름 · DB Home 의 DB 와
+    결과 줄의 노드 · 인스턴스 · DB. 셀은 요약으로 정한다 — 스토리지 서버 점검의 노드에는 그 점검을 돌린 DB 서버와 'Cluster Wide' 도
+    섞여 온다(실제 자료). 요약이 없을 때만 그 노드 중 DB 쪽 점검에 나오지 않는 것을 셀로 본다. 셀 · 클러스터가 아닌 노드는 DB 서버."""
+    cs = (run.summary or {}).get("Cluster Summary") or {}
+    rows = run.results or run.results_alt or []
+    out: dict[str, OrderedDict] = {k: OrderedDict() for k in ("db", "instance", "cluster", "cell", "host", "ilom")}
+
+    def put(kind: str, v) -> None:
+        n = str(v or "").strip()
+        if n and n.lower() not in _NOT_NAMES:
+            out[kind].setdefault(n, None)
+    put("cluster", cs.get("Cluster Name"))
+    for kind, key in (("host", "Database Servers"), ("cell", "Storage Servers")):
+        v = cs.get(key)
+        for items in (v.values() if isinstance(v, dict) else []):
+            for it in items if isinstance(items, list) else [items]:
+                host, _, tail = str(it).partition(":")
+                put(kind, host)
+                if not _MODEL.match(tail.strip()):
+                    put("ilom", tail)
+    dbh = cs.get("DB Home - Version - Names")
+    for k, vals in (dbh.items() if isinstance(dbh, dict) else []):
+        for x in vals if isinstance(vals, list) else [vals]:
+            put("db", str(x).split(",")[0])
+        head = str(k).split(" database ::")[0].rsplit(" - ", 1)[-1]
+        for n in re.split(r"[,\s]+", head):
+            put("db", n)
+    from_summary = bool(out["cell"])
+    db_side = {str(r.get("NodeName") or "").strip().lower() for r in rows if r.get("exachkTargetType") in _DB_SIDE}
+    for r in rows:
+        t, node = r.get("exachkTargetType"), r.get("NodeName")
+        if t == "CLUSTER":
+            put("cluster", node)
+        elif t == "STORAGE_CELL" and not from_summary and str(node or "").strip().lower() not in db_side:
+            put("cell", node)
+    cells, clusters = {n.lower() for n in out["cell"]}, {n.lower() for n in out["cluster"]}
+    for r in rows:
+        node = str(r.get("NodeName") or "").strip()
+        if r.get("exachkTargetType") not in ("CLUSTER", "STORAGE_CELL") and node.lower() not in cells | clusters:
+            put("host", node)
+        put("instance", r.get("InstanceName"))
+        put("db", r.get("DBName"))
+    return {k: list(v) for k, v in out.items() if v}
+
+
 # ── 화면 ─────────────────────────────────────────────────────────────
 
 def _check_rows(checks: list[dict]) -> list[list]:
@@ -408,9 +462,9 @@ def exachk_part(xs: ExachkSet) -> dict:
     for s in STATUSES:
         n = counts.get(s, {})
         items.append({"label": s, "value": n.get("checks", 0), "hint": f"점검 {n.get('checks', 0)}개 · 결과 {n.get('records', 0)}건"})
-    stats = p_stats(items)
+    stats = p_stats(items, key="exachk.stats")
 
-    panels = [stats, p_kv("점검 환경", {k: v for k, v in _env(run, checks).items() if v}, ["EXAchk › exachk_summary.json · exachk_metadata.json"])]
+    panels = [stats, p_kv("점검 환경", {k: v for k, v in _env(run, checks).items() if v}, ["EXAchk › exachk_summary.json · exachk_metadata.json"], key="exachk.env")]
 
     # 대상 종류별 결과 — 쌓은 막대(결과 건수)
     targets = [t for t in _TARGET_ORDER if any(_target(r) == t for r in run.results or run.results_alt or [])]
@@ -422,7 +476,7 @@ def exachk_part(xs: ExachkSet) -> dict:
             series.append({"name": s, "data": data, "color": STATUS_COLOR[s]})
     if series:
         panels.append(p_line("대상 종류별 결과", targets, series, "건", src, bar=True, stacked=True, wide=True,
-                             note="결과 한 건 = 점검 하나 × 대상 하나(노드 · 인스턴스). 결과는 EXAchk 의 판정 그대로다."))
+                             note="결과 한 건 = 점검 하나 × 대상 하나(노드 · 인스턴스). 결과는 EXAchk 의 판정 그대로다.", key="exachk.by_target"))
 
     for title, group, note in (
         ("CRITICAL · FAIL — 먼저 볼 것", by["CRITICAL"] + by["FAIL"], "점검마다 한 줄 — 같은 점검이 여러 노드에서 나면 「그 결과가 난 곳」 에 모았다. 상세 출력과 조치 전문은 「항목별 상세」 화면."),
@@ -495,6 +549,6 @@ def exachk_part(xs: ExachkSet) -> dict:
         notes.append(["EXAchk 요약", "exachk_summary.json 이 없어 건강 점수 · MAA 점수표 · 구성 요약이 빠졌다"])
     rows = run.results or run.results_alt or []
     label = f"EXAchk {stamp[:10]} · 점수 {score} · 결과 {len(rows):,}건" if score else f"EXAchk {stamp[:10]} · 결과 {len(rows):,}건"
-    meta = {"exachk_at": stamp, "exachk_score": score, "exachk_version": _env(run, checks).get("EXAchk 판", "")}
+    meta = {"exachk_at": stamp, "exachk_score": score, "exachk_version": _env(run, checks).get("EXAchk 판", ""), "names": _names(run)}
     return {"kind": "exachk", "label": label, "summary": summary, "overview": over, "screens": screens, "notes": notes, "meta": meta,
             "checks": checks}      # 진단결과(app/perf_rules.py)가 다시 쓴다 — 화면 정의에는 싣지 않는다
