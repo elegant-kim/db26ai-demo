@@ -41,6 +41,10 @@ if (DIST / "assets").is_dir():
 SLIDES = BASE_DIR / "docs" / "slides"
 app.mount("/slides", StaticFiles(directory=str(SLIDES), check_dir=False), name="slides")
 
+# 사용 설명서의 그림 — docs/guides/img 를 그대로(2026-12-06). 문서는 GitHub 에서도 읽히게 `img/…` 상대 경로로 쓰고,
+# 매뉴얼 화면(web/src/lib/guideDoc.ts)이 그 주소를 /guide-img/… 로 바꾼다. 폴더가 없으면 404 만 난다.
+app.mount("/guide-img", StaticFiles(directory=str(BASE_DIR / "docs" / "guides" / "img"), check_dir=False), name="guide-img")
+
 app.include_router(api_router)
 app.include_router(envgraph_router.router)   # ④ Property Graph = OCI 환경 그래프 (2026-11-28, 옛 /api/graph 대체)
 app.include_router(productivity_router.router)

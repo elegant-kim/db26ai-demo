@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import glob as _glob
 import os as _os
+import re
 
 _DOCS_DIR = _os.path.join(
     _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "docs"
@@ -45,6 +46,8 @@ def list_docs(whitelist: Whitelist, subdir: str = "guides") -> list[dict]:
             "title": spec[1],
             "subtitle": spec[2],
             "available": _resolve(whitelist, key, subdir) is not None,
+            # 파일 번호(prefix) — 문서 속 링크 「05_….md」 를 화면이 이 key 로 바꾼다(web/src/lib/guideDoc.ts)
+            "file": spec[0],
         }
         for key, spec in whitelist.items()
     ]
@@ -58,4 +61,46 @@ def read_doc(whitelist: Whitelist, key: str, subdir: str = "guides") -> dict | N
     path, title, subtitle = r
     with open(path, encoding="utf-8") as f:
         content = f.read()
-    return {"key": key, "title": title, "subtitle": subtitle, "content": content}
+    return {"key": key, "title": title, "subtitle": subtitle, "content": content, "images": _image_sizes(path, content)}
+
+
+# ── 그림 크기 (2026-12-06) ─────────────────────────────────────────────
+# 화면이 그림 자리를 미리 잡게 문서의 `img/…` 그림마다 (너비, 높이)를 싣는다. 자리가 없으면 그림이 늦게 들어오며 본문을 밀어
+# 「사용 설명서」 단추로 연 제목이 화면 밖으로 밀려났다(그림 9장 위의 제목이 2,200px 아래로). Pillow 없이 머리만 읽는다 — webp · png.
+
+_IMG_REF = re.compile(r"!\[[^\]]*\]\((img/[^)\s]+)\)")
+
+
+def _image_size(path: str) -> tuple[int, int] | None:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(40)
+    except OSError:
+        return None
+    if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+        return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    if head[:4] != b"RIFF" or head[8:12] != b"WEBP":
+        return None
+    kind = head[12:16]
+    if kind == b"VP8 ":
+        return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
+    if kind == b"VP8L":
+        b = int.from_bytes(head[21:25], "little")
+        return (b & 0x3FFF) + 1, ((b >> 14) & 0x3FFF) + 1
+    if kind == b"VP8X":
+        return int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+    return None
+
+
+def _image_sizes(doc_path: str, content: str) -> dict[str, list[int]]:
+    """문서가 쓰는 그림(`img/…`)마다 [너비, 높이]. 문서 폴더의 img/ 밖이거나 읽지 못하면 뺀다."""
+    base = _os.path.realpath(_os.path.join(_os.path.dirname(doc_path), "img"))
+    out: dict[str, list[int]] = {}
+    for ref in dict.fromkeys(_IMG_REF.findall(content)):
+        full = _os.path.realpath(_os.path.join(_os.path.dirname(doc_path), ref))
+        if not full.startswith(base + _os.sep):
+            continue
+        size = _image_size(full)
+        if size and size[0] > 0 and size[1] > 0:
+            out[ref] = list(size)
+    return out

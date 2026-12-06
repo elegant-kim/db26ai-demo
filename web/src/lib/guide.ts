@@ -2,8 +2,10 @@ import { api } from './api'
 import type { MenuId } from './menu'
 
 /** 매뉴얼 탭 · ⌘K 팔레트의 데이터 — 정본은 Python (app/feature_registry.py · app/routes.py 의 화이트리스트, 설계서 D5) */
-export interface DocMeta { key: string; title: string; subtitle: string; available: boolean }
-export interface GuideDoc { key: string; title: string; subtitle: string; content: string }
+/** file = 파일 번호(prefix) — 문서 속 「05_….md」 링크를 이 key 로 바꾼다(lib/guideDoc.ts) */
+export interface DocMeta { key: string; title: string; subtitle: string; available: boolean; file?: string }
+/** images = 문서가 쓰는 그림(`img/…`)마다 [너비, 높이] — 그림이 들어오기 전에 자리를 잡는다(app/guide_docs.py) */
+export interface GuideDoc { key: string; title: string; subtitle: string; content: string; images?: Record<string, [number, number]> }
 export interface FeatureItem { tab: string; tab_label: string; name: string; desc: string; how: string; path: string; keyword: string }
 export interface FeatureGroup { tab: string; tab_label: string; items: FeatureItem[] }
 

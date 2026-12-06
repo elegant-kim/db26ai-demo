@@ -137,7 +137,14 @@ async def llm_providers():
 # 화면에 뜬다 — docs/README.md 에도 같이 적을 것.
 
 _GUIDE_WHITELIST = {
-    "user-guide":      ("01", "사용자 가이드", "6탭 전 기능의 사용법과 취지"),
+    "user-guide":      ("01", "사용자 가이드", "7탭 전 기능의 사용법과 취지"),
+    # ⑥ DB성능관리 사용 설명서(2026-12-06) — 일의 순서대로. 그림은 docs/guides/img/perf (main.py 의 /guide-img).
+    # ⑥ 화면의 「사용 설명서」 단추가 서브탭마다 이 key 와 제목 앵커로 온다(web/src/lib/perf.ts 의 help)
+    "perf-start":      ("05", "DB성능관리 ① 처음 시작", "표본으로 10분 따라 하기"),
+    "perf-hc":         ("06", "DB성능관리 ② 정기 점검", "자료 요청 → 넣기 → 진단결과 → 결과서"),
+    "perf-urgent":     ("07", "DB성능관리 ③ 급한 AWR 분석", "정상 구간과 문제 구간 견주기"),
+    "perf-kms":        ("08", "DB성능관리 ④ 참고-KMS · 판정 기준", "찾아 쓰고, 고쳐 쓰기"),
+    "perf-faq":        ("09", "DB성능관리 ⑤ 이럴 땐 · 말 풀이", "막혔을 때 · 낯선 말"),
     "ops-guide":       ("02", "운영 가이드", "기동·배포·백업·DB 접속"),
     "troubleshooting": ("03", "트러블슈팅", "증상 → 원인 → 조치"),
     "demo-guide":      ("04", "데모 시연 가이드", "발표용 시연 시나리오와 준비 체크리스트"),
@@ -146,14 +153,14 @@ _GUIDE_WHITELIST = {
 # docs/ 최상위에 있는 문서(가이드가 아니라 현황·계획 문서)
 _ROOT_DOC_WHITELIST = {
     "handoff":  ("SESSION_HANDOFF", "현재 상태", "환경 실측 스냅샷 · 직전 세션 · 열린 과제"),
-    "features": ("FEATURES", "기능 설명서", "6탭 기능 상세 (2026-04 작성)"),
+    "features": ("FEATURES", "옛 기능 설명서", "2026-04 작성(6탭 시절) — 지금은 사용 설명서가 정본"),
     "roadmap":  ("ROADMAP", "업데이트 계획서", "Phase 0~6 · 작업별 권고 모델·공수"),
 }
 
 
 @router.get("/guide/docs")
 async def guide_doc_list():
-    """앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서)."""
+    """앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서). 항목마다 file = 파일 번호(문서 속 05_….md 링크를 key 로)."""
     return {
         "success": True,
         "guides": list_guide_docs(_GUIDE_WHITELIST, "guides"),
@@ -163,7 +170,7 @@ async def guide_doc_list():
 
 @router.get("/guide/docs/{key}")
 async def guide_doc(key: str):
-    """단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만)."""
+    """단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만). images = 문서가 쓰는 그림(img/…)마다 [너비, 높이]."""
     d = read_guide_doc(_GUIDE_WHITELIST, key, "guides")
     if d is None:
         d = read_guide_doc(_ROOT_DOC_WHITELIST, key, "")
@@ -177,7 +184,7 @@ async def guide_doc(key: str):
 
 @router.get("/guide/features")
 async def guide_features():
-    """기능 지도 — 6탭 전 기능 카탈로그 (정본: app/feature_registry.py)."""
+    """기능 지도 — 7탭 전 기능 카탈로그 (정본: app/feature_registry.py)."""
     groups = grouped_features()
     return {
         "success": True,

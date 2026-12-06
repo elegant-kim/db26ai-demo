@@ -80,5 +80,31 @@ export const PERF_TAB_IDS = PERF_TABS.map((t) => t.id)
 export const PERF_DEFAULT_TAB: PerfTabId = 'analyze'
 export const perfTab = (id: PerfTabId): PerfTabDef => PERF_TABS.find((t) => t.id === id)!
 
+/**
+ * 페이지 머리의 「사용 설명서」 단추가 여는 곳(2026-12-06) — `문서 key#제목 앵커`. 문서 key 는 app/routes.py 의 _GUIDE_WHITELIST,
+ * 앵커는 그 문서의 제목(lib/guideDoc.ts 의 slugify — GitHub 과 같은 규칙). `서브탭/값` 은 그 화면의 안쪽 나눔(kind · screen · part)이 그 값일 때.
+ * tests/test_guide_docs.py 가 문서와 제목이 있는지 본다 — 설명서의 제목을 고치면 여기도.
+ */
+export const PERF_HELP: Record<string, string> = {
+  collect: 'perf-hc#1단계--자료-요청하기',
+  'collect/awr': 'perf-urgent#1단계--자료-요청하기',
+  analyze: 'perf-start',
+  'analyze/compare': 'perf-urgent#2단계--넣고-두-구간-비교-보기',
+  findings: 'perf-hc#4단계--진단결과-정하기',
+  'findings/narrow': 'perf-urgent#4단계--두-구간-좁히기',
+  report: 'perf-hc#5단계--결과서-만들기',
+  kms: 'perf-kms',
+  'kms/criteria': 'perf-kms#4-판정-기준--진단결과의-선',
+  sql: 'perf-faq#sql튜닝-은-언제-되나요',
+}
+const HELP_BY: Partial<Record<PerfTabId, string>> = { collect: 'kind', analyze: 'screen', findings: 'part', kms: 'part' }
+export function perfHelp(sub: PerfTabId, query: Record<string, unknown>): { doc: string; anchor: string } {
+  const by = HELP_BY[sub]
+  const v = by ? query[by] : undefined
+  const hit = (typeof v === 'string' && PERF_HELP[`${sub}/${v}`]) || PERF_HELP[sub] || 'perf-start'
+  const [doc, anchor = ''] = hit.split('#')
+  return { doc, anchor }
+}
+
 /** 옛 서브탭 주소(2026-12-03 의 7개) → 새 서브탭 */
 export const PERF_OLD_TABS: Record<string, PerfTabId> = { cases: 'collect', diagnose: 'findings', knowledge: 'kms' }

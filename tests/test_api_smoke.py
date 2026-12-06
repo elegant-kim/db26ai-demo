@@ -525,6 +525,30 @@ class TestSlides:
         assert "text/html" in r.headers["content-type"] and "ORACLE_" not in r.text
 
 
+class TestGuideDocs:
+    """매뉴얼 › 사용 설명서(2026-12-06) — 목록의 파일 번호, 원문의 그림 크기, /guide-img 정적 서빙. 문서 속 링크는 tests/test_guide_docs.py."""
+
+    def test_성능관리_설명서와_파일_번호(self, client):
+        d = client.get("/api/guide/docs").json()
+        guides = {g["key"]: g for g in d["guides"]}
+        for key, file in (("perf-start", "05"), ("perf-hc", "06"), ("perf-urgent", "07"), ("perf-kms", "08"), ("perf-faq", "09")):
+            assert guides[key]["available"] is True and guides[key]["file"] == file, key
+
+    def test_그림_크기와_서빙(self, client):
+        d = client.get("/api/guide/docs/perf-hc").json()
+        assert d["success"] is True and d["images"], "perf-hc 의 그림 크기가 없다"
+        src, (w, h) = next(iter(d["images"].items()))
+        assert src.startswith("img/") and w > 0 and h > 0
+        r = client.get("/guide-img/" + src[4:])
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/")
+
+    def test_guide_img_경로_밖은_못_읽는다(self, client):
+        r = client.get("/guide-img/%2e%2e/%2e%2e/%2e%2e/.env")
+        assert r.status_code in (404, 400), r.status_code
+        r = client.get("/guide-img/%2e%2e/01_사용자_가이드.md")
+        assert r.status_code in (404, 400), r.status_code
+
+
 class TestConversationAndLog:
     """PoC 1-A (2026-09-29) — 멀티턴 대화 발급·삭제, 모든 Select AI 호출의 AI_QUERY_LOG 기록."""
 
