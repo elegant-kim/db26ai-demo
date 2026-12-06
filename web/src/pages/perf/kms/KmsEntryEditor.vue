@@ -119,7 +119,7 @@ async function save(force = false) {
     if (f.topic) rememberTopic(f.topic)
     conflict.value = ''
     leaving.value = true
-    system.toast(isNew.value ? `${r.code} 를 만들었습니다` : 'changed' in r && !r.changed ? '고친 것이 없습니다' : `${r.code} 를 저장했습니다`, 'success')
+    system.toast(isNew.value ? `항목을 만들었습니다 — ${r.code}` : 'changed' in r && !r.changed ? '고친 것이 없습니다' : `항목을 저장했습니다 — ${r.code}`, 'success')
     emit('saved', r.code)
   } catch (e) {
     if (isConflict(e)) conflict.value = 'save'
@@ -135,7 +135,7 @@ async function remove() {
     askDelete.value = false
     leaving.value = true
     const n = r.unlinked.length + r.terms_unlinked.length
-    system.toast(`${props.code} 를 지웠습니다${n ? ` — 이 항목을 가리키던 연결 ${n}곳도 걷었습니다` : ''}`, 'success')
+    system.toast(`항목을 지웠습니다 — ${props.code}${n ? ` (이 항목을 가리키던 연결 ${n}곳도 걷었습니다)` : ''}`, 'success')
     emit('deleted', orig.value?.topic ?? '')
   } catch (e) {
     askDelete.value = false
@@ -297,7 +297,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
       </footer>
     </template>
 
-    <ConfirmModal :open="askDelete" danger :title="`${code} 를 지울까요?`" confirm-label="지우기" :busy="deleting" @confirm="remove" @cancel="askDelete = false">
+    <ConfirmModal :open="askDelete" danger :title="`이 항목을 지울까요? — ${code}`" confirm-label="지우기" :busy="deleting" @confirm="remove" @cancel="askDelete = false">
       글은 라이브러리 폴더의 <span class="font-mono">_지난판</span> 에 남습니다.
       <template v-if="orig && (orig.linked_from.length || orig.term_refs)">
         이 항목을 가리키는 연결도 걷습니다 —

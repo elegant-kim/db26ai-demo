@@ -528,7 +528,7 @@ def _runq(c: _Ctx) -> dict:
         return _na("runq", "CPU 수를 모른다 — sar.sh 에 cnt 열이 없고 AWR 리포트에서도 찾지 못했다" if nocount else "sar.sh 로그에 runq 열이 없다")
     v = _worst(x[0] for x in levels)
     top = max(levels, key=lambda x: x[1])
-    return _finding("runq", v, f"실행 대기열 — 가장 바쁜 1시간에 {top[2]} 이 CPU 수의 {top[1]:.2f}배",
+    return _finding("runq", v, f"실행 대기열 — 가장 바쁜 1시간에 CPU 수의 {top[1]:.2f}배 ({top[2]})",
                     [("CPU 수", " · ".join(dict.fromkeys(hows))), ("CPU 수를 몰라 뺀 노드", ", ".join(nocount))],
                     table=(["DB 서버", "가장 바쁜 1시간 평균 runq", "그 시간", "CPU 수", "÷ CPU 수", "주의 선을 넘은 시간", "판정"], rows), link={"screen": "host"})
 
@@ -668,7 +668,7 @@ def _cell_skew(c: _Ctx) -> dict | None:
         return _na("cell_skew", "셀 둘 이상의 CPU · 디스크 값이 없다")
     v = _worst(x[0] for x in levels)
     top = max(levels, key=lambda x: x[1])
-    title = f"셀끼리 쏠림 — {top[2]} 이 셀 평균의 {top[1]:.2f}배" if v != "ok" else f"셀끼리 쏠림 — 가장 바쁜 셀도 셀 평균의 {top[1]:.2f}배"
+    title = f"셀끼리 쏠림 — 셀 평균의 {top[1]:.2f}배 ({top[2]})" if v != "ok" else f"셀끼리 쏠림 — 가장 바쁜 셀도 셀 평균의 {top[1]:.2f}배"
     return _finding("cell_skew", v, title,
                     table=(["무엇", "가장 바쁜 셀", "그 셀의 평균", "셀 평균", "최대 ÷ 평균", "판정"], rows), link={"screen": "cell"})
 
@@ -717,7 +717,7 @@ def _inst_skew(c: _Ctx) -> dict | None:
     v = crit("inst_skew").judge(v=ratio if ratio is not None else 99.0)
     whole = sum(tot.values())
     rows = [[s.inst_name(i), _n(t / 60, 0, "분"), _n(t / whole * 100, 1, "%")] for i, t in sorted(tot.items(), key=lambda x: -x[1])]
-    return _finding("inst_skew", v, f"인스턴스끼리 DB Time — {s.inst_name(hi[0])} 이 {s.inst_name(lo[0])} 의 " + (f"{ratio:.1f}배" if ratio else "전부"),
+    return _finding("inst_skew", v, f"인스턴스끼리 DB Time — {s.inst_name(hi[0])} {_n(hi[1] / 60, 0, '분')} 대 {s.inst_name(lo[0])} {_n(lo[1] / 60, 0, '분')}" + (f" ({ratio:.1f}배)" if ratio else ""),
                     [("견준 구간", f"모든 인스턴스의 리포트가 있는 {len(common)}개 구간")], table=(["인스턴스", "DB Time 합계", "몫"], rows), link={"screen": "load"})
 
 
@@ -866,7 +866,7 @@ def _top_sql(c: _Ctx) -> list[dict]:
         facts = [("모듈", a["module"]), ("SQL 앞부분", a["text"]), ("경과시간 합계", _n(a["el"] / 60, 1, "분")), ("실행 횟수", _n(a["ex"], 0)),
                  ("건당", _n(per, 3, "초") if per is not None else "끝난 실행 없음"), ("CPU 비중", _n(a["cpu"] / a["cw"] * 100 if a["cw"] else None, 0, "%")),
                  ("나온 구간", f"{a['n']}개" + (f" (그중 {a['unf']}개는 실행 0회 — 구간을 넘겨 도는 실행)" if a["unf"] else ""))]
-        title = f"SQL {sid} 가 DB Time 의 {share:.1f}%" + (f" ({a['module']})" if a["module"] else "")
+        title = f"SQL {sid} — DB Time 의 {share:.1f}%" + (f" ({a['module']})" if a["module"] else "")
         if lv == "ok":
             title = f"SQL 한 건에 몰린 시간 — 가장 큰 SQL {sid} 도 DB Time 의 {share:.1f}%"
         out.append(_finding("top_sql", lv, title, facts, target=sid if lv != "ok" else "", link={"screen": "sqltrack", "picks": {"sql": sid}}))
@@ -964,7 +964,7 @@ def _exa_smart_wait(c: _Ctx) -> dict | None:
     if not seen:
         return _na("exa_smart_wait", "AWR 리포트에 Foreground Wait Events 표가 없다")
     if not rows:
-        return _finding("exa_smart_wait", "ok", f"스마트 스캔 대기 — {SMART_EVENT} 로 기다린 시간이 없다", link=link)
+        return _finding("exa_smart_wait", "ok", f"스마트 스캔 대기 — {SMART_EVENT} 대기 시간이 없다", link=link)
     v = _worst(x[0] for x in levels)
     top = max(levels, key=lambda x: x[1])
     return _finding("exa_smart_wait", v, f"스마트 스캔 대기 — {SMART_EVENT} 평균 {top[1]:.2f}ms ({top[2]})",
@@ -1091,7 +1091,7 @@ def narrow(inp: dict | None, a: list[int] | None = None, b: list[int] | None = N
                 break
             ea, eb = A["ev"].get(ev, {}), B["ev"].get(ev, {})
             new = not ea.get("t")
-            items.append(_finding("n_event", lv, f"대기 — {ev} 가 늘어난 대기의 {share:.0f}%" + (" (정상 구간에는 없었다)" if new else ""),
+            items.append(_finding("n_event", lv, f"대기 — 늘어난 대기의 {share:.0f}% 가 {ev}" + (" (정상 구간에는 없었다)" if new else ""),
                                   [("클래스", inp.get("ev_cls", {}).get(ev, "")), ("평균 활성 세션", f"{ea.get('t', 0):.3f} → {eb.get('t', 0):.3f}"),
                                    ("평균 대기", f"{_n(ea.get('avg'), 2, 'ms')} → {_n(eb.get('avg'), 2, 'ms')}"),
                                    ("대기 횟수(초당)", f"{_n(ea.get('w'), 1)} → {_n(eb.get('w'), 1)}")], target=ev, link=link, step=2))

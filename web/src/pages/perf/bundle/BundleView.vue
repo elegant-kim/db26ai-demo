@@ -111,7 +111,7 @@ const parts = computed(() => m.value.parts ?? [])
     </div>
     <div v-if="m.version_mismatch" class="flex items-start gap-2 px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">
       <TriangleAlert :size="16" class="shrink-0 mt-0.5" style="color: var(--accent-warm);" />
-      <span>이 묶음은 수집 스크립트 {{ m.collector_version }} 로 만들었는데 파서는 {{ m.parser_basis }} 기준입니다. 열 순서가 달라졌을 수 있으니 숫자를 원본 CSV 와 한 번 대조하세요.</span>
+      <span>이 묶음을 만든 수집 스크립트의 판({{ m.collector_version }})이 파서가 기준으로 삼은 판({{ m.parser_basis }})과 다릅니다. 열 순서가 달라졌을 수 있으니 숫자를 원본 CSV 와 한 번 대조하세요.</span>
     </div>
 
     <div class="flex flex-wrap items-center gap-x-5 gap-y-2">

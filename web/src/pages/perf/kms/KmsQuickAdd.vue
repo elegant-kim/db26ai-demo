@@ -49,7 +49,7 @@ async function save() {
   try {
     const r = await createKmsEntry({ title, kind: f.kind, topic: f.topic, summary: '', tags: splitList(f.tags), basis: '', needs: '', related: [], body: f.body, draft: true })
     rememberTopic(f.topic)
-    system.toast(`${r.code} 를 초안으로 저장했습니다`, 'success')
+    system.toast(`초안으로 저장했습니다 — ${r.code}`, 'success')
     emit('saved', r.code)
   } catch (e) {
     errors.value = fieldErrors(e).length ? fieldErrors(e) : [errorMessage(e, '저장하지 못했습니다.')]

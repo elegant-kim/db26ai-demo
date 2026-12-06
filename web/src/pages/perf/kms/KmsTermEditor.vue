@@ -39,7 +39,7 @@ async function save() {
   busy.value = true; errors.value = []
   try {
     const r = props.term ? await updateKmsTerm(props.term.term, input(), props.term.rev) : await createKmsTerm(input())
-    system.toast(props.term ? `'${r.term}' 를 저장했습니다` : `'${r.term}' 를 더했습니다`, 'success')
+    system.toast(props.term ? `용어를 저장했습니다 — ${r.term}` : `용어를 더했습니다 — ${r.term}`, 'success')
     emit('saved', r.term)
   } catch (e) {
     if (isConflict(e)) { system.toast('이 용어를 연 뒤에 바뀌었습니다 — 용어집을 다시 불러왔습니다. 다시 고쳐 주세요.', 'error'); emit('stale') } else errors.value = fieldErrors(e).length ? fieldErrors(e) : [errorMessage(e, '저장하지 못했습니다.')]
@@ -52,7 +52,7 @@ async function remove() {
   try {
     await deleteKmsTerm(props.term.term, props.term.rev)
     askDelete.value = false
-    system.toast(`'${props.term.term}' 를 지웠습니다`, 'success')
+    system.toast(`용어를 지웠습니다 — ${props.term.term}`, 'success')
     emit('deleted')
   } catch (e) {
     askDelete.value = false
@@ -88,7 +88,7 @@ function onKey(e: KeyboardEvent) {
       <Button variant="ghost" size="sm" @click="emit('cancel')">취소</Button>
       <Button size="sm" :busy="busy" @click="save">{{ term ? '저장' : '더하기' }}</Button>
     </div>
-    <ConfirmModal :open="askDelete" danger :title="`'${term?.term}' 를 지울까요?`" confirm-label="지우기" :busy="busy" @confirm="remove" @cancel="askDelete = false">
+    <ConfirmModal :open="askDelete" danger :title="`이 용어를 지울까요? — ${term?.term}`" confirm-label="지우기" :busy="busy" @confirm="remove" @cancel="askDelete = false">
       그 용어 파일의 지우기 전 모습은 라이브러리 폴더의 <span class="font-mono">_지난판/_용어</span> 에 남습니다.
     </ConfirmModal>
   </div>
