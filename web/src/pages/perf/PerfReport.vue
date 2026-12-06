@@ -14,6 +14,7 @@ import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import SessionTabs from '@/components/demo/SessionTabs.vue'
+import CriteriaStale from './findings/CriteriaStale.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import Segmented from '@/components/demo/Segmented.vue'
 import PerfPlanned from './PerfPlanned.vue'
@@ -152,11 +153,11 @@ async function fresh(): Promise<ReportResult | null> {
   }
   return !stale.value && !err.value ? shown.value : null
 }
-// 결정 · 직접 추가 · EXAchk 고르기 · 지금 견주는 두 구간이 바뀌면(2.진단결과 · 1.분석에서) 다시
+// 결정 · 직접 추가 · EXAchk 고르기 · 지금 견주는 두 구간 · 판정에 쓴 기준(같은 자료로 다시 판정)이 바뀌면(2.진단결과 · 1.분석에서) 다시
 const sig = computed(() => {
   const b = book.value
   const cmp = s.value?.view.screens.find((x) => x.id === 'compare')?.compare
-  return JSON.stringify([s.value?.id, b.decisions, b.manual, b.exachk, cmp?.a, cmp?.b, F.value?.narrow?.a, F.value?.narrow?.b])
+  return JSON.stringify([s.value?.id, b.decisions, b.manual, b.exachk, cmp?.a, cmp?.b, F.value?.narrow?.a, F.value?.narrow?.b, F.value?.criteria?.rev])
 })
 watch(sig, () => schedule(300), { immediate: true })
 watch(fp, () => { rep.value = null; err.value = '' })
@@ -230,6 +231,7 @@ const countLine = computed(() => {
       <SessionTabs :tabs="tabs" :model-value="bundle.active" closable @update:model-value="bundle.select" @close="bundle.remove" />
 
       <template v-if="s">
+        <CriteriaStale v-if="F" :session="s" />
         <Card v-if="!F" compact>
           <EmptyState :icon="FileText" title="이 자료로는 보고서를 만들지 않습니다"
             desc="AWR 수집 결과(csv.zip)는 1.분석에서 보기만 합니다. 보고서는 AWR 리포트 · sar.sh 로그 · EXAchk 결과(정기 점검 한 벌)를 넣으면 만들 수 있습니다." compact />

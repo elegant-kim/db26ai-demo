@@ -21,6 +21,7 @@ import PerfPlanned from './PerfPlanned.vue'
 import FindingRow from './findings/FindingRow.vue'
 import FindingAdd from './findings/FindingAdd.vue'
 import ExachkPicks from './findings/ExachkPicks.vue'
+import CriteriaStale from './findings/CriteriaStale.vue'
 import { usePerfBundleStore } from '@/stores/perfBundle'
 import { usePerfFindingsStore } from '@/stores/perfFindings'
 import type { SampleKind } from '@/lib/perfBundle'
@@ -174,6 +175,7 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
       <SessionTabs :tabs="tabs" :model-value="bundle.active" closable @update:model-value="bundle.select" @close="bundle.remove" />
 
       <template v-if="s">
+        <CriteriaStale v-if="F" :session="s" />
         <Card v-if="!F" compact>
           <EmptyState :icon="ClipboardCheck" title="이 자료는 아직 판정하지 않습니다"
             desc="AWR 수집 결과(csv.zip)는 1.분석에서 보기만 합니다. 판정은 AWR 리포트 · sar.sh 로그 · EXAchk 결과(정기 점검 한 벌)를 넣으면 나옵니다." compact />
@@ -268,7 +270,7 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
       <Button size="sm" variant="ghost" @click="goAnalyze">1.분석에서 자료 넣기</Button>
     </EmptyState>
 
-    <PerfPlanned tab="findings" title="앞으로 더해질 것" badge="5단계에서" />
+    <PerfPlanned tab="findings" title="앞으로 더해질 것" badge="다른 사이트 자료를 받은 뒤" />
 
     <ConfirmModal :open="!!removing" title="직접 추가한 진단결과를 지울까요?" danger confirm-label="지우기" @confirm="confirmRemove" @cancel="removing = null">
       「{{ removing?.title }}」 — 이 브라우저에만 있던 글이라 지우면 되돌릴 수 없습니다.

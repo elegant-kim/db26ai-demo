@@ -5,10 +5,11 @@
  * 왼쪽 = 주제 트리, 오른쪽 = 찾기 + 목록 / 항목 / 용어집. 주소: `&topic=<주제>` `&kind=<종류>` `&q=<찾는 말>` `&entry=<항목 코드>` `&part=terms|list|drafts`.
  * 콘텐츠는 저장소 밖 폴더에 있다 — 연결되지 않은 서버(운영)는 안내와 표본만 보여 준다. 정본 app/perf_kms.py.
  * 이 Mac 에서 연 실제 라이브러리는 앱에서 쓰고 고친다(2026-12-04): `&edit=new|<코드>` 편집기 · 빠른 추가(n) · 고치기(e) · 용어집 안에서 용어.
+ * 판정 기준(2026-12-06, 5단계) = `&part=criteria&crit=<규칙>` — 2.진단결과의 규칙이 쓰는 선(kms/KmsCriteria). 라이브러리가 없는 서버에서도 코드의 기준을 읽기만으로 본다.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookA, ChevronDown, ChevronRight, FlaskConical, History, LayoutList, Library, Lock, Pencil, PencilLine, Plus, Search, X, Zap } from 'lucide-vue-next'
+import { BookA, ChevronDown, ChevronLeft, ChevronRight, FlaskConical, History, LayoutList, Library, Lock, Pencil, PencilLine, Plus, Scale, Search, X, Zap } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
@@ -23,6 +24,8 @@ import KmsEntryView from './kms/KmsEntryView.vue'
 import KmsEntryEditor from './kms/KmsEntryEditor.vue'
 import KmsQuickAdd from './kms/KmsQuickAdd.vue'
 import KmsTermEditor from './kms/KmsTermEditor.vue'
+import KmsCriteria from './kms/KmsCriteria.vue'
+import { usePerfCriteriaStore } from '@/stores/perfCriteria'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,7 +44,8 @@ async function load(asSample: boolean) {
     ix.value = d; sample.value = asSample
   } catch (e) { error.value = errorMessage(e) } finally { loading.value = false }
 }
-onMounted(() => { void load(false) })
+const critStore = usePerfCriteriaStore()      // 왼쪽 「판정 기준」 의 규칙 수 — 화면은 kms/KmsCriteria 가 다시 읽는다
+onMounted(() => { void load(false); void critStore.load() })
 
 const topics = computed(() => ix.value?.topics ?? [])
 const entries = computed(() => ix.value?.entries ?? [])
@@ -61,6 +65,7 @@ const topic = computed(() => qs('topic'))
 const kind = computed(() => qs('kind') as KmsKind | '')
 const query = computed(() => qs('q'))
 const part = computed<KmsPart>(() => (qs('part') === 'terms' ? 'terms' : qs('part') === 'drafts' && !query.value ? 'drafts'
+  : qs('part') === 'criteria' && !query.value ? 'criteria'
   : topic.value || kind.value || query.value || qs('part') === 'list' ? 'list' : 'home'))
 // 고치기 — 실제 라이브러리를 이 Mac 의 주소로 열었을 때만(서버가 다시 본다)
 const editable = computed(() => !!ix.value?.editable && !sample.value)
@@ -71,12 +76,13 @@ function nav(patch: Record<string, string | undefined>, push = false) {
   for (const [k, v] of Object.entries({ ...route.query, ...patch })) if (typeof v === 'string' && v) next[k] = v
   void (push ? router.push({ query: next }) : router.replace({ query: next }))
 }
-const goHome = () => nav({ part: undefined, topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
-const goAll = () => nav({ part: 'list', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
-const goTerms = () => nav({ part: 'terms', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
-const goDrafts = () => nav({ part: 'drafts', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined })
-const goTopic = (code: string) => nav({ part: undefined, topic: code, kind: undefined, entry: undefined, edit: undefined })
-const goKind = (k: string) => nav({ part: undefined, topic: undefined, kind: k, q: undefined, entry: undefined, edit: undefined })
+const goHome = () => nav({ part: undefined, topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined, crit: undefined })
+const goAll = () => nav({ part: 'list', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined, crit: undefined })
+const goTerms = () => nav({ part: 'terms', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined, crit: undefined })
+const goDrafts = () => nav({ part: 'drafts', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined, crit: undefined })
+const goCriteria = () => nav({ part: 'criteria', topic: undefined, kind: undefined, q: undefined, entry: undefined, edit: undefined, crit: undefined })
+const goTopic = (code: string) => nav({ part: undefined, topic: code, kind: undefined, entry: undefined, edit: undefined, crit: undefined })
+const goKind = (k: string) => nav({ part: undefined, topic: undefined, kind: k, q: undefined, entry: undefined, edit: undefined, crit: undefined })
 const setKind = (k: string) => nav({ kind: k || undefined })
 const openEntry = (code: string) => nav({ entry: code, edit: undefined }, true)
 const closeEntry = () => nav({ entry: undefined })
@@ -101,11 +107,13 @@ function onType() {
   clearTimeout(timer)
   timer = setTimeout(() => {
     const v = qInput.value.trim()
-    if (part.value === 'terms' && !entryCode.value && !editCode.value) return   // 용어집은 이 자리에서 바로 거른다
+    if ((part.value === 'terms' || part.value === 'criteria') && !entryCode.value && !editCode.value) return   // 용어집 · 판정 기준은 이 자리에서 바로 거른다
     nav({ q: v || undefined, entry: undefined, edit: undefined })
   }, 250)
 }
 function clearQ() { qInput.value = ''; if (query.value) nav({ q: undefined }) }
+// 용어집 · 판정 기준에서 거르던 말은 다른 보기로 넘어가면 지운다(주소에 없는 말이라 따라가지 않는다)
+watch(part, () => { if (!query.value) qInput.value = '' })
 watch([query, sample, ix], async () => {
   const v = query.value
   if (!ix.value?.connected || v.length < 2) { found.value = null; return }
@@ -186,13 +194,22 @@ async function onTermDone() { termEdit.value = null; await load(false) }
     <LoadingBlock v-if="loading && !ix" label="지식 라이브러리를 읽는 중…" />
     <div v-else-if="error && !ix" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ error }}</div>
 
-    <Card v-else-if="ix && !ix.connected" title="이 서버에는 지식 라이브러리가 연결되어 있지 않습니다" :icon="Lock">
+    <Card v-else-if="ix && !ix.connected && part !== 'criteria'" title="이 서버에는 지식 라이브러리가 연결되어 있지 않습니다" :icon="Lock">
       <p class="text-sm m-0" style="color: var(--text-secondary); line-height: 1.6;">
         {{ ix.reason }}
         <span style="color: var(--text-muted);">라이브러리의 글은 공개 저장소 밖 폴더에 있고, 그 폴더를 가리키는 설정(<span class="font-mono">KMS_DIR</span>)이 있는 곳에서 읽습니다. 네트워크가 없어도 열립니다.</span>
       </p>
-      <div class="mt-3"><Button variant="secondary" size="sm" :busy="loading" @click="load(true)"><FlaskConical :size="14" class="mr-1 inline" />표본으로 화면 보기</Button></div>
+      <div class="mt-3 flex gap-2 flex-wrap">
+        <Button variant="secondary" size="sm" :busy="loading" @click="load(true)"><FlaskConical :size="14" class="mr-1 inline" />표본으로 화면 보기</Button>
+        <Button variant="secondary" size="sm" title="2.진단결과의 규칙이 쓰는 선 — 이 서버는 코드의 기본으로 판정한다" @click="goCriteria"><Scale :size="14" class="mr-1 inline" />판정 기준 보기</Button>
+      </div>
     </Card>
+
+    <!-- 라이브러리가 없는 서버의 판정 기준 = 코드의 기본(읽기만) -->
+    <template v-else-if="ix && !ix.connected">
+      <div><Button variant="ghost" size="sm" @click="goHome"><ChevronLeft :size="14" />지식 라이브러리 안내로</Button></div>
+      <KmsCriteria :entries="[]" />
+    </template>
 
     <template v-else-if="ix">
       <div v-if="sample" class="flex items-center gap-2 flex-wrap text-sm">
@@ -208,6 +225,7 @@ async function onTermDone() { termEdit.value = null; await load(false) }
             <button type="button" class="row" :class="{ on: part === 'list' && !topic && !kind && !query && !entryCode }" @click="goAll"><LayoutList :size="15" /><span class="grow">전체 항목</span><span class="n">{{ ix.summary?.entries ?? 0 }}</span></button>
             <button type="button" class="row" :class="{ on: part === 'terms' && !entryCode }" @click="goTerms"><BookA :size="15" /><span class="grow">용어집</span><span class="n">{{ ix.summary?.terms ?? 0 }}</span></button>
             <button v-if="ix.summary?.drafts" type="button" class="row" :class="{ on: part === 'drafts' && !entryCode && !editCode }" title="빠른 추가로 넣고 아직 정리하지 않은 항목" @click="goDrafts"><PencilLine :size="15" /><span class="grow">초안</span><span class="n">{{ ix.summary.drafts }}</span></button>
+            <button type="button" class="row" :class="{ on: part === 'criteria' && !entryCode && !editCode }" title="2.진단결과의 규칙이 쓰는 선 — 받은 자료에서 온 기준은 여기에 둔다" @click="goCriteria"><Scale :size="15" /><span class="grow">판정 기준</span><span v-if="critStore.view" class="n">{{ critStore.view.counts.rules }}</span></button>
           </nav>
           <div class="sep">유형</div>
           <nav class="flex flex-col gap-0.5">
@@ -238,7 +256,7 @@ async function onTermDone() { termEdit.value = null; await load(false) }
           <div class="flex items-center gap-2">
           <label class="find grow">
             <Search :size="16" style="color: var(--text-muted);" />
-            <input ref="findInput" v-model="qInput" type="search" :placeholder="part === 'terms' && !entryCode ? '용어 찾기 — 이름 · 다른 이름 · 뜻' : '찾기 — 이벤트 이름 · 뷰 · ORA 번호 · 낱말 (본문까지 찾는다. 띄어 쓰면 모두 들어 있는 것)'" @input="onType" @keydown.enter="onType" />
+            <input ref="findInput" v-model="qInput" type="search" :placeholder="part === 'terms' && !entryCode ? '용어 찾기 — 이름 · 다른 이름 · 뜻' : part === 'criteria' && !entryCode ? '판정 기준 찾기 — 규칙 이름 · 잰 것 · 이벤트 이름' : '찾기 — 이벤트 이름 · 뷰 · ORA 번호 · 낱말 (본문까지 찾는다. 띄어 쓰면 모두 들어 있는 것)'" @input="onType" @keydown.enter="onType" />
             <button v-if="qInput" type="button" title="지우기" @click="clearQ"><X :size="15" style="color: var(--text-muted);" /></button>
             <kbd v-else class="key" title="어디서나 / 를 누르면 여기로 온다">/</kbd>
           </label>
@@ -289,6 +307,9 @@ async function onTermDone() { termEdit.value = null; await load(false) }
               </div>
             </dl>
           </Card>
+
+          <!-- 판정 기준 -->
+          <KmsCriteria v-else-if="part === 'criteria'" :entries="entries" :q="qInput" :locked="sample" @open="openEntry" />
 
           <!-- 주제별(처음 화면) -->
           <template v-else-if="part === 'home'">

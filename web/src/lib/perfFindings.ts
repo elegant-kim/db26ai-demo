@@ -11,8 +11,13 @@ export const STATUS_TONE: Record<string, 'positive' | 'warm' | 'default'> = { �
 /** 영역 순서 — 서버(AREAS)와 같다. 직접 추가할 때 고른다 */
 export const AREAS = ['서버 자원', '메모리', '스토리지 서버', 'DB 부하', '대기', 'SQL', '구성', 'Exadata', 'EXAchk'] as const
 
-export interface CritLine { level: 'warn' | 'bad'; label: string; op: string; value: number; source: string; status: string }
-export interface Criterion { name: string; measure: string; unit: string; basis: string; status: string; note: string; lines: CritLine[] }
+/** 선 하나 — 출처 · 어디서 온 기준(origin: Oracle 문서 · 받은 자료 · 그 시스템의 평소 값 · 일반 지식 · 도구의 판정) · 검증 상태. key = 무엇을 보는 선인가 */
+export interface CritLine { level: 'warn' | 'bad'; label: string; op: string; value: number; source: string; status: string; origin?: string; key?: string }
+export interface Criterion {
+  name: string; measure: string; unit: string; basis: string; status: string; note: string; lines: CritLine[]
+  /** 참고-KMS 의 판정 기준이 코드의 기본 대신 정한 선(5단계) · 그 규칙에 엔지니어가 남긴 메모(보고서에는 싣지 않는다) */
+  changed?: boolean; memo?: string
+}
 /** 1.분석의 어느 화면에서 보나 — picks = 그 화면의 고르기(SQL · 보기 · 점검 항목) */
 export interface FindingLink { screen?: string; picks?: Record<string, string> }
 export interface Finding {
@@ -24,6 +29,10 @@ export interface Finding {
   why?: string
   /** 두 구간 좁히기의 단계(1 부하와 시간 구성 · 2 대기 이벤트 · 3 SQL · 4 바뀐 설정) */
   step?: number; step_label?: string
+  /** 같이 볼 참고-KMS 항목 — 판정 기준에서 고른 것 다음에 대상과 이름이 같은 항목(이 Mac 의 화면에서 온 판정에만) */
+  kms?: { code: string; title: string }[]
+  /** 참고-KMS 의 판정 기준이 정한 보고서 권고 — 3.보고서가 앱 권고 대신 싣는다 */
+  report_advice?: string
 }
 export interface ExachkPick {
   id: string; name: string; status: 'CRITICAL' | 'FAIL' | 'WARNING'; target: string; where: string; message: string; action: string
@@ -40,6 +49,8 @@ export interface Findings {
   rules: Finding[]; narrow: Narrow | null; exachk: ExachkPick[] | null
   /** 먼저 보일 것 — 두 구간이 폴더 둘 · 떨어진 묶음으로 들어왔으면 좁히기(급한 분석), 아니면 규칙 전부(정기 점검) */
   suggest: 'rules' | 'narrow'; note: string
+  /** 판정에 쓴 기준 — rev = 참고-KMS 판정 기준 파일의 판(코드의 기준이면 ''), changed = 선을 바꾼 규칙 */
+  criteria?: { rev: string; kms: boolean; changed: string[] }
 }
 
 // ── 사람이 정한 것 ──

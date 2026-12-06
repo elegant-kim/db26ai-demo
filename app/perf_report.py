@@ -392,7 +392,9 @@ def _part_text(p: dict) -> str:
 
 def _norm(f: dict, state: str) -> dict:
     rule = str(f.get("rule") or "")
-    advice = REPORT_ADVICE.get(rule) if rule in REPORT_ADVICE else clean_advice(str(f.get("advice") or ""))
+    own = f.get("report_advice")      # 참고-KMS 의 판정 기준이 정한 보고서 권고(5단계) — 이미 고객에게 하는 말이라 다듬지 않는다
+    advice = (own.strip()[:MAX_TEXT] if isinstance(own, str) and own.strip() else
+              REPORT_ADVICE.get(rule) if rule in REPORT_ADVICE else clean_advice(str(f.get("advice") or "")))
     return {"id": str(f.get("id") or ""), "rule": rule, "area": str(f.get("area") or ""), "name": str(f.get("name") or ""),
             "verdict": f.get("verdict") if f.get("verdict") in VERDICT else "warn", "title": str(f.get("title") or ""),
             "facts": [[str(a), str(b)] for a, b in (f.get("facts") or []) if b not in (None, "")], "table": f.get("table"),
@@ -920,19 +922,29 @@ def _report_urgent(d: _Doc, view: dict, P: dict, nfs: list[dict], others: list[d
 
 # ── 부록 ──────────────────────────────────────────────────────────────
 
+def _source(ln: dict) -> str:
+    """선 하나의 출처 — 「출처 (어디서 온 기준 · 검증 상태)」. 출처 글이 어디서 온 기준으로 시작하면(「일반 지식 — …」) 겹쳐 쓰지 않는다."""
+    src, origin, status = str(ln.get("source") or ""), str(ln.get("origin") or ""), str(ln.get("status") or "")
+    tail = " · ".join(x for x in (origin if origin and not src.startswith(origin) else "", status) if x)
+    return f"{src} ({tail})" if tail else src
+
+
 def _appendix_criteria(d: _Doc, fs: list[dict]) -> None:
-    seen, rows = set(), []
+    seen, rows, changed = set(), [], False
     for f in fs:
         c = f.get("criterion")
         if not c or f["rule"] in seen:
             continue
         seen.add(f["rule"])
-        srcs = list(dict.fromkeys(f"{ln.get('source', '')}({ln.get('status', '')})" for ln in c.get("lines") or []))
-        rows.append([f["name"], c.get("measure", ""), _crit_line(c), " · ".join(srcs), c.get("basis", "")])
+        changed |= bool(c.get("changed"))
+        srcs = list(dict.fromkeys(_source(ln) for ln in c.get("lines") or []))
+        rows.append([f["name"] + (" ＊" if c.get("changed") else ""), c.get("measure", ""), _crit_line(c), " · ".join(srcs), c.get("basis", "")])
     d.appendix("판정 기준과 출처", newpage=True)
-    if not d.table(["규칙", "잰 것", "기준", "출처(검증 상태)", "기준 버전"], rows):
+    if not d.table(["규칙", "잰 것", "기준", "출처(어디서 온 기준 · 검증 상태)", "기준 버전"], rows):
         d.muted("담은 진단결과 중 규칙이 판정한 것이 없다.")
-    d.muted("검증 상태 — 검증됨: Oracle 문서 · 도구 자신의 판정, 미검증: 일반 지식. 직접 추가한 진단결과는 엔지니어의 판단이라 기준이 없다.")
+    d.muted("검증 상태 — 검증됨: Oracle 문서 · 도구 자신의 판정으로 확인한 것, 옛 자료 기준: 이전 판 · 이전 자료의 값, 미검증: 확인하지 않은 일반 지식 · 받은 자료의 값."
+            + (" ＊ 표시는 기본 기준 대신 엔지니어가 정한 기준을 쓴 규칙이다." if changed else "")
+            + " 직접 추가한 진단결과는 엔지니어의 판단이라 기준이 없다.")
 
 
 def _appendix_about(d: _Doc, opt: _Opt, al: Aliaser) -> None:

@@ -7,6 +7,9 @@ EXAchk 결과는 app/perf_exachk.py 가 읽는다. 정기 점검의 세 자료(A
 브라우저가 비교 재료(화면 정의의 `compare_input`)를 되돌려 보내 다시 계산한다(`POST /compare`, 2026-12-05 — app/perf_awrcmp.py).
 
 고객 자료 올리기는 `PERF_UPLOAD=on` 인 서버(로컬)에서만 된다. 꺼진 서버는 합성 표본만 보여 준다.
+
+2.진단결과의 판정 기준(2026-12-06, 5단계): 이 Mac 의 화면에서 온 요청이면 참고-KMS 의 판정 기준(`library/판정기준.json`)을 코드의 기준에
+덮어써 판정한다(app/perf_criteria.py) — 표본 · 자료 넣기 · 두 구간 비교 · 보고서가 모두 같은 `_criteria(request)` 를 탄다. 그 밖의 요청은 코드의 기준.
 """
 import asyncio
 import json
@@ -35,6 +38,7 @@ from app.perf_bundle import (
     BundleError,
     parse_bundle,
 )
+from app.perf_criteria import MAX_REFS, criteria_view, load_criteria, save_refs, save_rule
 from app.perf_exachk import EXACHK_BASIS, EXACHK_VERIFIED_NOTE
 from app.perf_exachk_sample import RUN as EXACHK_SAMPLE_RUN
 from app.perf_exachk_sample import build_sample_exachk_zip
@@ -57,7 +61,7 @@ from app.perf_kms import entry as kms_entry
 from app.perf_kms import index as kms_index
 from app.perf_kms import search as kms_search
 from app.perf_report import build_report, report_zip
-from app.perf_rules import narrow
+from app.perf_rules import CODE, Criteria, narrow, use_criteria
 from app.perf_sample import build_sample_zip
 from app.perf_sar import SAR_BASIS, SAR_VERIFIED_NOTE
 from app.perf_sar_sample import build_sample_sar_logs
@@ -103,27 +107,55 @@ SAMPLES = {      # kind → (이름, 화면 정의 만들기)
 }
 
 
-@lru_cache(maxsize=len(SAMPLES))
-def _sample(kind: str) -> tuple[str, dict, int]:
-    """표본은 언제나 같은 것이 나온다(seed 고정) — 한 번 만들어 둔다. (이름, 화면 정의, 만드는 데 든 ms)"""
+@lru_cache(maxsize=len(SAMPLES) * 2)
+def _sample_built(kind: str, cur: Criteria) -> tuple[str, dict, int]:
     start = time.time()
     name, build = SAMPLES[kind]
-    return name, build(), round((time.time() - start) * 1000)
+    with use_criteria(cur):
+        view = build()
+    return name, view, round((time.time() - start) * 1000)
+
+
+def _sample(kind: str, cur: Criteria = CODE) -> tuple[str, dict, int]:
+    """표본은 언제나 같은 것이 나온다(seed 고정) — 한 번 만들어 둔다. (이름, 화면 정의, 만드는 데 든 ms)
+    판정(findings)은 기준 한 벌에 따라 다르다 — (종류, 기준)마다 만들어 둔다. 기준은 판(rev)이 바뀌면 다른 것이 된다."""
+    return _sample_built(kind, cur)
+
+
+async def _criteria(request: Request) -> Criteria:
+    """이 요청의 판정에 쓸 기준 한 벌 — 이 컴퓨터에서 온 요청이고 지식 라이브러리가 있으면 참고-KMS 의 판정 기준을 덮어쓴 것, 아니면 코드의 기준.
+    판정 기준 파일이 깨졌어도 판정은 멈추지 않는다(그 규칙만 코드의 기준 — 참고-KMS › 판정 기준이 까닭을 보여 준다)."""
+    root = kms_dir()
+    if root is None or not _local(request):
+        return CODE
+    try:
+        cur, _ = await asyncio.to_thread(load_criteria, root)
+    except (OSError, ValueError) as e:
+        logger.warning("판정 기준을 읽지 못해 코드의 기준으로 판정한다: %s", e)
+        return CODE
+    return cur
+
+
+def _judged(cur: Criteria, fn, *args):
+    """fn(*args) 를 기준 한 벌로 — asyncio.to_thread 안에서 부른다(그 스레드의 문맥에만 건다)."""
+    with use_criteria(cur):
+        return fn(*args)
 
 
 @router.get("/bundle/sample")
-async def perf_bundle_sample(kind: str = "csv"):
+async def perf_bundle_sample(request: Request, kind: str = "csv"):
     """합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk ·
     urgent(급한 AWR 분석 — 정상 구간 · 문제 구간을 폴더 둘로). 모르는 값은 400.
     자료 올리기가 꺼진 서버에서도 화면을 볼 수 있게. 한 번 만들어 둔다."""
     if kind not in SAMPLES:
         return JSONResponse(status_code=400, content={"success": False, "error": f"모르는 표본입니다: {kind} — {' · '.join(SAMPLES)} 중 하나"})
-    name, view, ms = await asyncio.to_thread(_sample, kind)
+    name, view, ms = await asyncio.to_thread(_sample, kind, await _criteria(request))
     return {"success": True, "filename": name, "sample": True, "elapsed_ms": ms, "view": view}
 
 
 @router.post("/bundle")
-async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None), ignored: list[str] | None = Form(None)):
+async def perf_bundle(request: Request, file: UploadFile | None = File(None), files: list[UploadFile] | None = File(None),
+                      ignored: list[str] | None = Form(None)):
     """받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. 화면 정의에 `findings`(2.진단결과 — `{rules[], narrow, exachk[], suggest, note}`, 정본 app/perf_rules.py, csv.zip 에는 없다)가 실린다.
 
     `file` 하나 또는 `files` 여러 개(multipart), `ignored` = 브라우저가 읽지 않는 종류라 보내지 않은 파일 이름(「걸러 낸 것」 에 적는다).
@@ -149,7 +181,7 @@ async def perf_bundle(file: UploadFile | None = File(None), files: list[UploadFi
     label = first if len(uploads) == 1 else f"{first} 외 {len(uploads) - 1}개"
     start = time.time()
     try:
-        view = await asyncio.to_thread(analyze_upload, items(), ignored or [])      # 압축 풀기 · 파싱은 동기 CPU 작업 — 이벤트 루프를 막지 않는다
+        view = await asyncio.to_thread(_judged, await _criteria(request), analyze_upload, items(), ignored or [])      # 압축 풀기 · 파싱은 동기 CPU 작업 — 이벤트 루프를 막지 않는다
     except BundleError as e:
         return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
     except Exception as e:      # 처음 보는 모양의 자료 — 원인을 로그에 남기고 사용자에게는 종류만
@@ -187,10 +219,11 @@ async def perf_compare(request: Request):
     if not isinstance(data, dict):
         return JSONResponse(status_code=400, content={"success": False, "error": "본문은 {sample 또는 input, a, b} 입니다."})
     kind, inp = data.get("sample"), data.get("input")
+    cur = await _criteria(request)
     if kind:
         if kind not in SAMPLES:
             return JSONResponse(status_code=400, content={"success": False, "error": f"모르는 표본입니다: {kind}"})
-        _, view, _ = await asyncio.to_thread(_sample, kind)
+        _, view, _ = await asyncio.to_thread(_sample, kind, cur)
         inp = view.get("compare_input")
         if not inp:
             return JSONResponse(status_code=400, content={"success": False, "error": "이 표본에는 두 구간 비교가 없습니다 — AWR 리포트가 든 표본(awr · hc · urgent)만."})
@@ -201,7 +234,8 @@ async def perf_compare(request: Request):
         return JSONResponse(status_code=400, content={"success": False, "error": "비교할 것이 없습니다 — sample 또는 input."})
     def both():
         sc = screen_compare(inp, data.get("a"), data.get("b"))
-        return sc, narrow(inp, sc["compare"]["a"], sc["compare"]["b"])
+        with use_criteria(cur):
+            return sc, narrow(inp, sc["compare"]["a"], sc["compare"]["b"])
 
     try:
         screen, nr = await asyncio.to_thread(both)
@@ -232,10 +266,11 @@ async def perf_report(request: Request, format: str = ""):
     if not isinstance(data, dict):
         return JSONResponse(status_code=400, content={"success": False, "error": "본문은 {sample 또는 view, decisions, manual, exachk, options} 입니다."})
     kind, view = data.get("sample"), data.get("view")
+    cur = await _criteria(request)
     if kind:
         if kind not in SAMPLES:
             return JSONResponse(status_code=400, content={"success": False, "error": f"모르는 표본입니다: {kind}"})
-        _, view, _ = await asyncio.to_thread(_sample, kind)
+        _, view, _ = await asyncio.to_thread(_sample, kind, cur)
     elif view is not None:
         if not upload_enabled():
             return JSONResponse(status_code=403, content={"success": False, "error": "이 서버에서는 자료 올리기가 꺼져 있습니다 — 표본으로만 보고서를 만듭니다."})
@@ -252,7 +287,8 @@ async def perf_report(request: Request, format: str = ""):
             sc = screen_compare(inp, a, b)
             v = dict(v, screens=[sc if isinstance(x, dict) and x.get("id") == "compare" else x for x in v.get("screens") or []])
             if isinstance(v.get("findings"), dict):
-                v["findings"] = dict(v["findings"], narrow=narrow(inp, sc["compare"]["a"], sc["compare"]["b"]))
+                with use_criteria(cur):
+                    v["findings"] = dict(v["findings"], narrow=narrow(inp, sc["compare"]["a"], sc["compare"]["b"]))
         rep = build_report(v, decisions=data.get("decisions"), manual=data.get("manual"), exachk=data.get("exachk"), options=data.get("options"))
         return rep, (report_zip(rep) if format == "zip" else None)
 
@@ -476,3 +512,44 @@ async def perf_kms_check_sql(request: Request, data: KmsSqlBody):
         b.setdefault("status", "unchecked")
     count = {s: sum(1 for b in blocks if b["status"] == s) for s in ("ok", "fail", "skip", "unchecked")}
     return {"success": True, "checked": not reason and not count["unchecked"], "reason": reason, "blocks": blocks, **count}
+
+
+# ── 참고-KMS › 판정 기준(2026-12-06, 5단계) — 2.진단결과의 규칙이 코드의 기본 대신 쓰는 선. 고치기는 항목 쓰기와 같은 문을 지난다 ──────
+
+@router.get("/criteria")
+async def perf_criteria(request: Request):
+    """판정 기준 — 규칙마다 코드의 기본 · 참고-KMS 에서 바꾼 것 · 지금 쓰는 기준 · 같이 볼 항목 · 권고(앱 · 보고서)와 적용하지 않은 기준, 판(rev). 라이브러리가 없거나 이 컴퓨터 밖에서 온 요청이면 코드의 기준만(connected=false)."""
+    root, reason = kms_dir(), ""
+    if root is None:
+        reason = "이 서버에는 지식 라이브러리 폴더가 연결되어 있지 않습니다 — 코드의 기본 기준만 보입니다. 기준을 고치는 것은 Mac 에서 띄운 앱에서 합니다."
+    elif not _local(request):
+        root, reason = None, "참고-KMS 의 판정 기준은 이 앱이 떠 있는 컴퓨터의 브라우저에서만 열립니다 — 코드의 기본 기준만 보입니다."
+    try:
+        return await asyncio.to_thread(criteria_view, root, editable=_local_page(request), reason=reason)
+    except (OSError, ValueError) as e:      # 깨진 library.json 은 load_criteria 가 받아 둔다 — 여기는 디스크 · 권한
+        logger.warning("판정 기준을 읽지 못했다: %s", e)
+        return JSONResponse(status_code=500, content={"success": False, "error": f"판정 기준을 읽지 못했습니다 — {e}"})
+
+
+class CriteriaRuleBody(BaseModel):
+    entry: dict | None = None                  # {lines[], basis, memo, see[], advice, report_advice} — None 이면 코드의 기본으로
+    base: str = Field("", max_length=40)       # 화면이 연 판(rev). 파일이 아직 없으면 ""
+    force: bool = False
+
+
+class CriteriaRefsBody(BaseModel):
+    refs: list[dict] = Field(default_factory=list, max_length=MAX_REFS * 5)      # 한도 검사는 perf_criteria 가 글로 답한다
+    base: str = Field("", max_length=40)
+    force: bool = False
+
+
+@router.put("/criteria/rule/{rule}")
+async def perf_criteria_rule(rule: str, request: Request, data: CriteriaRuleBody):
+    """규칙 하나의 판정 기준 고치기 — entry 가 null 이면 코드의 기본으로. 틀리면 400 {errors[]}(한 번에 전부), base 가 지금 파일과 다르면 409(conflict). 고치기 전 파일은 _지난판/_판정기준 에."""
+    return await _kms_write(request, save_rule, rule, data.entry, data.base, data.force)
+
+
+@router.put("/criteria/refs")
+async def perf_criteria_refs(request: Request, data: CriteriaRefsBody):
+    """적용하지 않은 기준(받은 자료에 있지만 규칙이 없거나 잰 것이 달라 판정에 쓰지 않는 것) — 목록을 통째로 쓴다. base 가 지금과 다르면 409."""
+    return await _kms_write(request, save_refs, data.refs, data.base, data.force)

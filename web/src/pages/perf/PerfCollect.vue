@@ -67,6 +67,6 @@ const toAnalyze = () => router.push({ path: '/perf', query: { sub: 'analyze' } }
       </ul>
     </Card>
 
-    <PerfPlanned tab="collect" title="앞으로 더해질 것" :phase="5" />
+    <PerfPlanned tab="collect" title="앞으로 더해질 것" badge="그 뒤에" />
   </div>
 </template>

@@ -3,7 +3,7 @@
 import { api } from './api'
 
 export type KmsKind = '개념' | '절차' | 'SQL' | '스크립트' | '체크리스트' | '사전'
-export type KmsPart = 'home' | 'list' | 'terms' | 'drafts'
+export type KmsPart = 'home' | 'list' | 'terms' | 'drafts' | 'criteria'
 export const KINDS: KmsKind[] = ['개념', '절차', 'SQL', '스크립트', '체크리스트', '사전']
 
 export interface KmsTopic { code: string; name: string; desc: string; count: number; children: Omit<KmsTopic, 'children'>[] }

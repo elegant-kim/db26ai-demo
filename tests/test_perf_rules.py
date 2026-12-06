@@ -20,6 +20,8 @@ from app.perf_rules import (
     CRITERIA,
     NARROW_RULES,
     OLD,
+    ORIGIN_GIVEN,
+    ORIGINS,
     STEPS,
     UNVERIFIED,
     VERDICT,
@@ -78,18 +80,25 @@ def _one(view, rule):
     return got[0]
 
 
+KMS_ONLY = ("exa_smart_wait",)      # 선이 코드에 없다 — 받은 자료에서만 온 기준이라 참고-KMS 의 판정 기준에 선을 두면 판정한다
+
+
 class TestCriteria:
     def test_선마다_출처와_검증_상태(self):
-        """기준은 데이터다 — 선마다 출처 · 검증 상태, 규칙마다 기준 버전 · 필요한 자료. 받은 자료에서 온 기준은 저장소에 두지 않는다."""
+        """기준은 데이터다 — 선마다 출처 · 어디서 온 기준 · 검증 상태, 규칙마다 기준 버전 · 필요한 자료. 받은 자료에서 온 기준은 저장소에 두지 않는다."""
         for key, c in CRITERIA.items():
-            assert c.lines and c.basis and c.needs and c.measure, key
+            assert c.basis and c.needs and c.measure, key
+            assert c.lines or key in KMS_ONLY, f"{key} — 선이 없는 규칙은 참고-KMS 에만 선이 있는 것뿐이다"
             for ln in c.lines:
                 assert ln.level in ("warn", "bad") and ln.source and ln.status in (VERIFIED, OLD, UNVERIFIED), key
                 assert ln.status != OLD, f"{key} — 옛 자료 기준은 참고-KMS 에 둔다(5단계)"
+                assert ln.origin in ORIGINS and ln.origin != ORIGIN_GIVEN, f"{key} — 받은 자료에서 온 선은 참고-KMS 에(저장소에 두지 않는다)"
                 if ln.status == VERIFIED:
                     assert ln.source.startswith(("Oracle", "EXAchk")), f"{key} — 검증됨은 Oracle 문서 · 도구 자신의 판정만"
+                    assert ln.origin in ("Oracle 문서", "도구의 판정"), key
             d = c.to_dict()
-            assert d["status"] in (VERIFIED, UNVERIFIED) and len(d["lines"]) == len(c.lines)
+            assert d["status"] in ((VERIFIED, UNVERIFIED) if c.lines else ("",)) and len(d["lines"]) == len(c.lines)
+            assert all(x["origin"] for x in d["lines"]), key
 
     def test_영역은_정한_순서_안(self):
         for key, c in CRITERIA.items():

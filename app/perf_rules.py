@@ -5,16 +5,19 @@
 - **정기 점검 = 규칙 전부**(`run_rules`) — 양호 · 주의 · 문제. 자료가 없으면 「판정하지 못함」 이고 양호로 치지 않는다.
   그 시스템에 해당하지 않는 규칙(인스턴스 하나인 DB 의 RAC 규칙, 셀이 없는 시스템의 셀 규칙)은 내지 않는다.
 - **급한 분석 = 두 구간 좁히기**(`narrow`) — 부하와 시간 구성 → 대기 이벤트 → SQL → 바뀐 설정. 재료는 「두 구간 비교」 와 같다(app/perf_awrcmp.py).
-- **기준값은 데이터다**(`CRITERIA`) — 선(주의 · 문제)마다 출처와 검증 상태, 규칙마다 기준 버전 · 필요한 자료. 이 저장소의 기준은
-  Oracle 공식 문서와 일반 지식(미검증)뿐이다 — 받은 자료(옛 보고서 · 교육 자료)에서 온 기준과 그 근거는 저장소 밖(참고-KMS)에 두고
-  5단계(판정 기준 보기 · 고치기)에서 덮어쓴다.
+- **기준값은 데이터다**(`CRITERIA`) — 선(주의 · 문제)마다 출처 · 어디서 온 기준 · 검증 상태, 규칙마다 기준 버전 · 필요한 자료. 이 저장소의 기준은
+  Oracle 공식 문서와 일반 지식(미검증)뿐이다 — 받은 자료(옛 보고서 · 교육 자료)에서 온 기준과 그 근거는 저장소 밖 참고-KMS 의
+  `library/판정기준.json` 에 있고(app/perf_criteria.py), 이 Mac 에서 온 요청은 그것을 덮어쓴 기준 한 벌로 판정한다(`use_criteria` · `crit`, 2026-12-06).
+  규칙 함수는 `CRITERIA` 를 바로 읽지 않는다 — 늘 `crit(규칙)`.
 - **EXAchk 는 다시 판정하지 않는다** — EXAchk 의 판정을 그대로 한 줄로 모으고, 보고서에 올릴 항목은 사람이 고른다(`exachk_picks`).
 
-진단결과 하나 = {id, rule, area, name, verdict, title, facts, table?, criterion, needs, advice, why?, link, step?}.
+진단결과 하나 = {id, rule, area, name, verdict, title, facts, table?, criterion, needs, advice, report_advice?, kms?, why?, link, step?}.
 서버는 남기지 않는다 — 화면 정의에 실려 브라우저로 가고, 채택 · 기각은 브라우저가 들고 있다.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -36,8 +39,10 @@ DOC_CPU = ("Oracle Database 2 Day + Performance Tuning Guide (19c) — 평균 �
 DOC_REDO = "Oracle Database Performance Tuning Guide (19c) — 온라인 리두 로그 크기: 로그 전환은 많아야 20분에 한 번"
 SRC_AWR = "Oracle AWR 리포트 — 리포트가 스스로 정상 범위를 벗어났다고 표시한 셀 · 디스크"
 SRC_EXACHK = "EXAchk 의 판정 그대로(이 앱이 다시 판정하지 않는다)"
-RULES_NOTE = ("기준은 Oracle 공식 문서와 일반 지식(미검증)이다 — 선마다 출처와 검증 상태를 단다. 받은 자료에서 온 기준과 그 근거는 "
-              "참고-KMS 에 두고 5단계(판정 기준 보기 · 고치기)에서 덮어쓴다. 판정은 규칙이 하고 확정은 사람이 한다.")
+ORIGIN_DOC, ORIGIN_GIVEN, ORIGIN_SITE, ORIGIN_TOOL = "Oracle 문서", "받은 자료", "그 시스템의 평소 값", "도구의 판정"
+ORIGINS = (ORIGIN_DOC, ORIGIN_GIVEN, ORIGIN_SITE, GENERAL, ORIGIN_TOOL)      # 어디서 온 기준인가 — 원칙 7 의 순서(검증 상태와 따로 단다)
+RULES_NOTE = ("기준은 Oracle 공식 문서와 일반 지식(미검증)이다 — 선마다 출처 · 어디서 온 기준 · 검증 상태를 단다. 받은 자료에서 온 기준과 그 근거는 "
+              "참고-KMS 의 판정 기준에 있고, 이 Mac 에서는 그것을 덮어써 판정한다. 판정은 규칙이 하고 확정은 사람이 한다.")
 
 MIN_HOUR_S = 1800          # 「가장 바쁜 1시간」 — 30분 넘게 받은 시간만 센다(가장자리의 몇 분이 튀어 오르지 않게)
 TOP_SQL_FINDINGS = 3
@@ -57,6 +62,7 @@ class Line:
     op: str = ">="         # ">=" · ">"
     key: str = "v"         # 이 선이 보는 값(규칙 하나가 둘을 볼 때 — 하드 파스의 횟수 · 시간 몫)
     label: str = ""        # 그 값의 이름(둘을 볼 때만)
+    origin: str = ""       # 어디서 온 기준인가 — ORIGINS 중 하나
 
     def hit(self, v: float | None) -> bool:
         return v is not None and (v > self.value if self.op == ">" else v >= self.value)
@@ -83,16 +89,21 @@ class Crit:
                 level = ln.level if level == "ok" or ln.level == "bad" else level
         return level
 
+    def keys(self) -> dict[str, str]:
+        """이 규칙의 선이 보는 값 → 그 이름. 값이 하나면 {"v": ""}(선이 코드에 없는 규칙도)."""
+        return {ln.key: ln.label for ln in self.lines} or {"v": ""}
+
     def to_dict(self) -> dict:
-        status = UNVERIFIED if any(ln.status == UNVERIFIED for ln in self.lines) else OLD if any(ln.status == OLD for ln in self.lines) else VERIFIED
+        st = {ln.status for ln in self.lines}
+        status = "" if not self.lines else UNVERIFIED if UNVERIFIED in st else OLD if OLD in st else VERIFIED
         return {"name": self.name, "measure": self.measure, "unit": self.unit, "basis": self.basis, "status": status, "note": self.note,
-                "lines": [{"level": ln.level, "label": ln.label, "op": "≥" if ln.op == ">=" else ">", "value": ln.value, "source": ln.source, "status": ln.status}
-                          for ln in self.lines]}
+                "lines": [{"level": ln.level, "label": ln.label, "op": "≥" if ln.op == ">=" else ">", "value": ln.value, "source": ln.source, "status": ln.status,
+                           "origin": ln.origin, "key": ln.key} for ln in self.lines]}
 
 
 def _g(level: str, value: float, why: str = "", **kw) -> Line:
     """일반 지식의 선 — 미검증."""
-    return Line(level, value, GENERAL + (f" — {why}" if why else ""), UNVERIFIED, **kw)
+    return Line(level, value, GENERAL + (f" — {why}" if why else ""), UNVERIFIED, origin=GENERAL, **kw)
 
 
 CRITERIA: dict[str, Crit] = {
@@ -122,9 +133,9 @@ CRITERIA: dict[str, Crit] = {
                       "sar.sh 로그(스토리지 서버 둘 이상)", note="셀끼리 차이가 10%p 미만이면 양호로 본다"),
     # DB 부하
     "db_cpu": Crit("DB CPU 대 호스트 CPU", "DB 부하", "가장 바쁜 1시간의 DB CPU(초당) ÷ 호스트 CPU 수 — 100% 면 호스트 CPU 를 다 쓴다", "%",
-                   (_g("warn", 70), Line("bad", 85, GENERAL + " · 100% 의 뜻은 " + DOC_CPU, UNVERIFIED)), "19c AWR", "AWR 리포트(Load Profile · Host)"),
+                   (_g("warn", 70), Line("bad", 85, GENERAL + " · 100% 의 뜻은 " + DOC_CPU, UNVERIFIED, origin=GENERAL)), "19c AWR", "AWR 리포트(Load Profile · Host)"),
     "aas": Crit("평균 활성 세션 대 CPU 수", "DB 부하", "가장 바쁜 1시간의 평균 활성 세션 ÷ 호스트 CPU 수", "배",
-                (Line("warn", 1, DOC_CPU, VERIFIED), _g("bad", 2)), "19c", "AWR 리포트(Load Profile · Host)"),
+                (Line("warn", 1, DOC_CPU, VERIFIED, origin=ORIGIN_DOC), _g("bad", 2)), "19c", "AWR 리포트(Load Profile · Host)"),
     "inst_skew": Crit("인스턴스끼리 DB Time 쏠림", "DB 부하", "모든 인스턴스가 있는 구간의 DB Time 합계 — 최대 ÷ 최소", "배",
                       (_g("warn", 2),), "RAC", "AWR 리포트(인스턴스 둘 이상)",
                       note="서비스를 노드에 나눠 둔 것일 수 있어 문제로는 올리지 않는다 — 의도한 배치면 기각한다"),
@@ -150,18 +161,21 @@ CRITERIA: dict[str, Crit] = {
                     (_g("warn", 20, "한 SQL 에 몰린 시간은 튜닝 효과가 크다"), _g("bad", 50)), "19c AWR", "AWR 리포트(SQL ordered by Elapsed Time)"),
     # 구성
     "log_switch": Crit("리두 로그 전환", "구성", "가장 많은 1시간의 로그 전환 횟수(log switches (derived))", "회/시간",
-                       (Line("warn", 3, DOC_REDO, VERIFIED, op=">"), _g("bad", 12, "5분에 한 번")), "19c", "AWR 리포트(Thread Activity)"),
+                       (Line("warn", 3, DOC_REDO, VERIFIED, op=">", origin=ORIGIN_DOC), _g("bad", 12, "5분에 한 번")), "19c", "AWR 리포트(Thread Activity)"),
     # Exadata
     "exa_passthru": Crit("스마트 스캔 Passthru", "Exadata", "스마트 스캔이 돈 리포트의 오프로드 대상 바이트 중 Passthru(셀이 거르지 않고 블록째 넘긴 것)의 몫",
                          "%", (_g("warn", 10, "Passthru 만큼 거르는 일이 DB 서버로 돌아온다"), _g("bad", 30)), "19c Exadata AWR",
                          "AWR 리포트(Instance Activity Stats 의 cell … 통계)", note="11.2 리포트에는 이 통계가 없다"),
     "exa_outlier": Crit("셀 · 디스크 이상치", "Exadata", "AWR 의 이상치 표에 셀 · 디스크 이름이 찍힌 구간 수", "구간",
-                        (Line("warn", 1, SRC_AWR, UNVERIFIED),), "19c Exadata AWR", "AWR 리포트(Exadata 구역의 outlier 표)",
+                        (Line("warn", 1, SRC_AWR, UNVERIFIED, origin=ORIGIN_TOOL),), "19c Exadata AWR", "AWR 리포트(Exadata 구역의 outlier 표)",
                         note="이상치 줄의 실제 모양은 아직 확인하지 못했다(합성 표본으로만)"),
+    "exa_smart_wait": Crit("스마트 스캔 대기", "Exadata", "인스턴스마다 cell smart table scan 의 평균 대기(포그라운드, 수집 기간 전체)", "ms",
+                           (), "19c Exadata AWR", "AWR 리포트(Foreground Wait Events)",
+                           note="그 대기가 DB Time 의 1% 미만이면 양호로 본다. 선은 코드에 없다 — 받은 자료에서만 온 기준이라 참고-KMS 의 판정 기준에 선을 두면 판정한다"),
     # EXAchk
     "exachk": Crit("EXAchk 점검", "EXAchk", "EXAchk 의 판정 — CRITICAL · FAIL 은 문제, WARNING 은 주의", "개",
-                   (Line("warn", 1, SRC_EXACHK, VERIFIED, key="warn", label="WARNING"),
-                    Line("bad", 1, SRC_EXACHK, VERIFIED, key="bad", label="CRITICAL · FAIL")), "EXAchk 22.1", "EXAchk 결과(zip)"),
+                   (Line("warn", 1, SRC_EXACHK, VERIFIED, key="warn", label="WARNING", origin=ORIGIN_TOOL),
+                    Line("bad", 1, SRC_EXACHK, VERIFIED, key="bad", label="CRITICAL · FAIL", origin=ORIGIN_TOOL)), "EXAchk 22.1", "EXAchk 결과(zip)"),
     # 급한 분석 — 두 구간 좁히기
     "n_load": Crit("부하 변화", "두 구간", "문제 구간의 평균 활성 세션 ÷ 정상 구간", "배", (_g("warn", 1.2), _g("bad", 1.5)), "19c AWR", "AWR 리포트(두 구간)"),
     "n_class": Crit("늘어난 시간의 구성", "두 구간", "늘어난 DB Time 중 이 클래스의 몫", "%", (_g("warn", 20), _g("bad", 50)), "19c AWR",
@@ -206,6 +220,8 @@ ADVICE = {
     "exa_passthru": "셀이 스마트 스캔을 받아 놓고 거르지 못해 블록째 DB 서버로 넘겼다 — 그만큼 거르는 일을 DB 서버 CPU 가 한다. 「Exadata」 화면에서 "
                     "까닭(셀 서버가 넘기지 못함 · 사용자 설정 · 시간대 업그레이드)을 보고, 셀 CPU 가 높던 시간과 맞춰 본다.",
     "exa_outlier": "AWR 이 정상 범위를 벗어났다고 표시한 셀 · 디스크다 — 그 셀의 경고(alert history)와 디스크 상태를 확인한다.",
+    "exa_smart_wait": "스마트 스캔 한 번을 기다리는 시간이 길다 — 그 시간대의 셀 CPU · 디스크 사용률(스토리지 서버)과 Passthru 를 같이 보고, "
+                      "오프로드 대상 SQL 이 한꺼번에 몰렸는지(「Exadata」 의 대기 · SQL) 본다.",
     "exachk": "「EXAchk 항목 고르기」 에서 보고서에 올릴 항목을 고르고 중요도와 서비스 중 조치 가능 여부를 정한다.",
     "n_load": "문제 구간에 DB Time 이 늘었다 — 아래 순서(시간 구성 → 대기 이벤트 → SQL)로 늘어난 몫을 따라간다.",
     "n_class": "늘어난 DB Time 의 큰 몫이 이 클래스다 — 다음 단계(대기 이벤트)에서 어느 이벤트인지 본다.",
@@ -214,14 +230,95 @@ ADVICE = {
 }
 
 
+# 2.진단결과 → 참고-KMS — 제목이 이 이름과 같은 항목으로 잇는다(사전 항목의 제목은 Oracle 이 쓰는 이름 그대로). 항목의 대상(좁히기의 대기 이벤트)과
+# 규칙이 데이터에서 고른 이름(경합 대기의 큰 이벤트)도 같이 본다. 판정 기준의 see(사람이 고른 항목)가 먼저다
+NAMES = {
+    "commit": ("log file sync", "log file parallel write"),
+    "cluster": ("gc cr block 2-way", "gc current block 2-way", "gc buffer busy acquire", "gc buffer busy release", "gc cr block busy", "gc current block busy"),
+    "hard_parse": ("cursor_sharing",),
+    "log_switch": ("log file switch completion", "log file switch (checkpoint incomplete)"),
+    "exa_passthru": ("cell smart table scan",),
+    "exa_smart_wait": ("cell smart table scan",),
+}
+KMS_LINKS = 6
+
+
+# ── 기준 한 벌 — 코드의 기준에 참고-KMS 의 판정 기준을 덮어쓴 것 ─────────────────
+
+@dataclass(frozen=True, eq=False)
+class Criteria:
+    """규칙이 쓰는 기준 한 벌 — 코드의 기준(`CRITERIA` · `ADVICE`)에 참고-KMS 의 판정 기준을 덮어쓴 것(app/perf_criteria.py 가 만든다).
+    key = 이 기준 한 벌의 열쇠(표본을 만들어 두는 자리 — 코드의 기준이면 "code"), rev = 판정 기준 파일의 판(없으면 "")."""
+    crit: dict
+    advice: dict = field(default_factory=dict)          # 규칙 → 바꾼 앱 권고
+    report_advice: dict = field(default_factory=dict)   # 규칙 → 바꾼 보고서 권고
+    memo: dict = field(default_factory=dict)            # 규칙 → 엔지니어의 메모(화면에만)
+    see: dict = field(default_factory=dict)             # 규칙 → [(항목 코드, 제목)]
+    titles: dict = field(default_factory=dict)          # 이름(casefold) → [(항목 코드, 제목)] — 제목이 그 이름인 항목
+    changed: frozenset = frozenset()                    # 선 · 기준 버전을 바꾼 규칙
+    rev: str = ""
+    key: str = "code"
+
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, Criteria) and other.key == self.key
+
+
+CODE = Criteria(CRITERIA)        # 코드의 기준 그대로 — 운영 VM · 라이브러리가 없는 곳 · 이 Mac 밖에서 온 요청
+_ACTIVE: ContextVar[Criteria] = ContextVar("perf_criteria", default=CODE)
+
+
+@contextmanager
+def use_criteria(c: Criteria | None):
+    """이 안에서 도는 규칙은 기준 한 벌 c 로 판정한다(None = 코드의 기준). 요청마다 정한다 — 스레드 안에서 부른다(asyncio.to_thread 의 함수 안)."""
+    tok = _ACTIVE.set(c or CODE)
+    try:
+        yield
+    finally:
+        _ACTIVE.reset(tok)
+
+
+def active() -> Criteria:
+    return _ACTIVE.get()
+
+
+def crit(rule: str) -> Crit:
+    """지금 기준 한 벌의 그 규칙."""
+    return _ACTIVE.get().crit[rule]
+
+
+def _kms_links(cur: Criteria, rule: str, target: str, names) -> list[dict]:
+    """항목 → 참고-KMS — 판정 기준이 고른 같이 볼 항목, 그리고 제목이 대상 · 이름과 같은 항목(라이브러리가 있는 곳에서만)."""
+    out: dict[str, str] = {}
+    for code, title in cur.see.get(rule, ()):
+        out.setdefault(code, title)
+    for n in (target, *names, *NAMES.get(rule, ())):
+        for code, title in cur.titles.get((n or "").strip().casefold(), ()):
+            out.setdefault(code, title)
+    return [{"code": k, "title": v} for k, v in list(out.items())[:KMS_LINKS]]
+
+
 # ── 진단결과 한 건 ────────────────────────────────────────────────────
 
 def _finding(rule: str, verdict: str, title: str, facts=(), *, target: str = "", table: tuple[list, list] | None = None,
-             advice: str | None = None, why: str = "", link: dict | None = None, step: int | None = None) -> dict:
-    c = CRITERIA[rule]
+             advice: str | None = None, why: str = "", link: dict | None = None, step: int | None = None, names=()) -> dict:
+    cur = _ACTIVE.get()
+    c = cur.crit[rule]
+    criterion = c.to_dict()
+    if rule in cur.changed:
+        criterion["changed"] = True          # 참고-KMS 에서 바꾼 기준
+    if cur.memo.get(rule):
+        criterion["memo"] = cur.memo[rule]
+    shown = verdict in ("warn", "bad")
     out = {"id": f"{rule}:{target}" if target else rule, "rule": rule, "area": c.area, "name": c.name, "verdict": verdict, "title": title,
-           "facts": [[str(a), str(b)] for a, b in facts if b not in (None, "")], "criterion": c.to_dict(), "needs": c.needs,
-           "advice": (ADVICE.get(rule, "") if advice is None else advice) if verdict in ("warn", "bad") else "", "link": link or {}}
+           "facts": [[str(a), str(b)] for a, b in facts if b not in (None, "")], "criterion": criterion, "needs": c.needs,
+           "advice": (cur.advice.get(rule) or (ADVICE.get(rule, "") if advice is None else advice)) if shown else "", "link": link or {}}
+    if shown and cur.report_advice.get(rule):
+        out["report_advice"] = cur.report_advice[rule]
+    if kms := _kms_links(cur, rule, target, names):
+        out["kms"] = kms
     if table and table[1]:
         out["table"] = {"columns": table[0], "rows": table[1]}
     if verdict == "na":
@@ -233,7 +330,7 @@ def _finding(rule: str, verdict: str, title: str, facts=(), *, target: str = "",
 
 
 def _na(rule: str, why: str) -> dict:
-    return _finding(rule, "na", f"{CRITERIA[rule].name} — 자료가 없어 판정하지 못함", why=why)
+    return _finding(rule, "na", f"{crit(rule).name} — 자료가 없어 판정하지 못함", why=why)
 
 
 def _worst(levels) -> str:
@@ -281,7 +378,7 @@ class _Peak(NamedTuple):
 
 def _over(pk: _Peak, rule: str, key: str = "v", scale: float = 1.0) -> str:
     """주의 선을 넘은 1시간 칸 수 — 「n / 전체」. 한 번 튄 것인지 늘 그런 것인지를 가른다."""
-    ln = next((x for x in CRITERIA[rule].lines if x.level == "warn" and x.key == key), None)
+    ln = next((x for x in crit(rule).lines if x.level == "warn" and x.key == key), None)
     return "" if ln is None else f"{sum(1 for x in pk.vals if ln.hit(x * scale))} / {len(pk.vals)}"
 
 
@@ -357,20 +454,21 @@ class _Ctx:
 
 
 def _host_cpu(c: _Ctx) -> dict:
-    crit = CRITERIA["host_cpu"]
+    cr = crit("host_cpu")
     if c.dbs:
         rows, levels = [], []
         for n in c.dbs:
             pk, st = _sar_peak(n, "cpu"), _stat(n, "cpu")
             if pk is None:
                 continue
-            lv = crit.judge(v=pk[0])
+            lv = cr.judge(v=pk[0])
             levels.append((lv, pk[0], n.name))
             rows.append([n.name, _n(pk[0], 1, "%"), pk[1], _over(pk, "host_cpu"), _n(st and st["avg"], 1, "%"), _n(_p95(n), 0, "%"), VERDICT[lv]])
         if rows:
             v = _worst(x[0] for x in levels)
             top = max(levels, key=lambda x: x[1])
-            title = f"DB 서버 CPU — 가장 바쁜 1시간에 {top[2]} {top[1]:.1f}%" + ("" if v != "ok" else " (모든 노드가 70% 아래)")
+            warn = next((ln.value for ln in cr.lines if ln.level == "warn"), None)       # 글에 선을 박지 않는다 — 참고-KMS 가 바꿀 수 있다
+            title = f"DB 서버 CPU — 가장 바쁜 1시간에 {top[2]} {top[1]:.1f}%" + (f" (모든 노드가 주의 선 {warn:g}% 아래)" if v == "ok" and warn is not None else "")
             return _finding("host_cpu", v, title, [("근거", "sar.sh 5분 칸을 1시간으로 모은 평균")],
                             table=(["DB 서버", "가장 바쁜 1시간 평균", "그 시간", "주의 선을 넘은 시간", "수집 기간 평균", "표본의 95%", "판정"], rows), link={"screen": "host"})
     if c.awr:
@@ -379,7 +477,7 @@ def _host_cpu(c: _Ctx) -> dict:
             pk = _awr_peak(c.awr, i, lambda r: r["host_busy"])
             if pk is None:
                 continue
-            lv = crit.judge(v=pk[0])
+            lv = cr.judge(v=pk[0])
             levels.append((lv, pk[0], c.host_of(i)))
             rows.append([c.host_of(i), _n(pk[0], 1, "%"), pk[1], _over(pk, "host_cpu"), VERDICT[lv]])
         if rows:
@@ -411,7 +509,7 @@ def _cpu_count(c: _Ctx, node) -> tuple[float | None, str]:
 def _runq(c: _Ctx) -> dict:
     if not c.dbs:
         return _na("runq", "sar.sh 로그(DB 서버)가 없다")
-    crit = CRITERIA["runq"]
+    cr = crit("runq")
     rows, levels, nocount, hows = [], [], [], []
     for n in c.dbs:
         pk = _sar_peak(n, "runq")
@@ -422,7 +520,7 @@ def _runq(c: _Ctx) -> dict:
             nocount.append(n.name)
             continue
         ratio = pk[0] / cpus
-        lv = crit.judge(v=ratio)
+        lv = cr.judge(v=ratio)
         levels.append((lv, ratio, n.name))
         hows.append(how)
         rows.append([n.name, _n(pk[0], 1), pk[1], f"{cpus:g}", _n(ratio, 2), _over(pk, "runq", scale=1 / cpus), VERDICT[lv]])
@@ -456,7 +554,7 @@ def _node_skew(c: _Ctx) -> dict | None:
         return _na("node_skew", "DB 서버 둘 이상의 CPU 값이 없다(sar.sh 로그도 AWR 리포트도)") if c.rac else None
     hi, lo = max(avgs, key=lambda x: x[1]), min(avgs, key=lambda x: x[1])
     ratio = hi[1] / lo[1] if lo[1] > 0 else None
-    v = "ok" if hi[1] - lo[1] < 10 else CRITERIA["node_skew"].judge(v=ratio if ratio is not None else 99.0)
+    v = "ok" if hi[1] - lo[1] < 10 else crit("node_skew").judge(v=ratio if ratio is not None else 99.0)
     rows = [[name, _n(a, 1, "%")] for name, a in sorted(avgs, key=lambda x: -x[1])]
     return _finding("node_skew", v, f"DB 서버끼리 CPU — {hi[0]} {hi[1]:.1f}% 대 {lo[0]} {lo[1]:.1f}%" + (f" ({ratio:.1f}배)" if ratio else ""),
                     [("차이", f"{hi[1] - lo[1]:.1f}%p"), ("근거", src)], table=(["DB 서버", "수집 기간 평균 CPU"], rows),
@@ -466,13 +564,13 @@ def _node_skew(c: _Ctx) -> dict | None:
 def _swap_mem(c: _Ctx, rule: str, key: str, what: str) -> dict:
     if not c.dbs:
         return _na(rule, "sar.sh 로그(DB 서버)가 없다")
-    crit = CRITERIA[rule]
+    cr = crit(rule)
     rows, levels = [], []
     for n in c.dbs:
         st = _stat(n, key)
         if not st:
             continue
-        lv = crit.judge(v=st["max"])
+        lv = cr.judge(v=st["max"])
         at = _dt(st["max_at"]).strftime("%m-%d %H:%M") if st.get("max_at") is not None else ""
         levels.append((lv, st["max"], n.name))
         rows.append([n.name, _n(st["max"], 1, "%"), at, _n(st["avg"], 1, "%"), VERDICT[lv]])
@@ -480,14 +578,14 @@ def _swap_mem(c: _Ctx, rule: str, key: str, what: str) -> dict:
         return _na(rule, f"이 판의 sar.sh 로그에는 {what} 열이 없다")
     v = _worst(x[0] for x in levels)
     top = max(levels, key=lambda x: x[1])
-    return _finding(rule, v, f"{crit.name} — 가장 높을 때 {top[2]} {top[1]:.1f}%",
+    return _finding(rule, v, f"{cr.name} — 가장 높을 때 {top[2]} {top[1]:.1f}%",
                     table=(["DB 서버", "최대", "그때", "수집 기간 평균", "판정"], rows), link={"screen": "host"})
 
 
 def _sga_pga(c: _Ctx) -> dict:
     if not c.awr:
         return _na("sga_pga", "AWR 리포트가 없다")
-    crit = CRITERIA["sga_pga"]
+    cr = crit("sga_pga")
     rows, levels = [], []
     for i in c.awr.insts:
         vals = [(r["mem"].get("% Host Mem used for SGA+PGA"), slot) for slot, r in c.awr.at[i].items()]
@@ -496,7 +594,7 @@ def _sga_pga(c: _Ctx) -> dict:
             continue
         mx = max(vals)
         r0 = next(iter(c.awr.at[i].values()))
-        lv = crit.judge(v=mx[0])
+        lv = cr.judge(v=mx[0])
         levels.append((lv, mx[0], c.host_of(i)))
         rows.append([c.awr.inst_name(i), c.host_of(i), _n(mx[0], 1, "%"), _slot_label(c.awr, mx[1]), _n(r0["mem_gb"], 0, " GB"), VERDICT[lv]])
     if not rows:
@@ -511,13 +609,13 @@ def _cell_cpu(c: _Ctx) -> dict | None:
     if not c.cells:
         return _na("cell_cpu", "sar.sh 로그에 스토리지 서버 구역이 없다") if c.exadata else None
     key = _cell_cpu_key(c.cells)
-    crit = CRITERIA["cell_cpu"]
+    cr = crit("cell_cpu")
     rows, levels = [], []
     for n in c.cells:
         pk, st = _sar_peak(n, key), _stat(n, key)
         if pk is None:
             continue
-        lv = crit.judge(v=pk[0])
+        lv = cr.judge(v=pk[0])
         levels.append((lv, pk[0], n.name))
         rows.append([n.name, _n(pk[0], 1, "%"), pk[1], _over(pk, "cell_cpu"), _n(st and st["avg"], 1, "%"), VERDICT[lv]])
     if not rows:
@@ -532,14 +630,14 @@ def _cell_cpu(c: _Ctx) -> dict | None:
 def _cell_io(c: _Ctx) -> dict | None:
     if not c.cells:
         return _na("cell_io", "sar.sh 로그에 스토리지 서버 구역이 없다") if c.exadata else None
-    crit = CRITERIA["cell_io"]
+    cr = crit("cell_io")
     rows, levels = [], []
     for n in c.cells:
         for dev, key in (("Disk", "dsk_avg"), ("Flash", "fls_avg")):
             pk, st = _sar_peak(n, key), _stat(n, key)
             if pk is None:
                 continue
-            lv = crit.judge(v=pk[0])
+            lv = cr.judge(v=pk[0])
             levels.append((lv, pk[0], f"{n.name} {dev}"))
             rows.append([n.name, dev, _n(pk[0], 1, "%"), pk[1], _over(pk, "cell_io"), _n(st and st["avg"], 1, "%"), VERDICT[lv]])
     if not rows:
@@ -563,7 +661,7 @@ def _cell_skew(c: _Ctx) -> dict | None:
         hi = max(avgs, key=lambda x: x[1])
         lo = min(avgs, key=lambda x: x[1])
         ratio = hi[1] / mean if mean > 0 else None
-        lv = "ok" if hi[1] - lo[1] < 10 else CRITERIA["cell_skew"].judge(v=ratio)
+        lv = "ok" if hi[1] - lo[1] < 10 else crit("cell_skew").judge(v=ratio)
         levels.append((lv, ratio or 0, f"{what} {hi[0]}"))
         rows.append([what, hi[0], _n(hi[1], 1, "%"), _n(mean, 1, "%"), _n(ratio, 2), VERDICT[lv]])
     if not rows:
@@ -579,13 +677,13 @@ def _per_inst(c: _Ctx, rule: str, fn, title_fn, *, count: bool = False, unit_fmt
     """인스턴스마다 가장 바쁜 1시간의 값 → 판정(가장 나쁜 인스턴스)."""
     if not c.awr:
         return _na(rule, "AWR 리포트가 없다")
-    crit = CRITERIA[rule]
+    cr = crit(rule)
     rows, levels = [], []
     for i in c.awr.insts:
         pk = _awr_peak(c.awr, i, fn, count)
         if pk is None:
             continue
-        lv = crit.judge(v=pk[0])
+        lv = cr.judge(v=pk[0])
         levels.append((lv, pk[0], c.awr.inst_name(i)))
         row = [c.awr.inst_name(i), unit_fmt(pk[0]), pk[1], _over(pk, rule)]
         if cpus:
@@ -616,7 +714,7 @@ def _inst_skew(c: _Ctx) -> dict | None:
         return _na("inst_skew", "모든 인스턴스의 리포트가 같이 있는 구간이 없다")
     hi, lo = max(tot.items(), key=lambda x: x[1]), min(tot.items(), key=lambda x: x[1])
     ratio = hi[1] / lo[1] if lo[1] > 0 else None
-    v = CRITERIA["inst_skew"].judge(v=ratio if ratio is not None else 99.0)
+    v = crit("inst_skew").judge(v=ratio if ratio is not None else 99.0)
     whole = sum(tot.values())
     rows = [[s.inst_name(i), _n(t / 60, 0, "분"), _n(t / whole * 100, 1, "%")] for i, t in sorted(tot.items(), key=lambda x: -x[1])]
     return _finding("inst_skew", v, f"인스턴스끼리 DB Time — {s.inst_name(hi[0])} 이 {s.inst_name(lo[0])} 의 " + (f"{ratio:.1f}배" if ratio else "전부"),
@@ -626,7 +724,7 @@ def _inst_skew(c: _Ctx) -> dict | None:
 def _hard_parse(c: _Ctx) -> dict:
     if not c.awr:
         return _na("hard_parse", "AWR 리포트가 없다")
-    crit = CRITERIA["hard_parse"]
+    cr = crit("hard_parse")
     rows, levels = [], []
     for i in c.awr.insts:
         pk = _awr_peak(c.awr, i, lambda r: _lp(r, "hard parses"))
@@ -639,7 +737,7 @@ def _hard_parse(c: _Ctx) -> dict:
         share = num / den if den else None
         if pk is None and share is None:
             continue
-        lv = crit.judge(rate=pk[0] if pk else None, share=share)
+        lv = cr.judge(rate=pk[0] if pk else None, share=share)
         levels.append((lv, pk[0] if pk else 0, c.awr.inst_name(i)))
         rows.append([c.awr.inst_name(i), _n(pk and pk[0], 1), pk[1] if pk else "", _over(pk, "hard_parse", "rate") if pk else "", _n(share, 1, "%"), VERDICT[lv]])
     if not rows:
@@ -669,6 +767,16 @@ def _class_shares(c: _Ctx) -> tuple[dict[str, float], float, int, int]:
     return ({k: v / dbt_sum * 100 for k, v in tot.items()} if dbt_sum else {}), dbt_sum, n_full, used
 
 
+def _top_events(c: _Ctx, classes, n: int = 3) -> tuple[str, ...]:
+    """수집 기간에 그 클래스로 가장 오래 기다린 이벤트(Top 이벤트 표의 클래스로) — 참고-KMS 로 잇는 이름."""
+    tot: dict[str, float] = {}
+    for r in c.awr.reports:
+        for e in r["top10"]:
+            if e["cls"] in classes and e["time"]:
+                tot[e["event"]] = tot.get(e["event"], 0.0) + e["time"]
+    return tuple(k for k, _ in sorted(tot.items(), key=lambda x: -x[1])[:n])
+
+
 def _wait_rules(c: _Ctx) -> list[dict]:
     if not c.awr:
         return [_na("wait_mix", "AWR 리포트가 없다"), _na("contention", "AWR 리포트가 없다"), _na("commit", "AWR 리포트가 없다")]
@@ -682,22 +790,25 @@ def _wait_rules(c: _Ctx) -> list[dict]:
         rows = [[k, _n(v, 1, "%")] for k, v in sorted(shares.items(), key=lambda x: -x[1]) if v >= 0.1]
         if waits:
             top = waits[0]
-            out.append(_finding("wait_mix", CRITERIA["wait_mix"].judge(v=top[1]), f"대기 구성 — 가장 큰 대기는 {top[0]} (DB Time 의 {top[1]:.1f}%)",
-                                note + [("DB CPU", _n(shares.get("DB CPU"), 1, "%"))], table=(["클래스", "DB Time 몫"], rows), link={"screen": "wait"}))
-        crit = CRITERIA["contention"]
+            out.append(_finding("wait_mix", crit("wait_mix").judge(v=top[1]), f"대기 구성 — 가장 큰 대기는 {top[0]} (DB Time 의 {top[1]:.1f}%)",
+                                note + [("DB CPU", _n(shares.get("DB CPU"), 1, "%"))], table=(["클래스", "DB Time 몫"], rows), link={"screen": "wait"},
+                                names=_top_events(c, (top[0],))))
+        cr = crit("contention")
         crows, levels = [], []
         for cls in ("Application", "Concurrency", "Configuration"):
             v = shares.get(cls, 0.0)
-            lv = crit.judge(v=v)
+            lv = cr.judge(v=v)
             levels.append((lv, v, cls))
             crows.append([cls, _n(v, 1, "%"), VERDICT[lv]])
         lv = _worst(x[0] for x in levels)
         top = max(levels, key=lambda x: x[1])
         out.append(_finding("contention", lv, f"경합 대기 — 가장 큰 것은 {top[2]} (DB Time 의 {top[1]:.1f}%)", note,
-                            table=(["클래스", "DB Time 몫", "판정"], crows), link={"screen": "wait"}))
+                            table=(["클래스", "DB Time 몫", "판정"], crows), link={"screen": "wait"},
+                            names=_top_events(c, ("Application", "Concurrency", "Configuration"))))
         if c.rac:
             v = shares.get("Cluster", 0.0)
-            out.append(_finding("cluster", CRITERIA["cluster"].judge(v=v), f"RAC 블록 주고받기 — Cluster 대기가 DB Time 의 {v:.1f}%", note, link={"screen": "wait"}))
+            out.append(_finding("cluster", crit("cluster").judge(v=v), f"RAC 블록 주고받기 — Cluster 대기가 DB Time 의 {v:.1f}%", note, link={"screen": "wait"},
+                                names=_top_events(c, ("Cluster",))))
     # 커밋 대기 — 포그라운드 이벤트 표
     t = w = 0.0
     seen = False
@@ -716,7 +827,7 @@ def _wait_rules(c: _Ctx) -> list[dict]:
         if share is None or share < 1:
             out.append(_finding("commit", "ok", f"커밋 대기 — log file sync 가 DB Time 의 {_n(share, 2)}%", [("평균 대기", _n(avg, 2, "ms"))], link={"screen": "wait"}))
         else:
-            out.append(_finding("commit", CRITERIA["commit"].judge(v=avg), f"커밋 대기 — log file sync 평균 {_n(avg, 2)}ms (DB Time 의 {share:.1f}%)",
+            out.append(_finding("commit", crit("commit").judge(v=avg), f"커밋 대기 — log file sync 평균 {_n(avg, 2)}ms (DB Time 의 {share:.1f}%)",
                                 [("대기 횟수", _n(w, 0)), ("대기 시간 합계", _n(t / 60, 1, "분"))], link={"screen": "wait"}))
     return out
 
@@ -743,12 +854,12 @@ def _top_sql(c: _Ctx) -> list[dict]:
             a["text"] = a["text"] or q["text"]
     if not agg or not dbt_sum:
         return [_na("top_sql", "AWR 리포트에 SQL ordered by Elapsed Time 표가 없다")]
-    crit = CRITERIA["top_sql"]
+    cr = crit("top_sql")
     ranked = sorted(agg.items(), key=lambda x: -x[1]["el"])
     out = []
     for sid, a in ranked[:TOP_SQL_FINDINGS]:
         share = a["el"] / dbt_sum * 100
-        lv = crit.judge(v=share)
+        lv = cr.judge(v=share)
         if lv == "ok" and out:
             break
         per = a["el"] / a["ex"] if a["ex"] else None
@@ -787,7 +898,7 @@ def _exa_passthru(c: _Ctx) -> dict | None:
     el = sum(exa_stat(r, "eligible") or 0 for r in ran)
     pas = sum(exa_stat(r, "passthru") or 0 for r in ran)
     share = pas / el * 100 if el else None
-    v = CRITERIA["exa_passthru"].judge(v=share)
+    v = crit("exa_passthru").judge(v=share)
     why_rows = [(lab, sum(exa_stat(r, k) or 0 for r in ran)) for k, lab in PASSTHRU_REASONS]
     top = max(why_rows, key=lambda x: x[1]) if pas else None
     facts = [("스마트 스캔 대상", _n(el / 1024 ** 3, 1, " GB")), ("Passthru", _n(pas / 1024 ** 3, 1, " GB")),
@@ -815,17 +926,57 @@ def _exa_outlier(c: _Ctx) -> dict | None:
             rows += [[_slot_label(s, slot), o[0], o[2], o[3]] for o in outs[:5]]
     if not with_tables:
         return _na("exa_outlier", "AWR 리포트에 셀 · 디스크 이상치 표가 없다(그 판의 리포트에 없거나 Exadata 구역이 없다)")
-    v = CRITERIA["exa_outlier"].judge(v=flagged)
+    v = crit("exa_outlier").judge(v=flagged)
     title = f"셀 · 디스크 이상치 — {flagged}개 구간에 이름이 찍혔다" if flagged else f"셀 · 디스크 이상치 — 이상치 표가 있는 {with_tables}개 구간 모두 비었다"
     return _finding("exa_outlier", v, title, [("이상치 표가 있는 구간", f"{with_tables}개")],
                     table=(["구간", "표", "셀", "디스크"], rows[:20]), link={"screen": "exadata", "picks": {"view": "outlier"}})
+
+
+SMART_EVENT = "cell smart table scan"
+SMART_MIN_SHARE = 1.0      # 그 대기가 DB Time 의 이만큼(%) 안 되면 평균이 길어도 양호 — 몇 번 안 기다린 것
+
+
+def _exa_smart_wait(c: _Ctx) -> dict | None:
+    """스마트 스캔 대기 — 인스턴스마다 cell smart table scan 의 평균 대기. 선은 코드에 없다(받은 자료에서만 온 기준) — 참고-KMS 의
+    판정 기준에 선이 있을 때만 낸다."""
+    cr = crit("exa_smart_wait")
+    if not c.exadata or not cr.lines:
+        return None
+    if not c.awr:
+        return _na("exa_smart_wait", "AWR 리포트가 없다")
+    rows, levels, seen = [], [], False
+    for i in c.awr.insts:
+        t = w = dbt = 0.0
+        for r in c.awr.at[i].values():
+            seen = seen or bool(r["fg"])
+            dbt += _db_time_s(r) or 0.0
+            for e in r["fg"]:
+                if e["event"] == SMART_EVENT and e["time"] is not None:
+                    t += e["time"]
+                    w += e["waits"] or 0
+        if not w:
+            continue
+        avg, share = t / w * 1000, (t / dbt * 100 if dbt else None)
+        lv = "ok" if share is not None and share < SMART_MIN_SHARE else cr.judge(v=avg)
+        levels.append((lv, avg, c.awr.inst_name(i)))
+        rows.append([c.awr.inst_name(i), _n(avg, 2, "ms"), _n(w, 0), _n(t / 60, 1, "분"), _n(share, 1, "%"), VERDICT[lv]])
+    link = {"screen": "exadata", "picks": {"view": "sql"}}
+    if not seen:
+        return _na("exa_smart_wait", "AWR 리포트에 Foreground Wait Events 표가 없다")
+    if not rows:
+        return _finding("exa_smart_wait", "ok", f"스마트 스캔 대기 — {SMART_EVENT} 로 기다린 시간이 없다", link=link)
+    v = _worst(x[0] for x in levels)
+    top = max(levels, key=lambda x: x[1])
+    return _finding("exa_smart_wait", v, f"스마트 스캔 대기 — {SMART_EVENT} 평균 {top[1]:.2f}ms ({top[2]})",
+                    [("근거", f"AWR 리포트의 Foreground Wait Events — 대기 시간 합계 ÷ 대기 횟수. DB Time 의 {SMART_MIN_SHARE:g}% 가 안 되는 인스턴스는 양호로 본다")],
+                    table=(["인스턴스", "평균 대기", "대기 횟수", "대기 시간 합계", "DB Time 몫", "판정"], rows), link=link)
 
 
 def _exachk(c: _Ctx) -> dict:
     if not c.checks:
         return _na("exachk", "EXAchk 결과가 없다")
     n = {s: sum(1 for x in c.checks if x["status"] == s) for s in ("CRITICAL", "FAIL", "WARNING", "INFO", "PASS")}
-    v = CRITERIA["exachk"].judge(bad=n["CRITICAL"] + n["FAIL"], warn=n["WARNING"])
+    v = crit("exachk").judge(bad=n["CRITICAL"] + n["FAIL"], warn=n["WARNING"])
     title = f"EXAchk — CRITICAL {n['CRITICAL']} · FAIL {n['FAIL']} · WARNING {n['WARNING']}"
     return _finding("exachk", v, title, [("INFO", n["INFO"]), ("PASS", n["PASS"]), ("점검 항목", len(c.checks))], link={"screen": "exachk"})
 
@@ -866,6 +1017,7 @@ def run_rules(awr: AwrSet | None = None, sar: SarSet | None = None, checks: list
     out.append(_log_switch(c))
     out.append(_exa_passthru(c))
     out.append(_exa_outlier(c))
+    out.append(_exa_smart_wait(c))
     out.append(_exachk(c))
     items = [f for f in out if f]
     return sorted(items, key=lambda f: (AREAS.index(f["area"]), _RANK[f["verdict"]]))
@@ -907,7 +1059,7 @@ def narrow(inp: dict | None, a: list[int] | None = None, b: list[int] | None = N
     facts = [("정상 구간", f"{_span(inp, a)} · 리포트 {A['reps']}장"), ("문제 구간", f"{_span(inp, b)} · 리포트 {B['reps']}장"),
              ("평균 활성 세션", f"{A['aas']:.2f} → {B['aas']:.2f} ({grow:+.2f})"), ("DB CPU(초당)", f"{_n(A['cpu'], 2)} → {_n(B['cpu'], 2)}"),
              ("빠진 리포트", f"{miss}장 — 그 인스턴스 · 구간은 값이 없다" if miss else "")]
-    lv = CRITERIA["n_load"].judge(v=ratio if ratio is not None else 99.0)
+    lv = crit("n_load").judge(v=ratio if ratio is not None else 99.0)
     title = f"부하 — 문제 구간의 평균 활성 세션이 정상 구간의 {ratio:.2f}배" if ratio else "부하 — 정상 구간에 DB Time 이 없다"
     if lv == "ok":
         title += " — 부하는 비슷하다"
@@ -924,7 +1076,7 @@ def narrow(inp: dict | None, a: list[int] | None = None, b: list[int] | None = N
         up = sum(v for v in deltas.values() if v > 0)
         for cls, dv in sorted(deltas.items(), key=lambda x: -x[1]):
             share = dv / up * 100 if up > 0 else 0
-            lv = cap(CRITERIA["n_class"].judge(v=share)) if dv > 0 else "ok"
+            lv = cap(crit("n_class").judge(v=share)) if dv > 0 else "ok"
             if lv == "ok":
                 break
             items.append(_finding("n_class", lv, f"시간 구성 — 늘어난 DB Time 의 {share:.0f}% 가 {cls}",
@@ -934,7 +1086,7 @@ def narrow(inp: dict | None, a: list[int] | None = None, b: list[int] | None = N
         up = sum(v for v in ev_d.values() if v > 0)
         for ev, dv in sorted(ev_d.items(), key=lambda x: -x[1])[:NARROW_EVENTS]:
             share = dv / up * 100 if up > 0 else 0
-            lv = cap(CRITERIA["n_event"].judge(v=share)) if dv > 0 else "ok"
+            lv = cap(crit("n_event").judge(v=share)) if dv > 0 else "ok"
             if lv == "ok":
                 break
             ea, eb = A["ev"].get(ev, {}), B["ev"].get(ev, {})
@@ -957,7 +1109,7 @@ def narrow(inp: dict | None, a: list[int] | None = None, b: list[int] | None = N
         new = not qa.get("el")
         db_share = qb.get("el", 0) / B["aas"] * 100 if B["aas"] else 0.0
         heavy = db_share >= 1          # 문제 구간 DB Time 의 1% 이상
-        lv = cap(CRITERIA["n_sql"].judge(share=share if grow >= MIN_GROWTH else None, per=per_x if heavy else None,
+        lv = cap(crit("n_sql").judge(share=share if grow >= MIN_GROWTH else None, per=per_x if heavy else None,
                                          new=db_share if new and heavy else None))
         if lv == "ok":
             continue
@@ -997,5 +1149,8 @@ def findings_view(awr: AwrSet | None = None, sar: SarSet | None = None, checks: 
     """화면 정의에 싣는 진단결과 — 규칙(정기 점검) · 두 구간 좁히기(급한 분석) · EXAchk 항목 고르기. 무엇을 먼저 보일지(`suggest`)는
     두 구간이 폴더 둘 · 떨어진 묶음으로 들어왔으면 좁히기(급한 분석), 아니면 규칙."""
     nr = narrow(cmp_in) if cmp_in else None
+    cur = _ACTIVE.get()
     return {"rules": run_rules(awr, sar, checks), "narrow": nr, "exachk": exachk_picks(checks),
-            "suggest": "narrow" if nr and nr["how"] in ("folder", "runs") else "rules", "note": RULES_NOTE}
+            "suggest": "narrow" if nr and nr["how"] in ("folder", "runs") else "rules", "note": RULES_NOTE,
+            # 어떤 기준으로 판정했나 — 기준을 고친 뒤 2.진단결과가 「다시 판정」 을 권한다(rev 가 다르면)
+            "criteria": {"rev": cur.rev, "kms": cur.key != "code", "changed": sorted(cur.changed)}}

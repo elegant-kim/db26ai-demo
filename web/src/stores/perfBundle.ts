@@ -20,6 +20,9 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
   const loading = ref(false)
   const error = ref<string | null>(null)
   let seq = 0
+  /** 넣은 파일 — 판정 기준을 고친 뒤 「같은 자료로 다시 판정」 할 때 다시 보낸다. 화면 정의처럼 이 브라우저의 메모리에만(새로 고치면 사라진다).
+   *  File 은 디스크의 파일을 가리키는 손잡이라 내용을 메모리에 올려 두지 않는다 */
+  const kept = new Map<number, { files: File[]; ignored: string[] }>()
 
   const current = computed(() => sessions.value[active.value] ?? null)
   const uploadEnabled = computed(() => meta.value?.upload_enabled === true)
@@ -29,22 +32,24 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     try { meta.value = await getPerfMeta() } catch (e) { error.value = errorMessage(e, '설정을 읽지 못했습니다.') }
   }
 
-  function push(r: BundleResult, sampleKind?: SampleKind) {
+  function push(r: BundleResult, sampleKind?: SampleKind): number {
     sessions.value.push({
       id: ++seq, filename: r.filename, sample: r.sample, sampleKind, elapsedMs: r.elapsed_ms, view: r.view,
       timestamp: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }),
     })
     active.value = sessions.value.length - 1
+    return seq
   }
 
-  async function run(fn: () => Promise<BundleResult>, fallback: string, sampleKind?: SampleKind) {
+  async function run(fn: () => Promise<BundleResult>, fallback: string, sampleKind?: SampleKind, keep?: { files: File[]; ignored: string[] }) {
     if (loading.value) return
     loading.value = true
     error.value = null
     try {
       const r = await fn()
       if (!r.success) { error.value = r.error || fallback; return }
-      push(r, sampleKind)
+      const id = push(r, sampleKind)
+      if (keep) kept.set(id, keep)
     } catch (e) { error.value = errorMessage(e, fallback) } finally { loading.value = false }
   }
 
@@ -61,7 +66,7 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     const maxMb = m?.max_upload_mb ?? m?.max_mb ?? 4096      // csv.zip 의 한도(max_mb)는 서버가 본다 — zip 이 무엇인지는 열어 봐야 안다
     const big = files.find((f) => /\.zip$/i.test(f.name) && f.size > maxMb * 1024 * 1024)
     if (big) { error.value = `zip 이 너무 큽니다(${big.name}, 최대 ${maxMb}MB). zip 대신 폴더째 넣어 주세요.`; return Promise.resolve() }
-    return run(() => uploadBundle(files, ignored), '자료를 읽지 못했습니다.')
+    return run(() => uploadBundle(files, ignored), '자료를 읽지 못했습니다.', undefined, { files, ignored })
   }
   const loadSample = (kind: SampleKind = 'awr') => run(() => loadSampleBundle(kind), '표본을 불러오지 못했습니다.', kind)
 
@@ -75,6 +80,25 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     if (s.view.findings && r.narrow !== undefined) s.view.findings.narrow = r.narrow      // 2.진단결과의 좁히기도 같은 구간으로
   }
 
+  /** 같은 자료로 다시 판정 — 참고-KMS › 판정 기준을 고친 뒤. 표본은 다시 받고, 넣은 자료는 들고 있는 파일을 다시 보낸다(서버는 자료를 남기지 않는다).
+   *  두 구간 비교에서 고른 구간이 있었으면 그 구간으로 다시 계산한다. 화면 정의의 머리(지문)는 같아 사람이 정한 것은 그대로 남는다. 실패하면 던진다 */
+  const rejudging = ref(false)
+  async function rejudge(s: BundleSession) {
+    const k = kept.get(s.id)
+    if (!s.sampleKind && !k) throw new Error('이 자료의 파일을 이 화면이 들고 있지 않습니다 — 1.분석에서 자료를 다시 넣어 주세요.')
+    if (rejudging.value) return
+    rejudging.value = true
+    try {
+      const n = s.view.findings?.narrow
+      const r = s.sampleKind ? await loadSampleBundle(s.sampleKind) : await uploadBundle(k!.files, k!.ignored)
+      if (!r.success) throw new Error(r.error || '다시 판정하지 못했습니다.')
+      s.view = r.view
+      s.elapsedMs = r.elapsed_ms
+      const n2 = r.view.findings?.narrow
+      if (n && n2 && (n.a.join('-') !== n2.a.join('-') || n.b.join('-') !== n2.b.join('-'))) await recompare(s, n.a, n.b)
+    } finally { rejudging.value = false }
+  }
+
   /** 다른 서브탭(2.진단결과)에서 「1.분석에서 보기」 — 그 화면의 고르기(SQL · 보기 · 점검 항목)를 맞춰 둔다. 화면(BundleView)이 받아 쓰고 비운다 */
   const focus = ref<{ session: number; screen: string; picks: Record<string, string> } | null>(null)
   function show(session: number, screen: string, picks: Record<string, string> = {}) {
@@ -85,9 +109,11 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
 
   function select(i: number) { active.value = i }
   function remove(i: number) {
+    const gone = sessions.value[i]
+    if (gone) kept.delete(gone.id)
     sessions.value.splice(i, 1)
     if (active.value >= sessions.value.length) active.value = Math.max(0, sessions.value.length - 1)
   }
 
-  return { meta, sessions, active, current, loading, error, uploadEnabled, loadMeta, upload, loadSample, recompare, select, remove, focus, show }
+  return { meta, sessions, active, current, loading, error, uploadEnabled, loadMeta, upload, loadSample, recompare, rejudge, rejudging, select, remove, focus, show }
 })

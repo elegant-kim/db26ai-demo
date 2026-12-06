@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **116개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **119개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -160,21 +160,24 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/perf/bundle` | — | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. 화면 정의에 `findings`(2.진단결과 — `{rules[], narrow, exachk[], suggest, note}`, 정본 app/perf_rules.py, csv.zip 에는 없다)가 실린다. | `app/routers/perf.py:126` |
-| `GET` | `/api/perf/bundle/sample` | — | 합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk · | `app/routers/perf.py:115` |
-| `POST` | `/api/perf/compare` | raw JSON | 「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간). 응답 `{success, screen, narrow}` — narrow = 같은 구간의 2.진단결과 두 구간 좁히기. | `app/routers/perf.py:175` |
-| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:295` |
-| `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:452` |
-| `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:405` |
-| `DELETE` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다. | `app/routers/perf.py:417` |
-| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:320` |
-| `PUT` | `/api/perf/kms/entry/{code}` | KmsEntryBody | 항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다. | `app/routers/perf.py:411` |
-| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:308` |
-| `DELETE` | `/api/perf/kms/term` | raw JSON | 용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409. | `app/routers/perf.py:435` |
-| `POST` | `/api/perf/kms/term` | KmsTermBody | 새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json). | `app/routers/perf.py:423` |
-| `PUT` | `/api/perf/kms/term` | KmsTermBody | 용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409. | `app/routers/perf.py:429` |
-| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:81` |
-| `POST` | `/api/perf/report` | raw JSON | 3.보고서 — 본문 {sample: 표본 종류} 또는 {view: 화면 정의} + a? · b? · decisions · manual · exachk · options → 보고서 초안(Markdown · HTML · 차트 SVG, `?format=zip` 이면 묶어서). 넣은 자료(view)는 올리기가 켜진 서버에서만. | `app/routers/perf.py:217` |
+| `POST` | `/api/perf/bundle` | raw JSON | 받은 자료 → 화면 정의. 종류는 서버가 알아본다(app/perf_intake.py) — AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과는 섞어 넣으면 한 화면(정기 점검 한 벌), AWR 수집 결과(csv.zip)는 그것 하나만. 화면 정의에 `findings`(2.진단결과 — `{rules[], narrow, exachk[], suggest, note}`, 정본 app/perf_rules.py, csv.zip 에는 없다)가 실린다. | `app/routers/perf.py:157` |
+| `GET` | `/api/perf/bundle/sample` | raw JSON | 합성 표본(지어낸 숫자) — `kind`: csv(AWR 수집 결과, 기본) · awr(AWR HTML 47장) · hc(정기 점검 한 벌 — AWR · sar.sh · EXAchk) · sar · exachk · | `app/routers/perf.py:146` |
+| `POST` | `/api/perf/compare` | raw JSON | 「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간). 응답 `{success, screen, narrow}` — narrow = 같은 구간의 2.진단결과 두 구간 좁히기. | `app/routers/perf.py:207` |
+| `GET` | `/api/perf/criteria` | raw JSON | 판정 기준 — 규칙마다 코드의 기본 · 참고-KMS 에서 바꾼 것 · 지금 쓰는 기준 · 같이 볼 항목 · 권고(앱 · 보고서)와 적용하지 않은 기준, 판(rev). 라이브러리가 없거나 이 컴퓨터 밖에서 온 요청이면 코드의 기준만(connected=false). | `app/routers/perf.py:520` |
+| `PUT` | `/api/perf/criteria/refs` | CriteriaRefsBody | 적용하지 않은 기준(받은 자료에 있지만 규칙이 없거나 잰 것이 달라 판정에 쓰지 않는 것) — 목록을 통째로 쓴다. base 가 지금과 다르면 409. | `app/routers/perf.py:553` |
+| `PUT` | `/api/perf/criteria/rule/{rule}` | CriteriaRuleBody | 규칙 하나의 판정 기준 고치기 — entry 가 null 이면 코드의 기본으로. 틀리면 400 {errors[]}(한 번에 전부), base 가 지금 파일과 다르면 409(conflict). 고치기 전 파일은 _지난판/_판정기준 에. | `app/routers/perf.py:547` |
+| `GET` | `/api/perf/kms` | raw JSON | 지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본. | `app/routers/perf.py:331` |
+| `POST` | `/api/perf/kms/check-sql` | KmsSqlBody | 본문의 ```sql 블록을 DB 에서 구문 검사한다 — SELECT · WITH 만 parse 하고 실행하지 않는다. | `app/routers/perf.py:488` |
+| `POST` | `/api/perf/kms/entry` | KmsEntryBody | 새 항목 — 코드는 서버가 정한다(주제 코드 대문자 + 다음 번호). 초안(draft)이면 요약 · 기준 버전 · 본문이 비어도 된다. | `app/routers/perf.py:441` |
+| `DELETE` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 지우기 — 글은 _지난판 에 남기고 이 항목을 가리키던 연결(항목의 related · 용어의 see)도 걷는다. | `app/routers/perf.py:453` |
+| `GET` | `/api/perf/kms/entry/{code}` | raw JSON | 항목 한 건 — 본문(Markdown) + 같이 볼 항목 + 이 글에 나오는 용어. 없는 코드는 404. | `app/routers/perf.py:356` |
+| `PUT` | `/api/perf/kms/entry/{code}` | KmsEntryBody | 항목 고치기 — base(편집기가 연 판)가 지금 파일과 다르면 409(conflict). 고치기 전 글은 _지난판 에 남는다. | `app/routers/perf.py:447` |
+| `GET` | `/api/perf/kms/search` | raw JSON | 본문까지 찾기 — 낱말을 띄어 쓰면 모두 들어 있는 항목만. 용어도 같이 찾는다. | `app/routers/perf.py:344` |
+| `DELETE` | `/api/perf/kms/term` | raw JSON | 용어 지우기 — 그 용어 파일의 지우기 전 모습은 _지난판/_용어 에 남는다. base 가 지금과 다르면 409. | `app/routers/perf.py:471` |
+| `POST` | `/api/perf/kms/term` | KmsTermBody | 새 용어 — 같은 주제의 용어가 가장 많은 파일 끝에(없으면 terms/추가.json). | `app/routers/perf.py:459` |
+| `PUT` | `/api/perf/kms/term` | KmsTermBody | 용어 고치기 — original(고치기 전 이름)의 줄을 바꾼다. base 가 지금과 다르면 409. | `app/routers/perf.py:465` |
+| `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:85` |
+| `POST` | `/api/perf/report` | raw JSON | 3.보고서 — 본문 {sample: 표본 종류} 또는 {view: 화면 정의} + a? · b? · decisions · manual · exachk · options → 보고서 초안(Markdown · HTML · 차트 SVG, `?format=zip` 이면 묶어서). 넣은 자료(view)는 올리기가 켜진 서버에서만. | `app/routers/perf.py:251` |
 
 ## ⑦ Select AI Agent
 
@@ -244,6 +247,22 @@
 
 ```python
     title: str = ''
+```
+
+### `CriteriaRefsBody`
+
+```python
+    refs: list[dict] = Field(default_factory=list, max_length=MAX_REFS * 5)
+    base: str = Field('', max_length=40)
+    force: bool = False
+```
+
+### `CriteriaRuleBody`
+
+```python
+    entry: dict | None = None
+    base: str = Field('', max_length=40)
+    force: bool = False
 ```
 
 ### `DemoTeamRequest`
