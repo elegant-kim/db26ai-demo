@@ -145,6 +145,9 @@ def test_판정하지_못한_규칙은_부록으로():
     appendix = rep["md"].split("## 부록 B. 판정하지 못한 것")[1].split("## 부록 C")[0]
     assert all(x["name"] in appendix for x in na)
     assert "모든 규칙이 판정했다" in build("hc")["md"]
+    # 급한 분석 보고에는 그 부록이 없다 — 화면이 「판정하지 못한 규칙 n개(부록)」 라 적지 않게 건수도 0
+    urgent = build("urgent", include="pending")
+    assert "판정하지 못한 것" not in urgent["md"] and urgent["counts"]["na"] == 0
 
 
 def test_직접_추가한_진단결과():

@@ -1047,8 +1047,9 @@ def build_report(view: dict, decisions: dict | None = None, manual: list | None 
     md = _to_md(blocks)
     page = _to_html(blocks, title_a)
     left = al.leftover([md] + [c["svg"] for c in charts], md)
+    # 건수는 이 보고서에 든 것만 — 급한 분석 보고에는 EXAchk 절도 「판정하지 못한 것」 부록도 없다(화면이 "(부록)" 이라 적는다)
     counts = {"findings": len(rule_fs) + len(nfs), "charts": len(charts), "exachk": len(picks) if opt.type == "hc" else 0,
-              "na": len(na), "pending": sum(1 for b in blocks if b.get("t") == "finding" and b.get("pending"))}
+              "na": len(na) if opt.type == "hc" else 0, "pending": sum(1 for b in blocks if b.get("t") == "finding" and b.get("pending"))}
     return {"title": title_a, "type": opt.type, "date": opt.date, "md": md, "html": page, "charts": charts,
             "names": [dict(r) for r in al.rows], "leftover": left, "counts": counts}
 
