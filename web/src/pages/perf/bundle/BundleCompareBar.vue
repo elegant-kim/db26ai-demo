@@ -93,7 +93,7 @@ const overlap = computed(() => cur.value.a[0] <= cur.value.b[1] && cur.value.b[0
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style="color: var(--text-muted); line-height: 1.55;">
       <span v-if="info.default.why">처음 구간({{ HOW[info.default.how] ?? '서버가 고름' }}) — {{ info.default.why }}</span>
       <Badge v-if="overlap" tone="warm">두 구간이 겹칩니다 — 겹친 자리는 양쪽에 들어가 차이가 작게 나옵니다</Badge>
-      <span>한 자리 = 리포트 한 장의 시간. 두 구간의 길이가 달라도 됩니다 — 값은 모두 초당으로 견줍니다.</span>
+      <span>값은 모두 초당이라 두 구간의 길이가 달라도 됩니다.</span>
     </div>
     <div v-if="error" class="px-3 py-2 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ error }}</div>
   </div>

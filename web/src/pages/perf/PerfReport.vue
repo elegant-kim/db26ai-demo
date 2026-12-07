@@ -17,7 +17,6 @@ import SessionTabs from '@/components/demo/SessionTabs.vue'
 import CriteriaStale from './findings/CriteriaStale.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import Segmented from '@/components/demo/Segmented.vue'
-import PerfPlanned from './PerfPlanned.vue'
 import { usePerfBundleStore } from '@/stores/perfBundle'
 import { usePerfFindingsStore } from '@/stores/perfFindings'
 import { useSystemStore } from '@/stores/system'
@@ -234,7 +233,7 @@ const countLine = computed(() => {
         <CriteriaStale v-if="F" :session="s" />
         <Card v-if="!F" compact>
           <EmptyState :icon="FileText" title="이 자료로는 보고서를 만들지 않습니다"
-            desc="AWR 수집 결과(csv.zip)는 1.분석에서 보기만 합니다. 보고서는 AWR 리포트 · sar.sh 로그 · EXAchk 결과(정기 점검 한 벌)를 넣으면 만들 수 있습니다." compact />
+            desc="AWR 수집 결과(csv.zip)는 1.분석에서 보기만 합니다 — 보고서는 AWR 리포트 · sar.sh 로그 · EXAchk 결과로." compact />
         </Card>
 
         <div v-else class="layout">
@@ -270,7 +269,7 @@ const countLine = computed(() => {
                 </label>
                 <label class="check">
                   <input type="checkbox" :checked="prefs.sql_text === true" @change="(e) => setPrefs({ sql_text: (e.target as HTMLInputElement).checked }, 0)" />
-                  <span>SQL 글 · 모듈 이름 넣기 <span class="hint-inline">— 스키마 · 표 · 응용 이름이 들어 있다. 넣는다면 그 이름은 아래 「더 바꿀 말」 로 가린다(앱이 찾아 주지 않는다)</span></span>
+                  <span>SQL 글 · 모듈 이름 넣기 <span class="hint-inline">— 그 안의 스키마 · 표 이름은 「더 바꿀 말」 로 가립니다</span></span>
                 </label>
               </div>
             </Card>
@@ -298,7 +297,7 @@ const countLine = computed(() => {
               <div class="mt-3 flex flex-col gap-1.5">
                 <div class="flex items-baseline gap-2">
                   <span class="lbl">더 바꿀 말</span>
-                  <span class="hint-inline">스키마 · 응용 · 업무 이름처럼 자료가 모르는 것 — 다른 글자에 붙어 있어도 바꾼다</span>
+                  <span class="hint-inline">자료가 모르는 이름(스키마 · 업무 이름) — 붙어 있어도 바꿉니다</span>
                 </div>
                 <div v-for="(r, i) in extra" :key="i" class="flex items-center gap-1.5">
                   <input class="inp sm" type="text" maxlength="80" placeholder="원래 말" :value="r[0]"
@@ -351,8 +350,7 @@ const countLine = computed(() => {
               <div v-else class="frame-empty"><LoadingBlock v-if="building || !err" text="보고서를 만들고 있습니다…" /></div>
             </div>
             <p class="text-xs mt-2 mb-0" style="color: var(--text-muted); line-height: 1.6;">
-              숫자 · 판정은 1.분석 · 2.진단결과의 것을 그대로 옮기고 글은 틀에 채웠습니다 — LLM 을 거치지 않았습니다. 서버는 만든 보고서를 남기지 않고,
-              설정은 이 브라우저에만 남습니다. 보고서 HTML 에는 스크립트가 없어 그대로 메일 · 문서에 붙일 수 있습니다.
+              LLM 을 거치지 않았습니다 — 서버는 만든 보고서를 남기지 않고, 설정은 이 브라우저에만 남습니다.
             </p>
           </Card>
         </div>
@@ -360,13 +358,12 @@ const countLine = computed(() => {
     </template>
 
     <EmptyState v-else-if="!bundle.loading" :icon="FileText" title="아직 넣은 자료가 없습니다"
-      desc="1.분석에서 자료를 넣거나 표본을 열면, 2.진단결과에서 정한 것으로 보고서 초안을 만듭니다. 1.분석 · 2.진단결과와 같은 자료 목록을 씁니다.">
+      desc="1.분석에서 자료를 넣거나 표본을 열면 보고서 초안을 만들 수 있습니다.">
       <Button size="sm" variant="secondary" @click="openSample('hc')">정기 점검 표본 열기</Button>
       <Button size="sm" variant="secondary" @click="openSample('urgent')">급한 AWR 분석 표본 열기</Button>
       <Button size="sm" variant="ghost" @click="goAnalyze">1.분석에서 자료 넣기</Button>
     </EmptyState>
 
-    <PerfPlanned tab="report" title="앞으로 더해질 것" badge="그 뒤에" />
   </div>
 </template>
 

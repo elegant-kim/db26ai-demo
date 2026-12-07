@@ -47,7 +47,7 @@ const open = ref<Record<string, boolean>>({})
       </span>
     </div>
     <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.55;">
-      결과(CRITICAL · FAIL · WARNING)는 EXAchk 의 판정 그대로입니다. 처음에는 CRITICAL · FAIL 을 골라 두었고 중요도도 결과에 따라 넣어 두었습니다 — 고객 환경에 맞게 바꾸세요.
+      결과는 EXAchk 의 판정 그대로입니다 — 처음 고른 것과 중요도는 제안이니 고객 환경에 맞게 바꾸세요.
     </p>
     <div v-if="!shown.length" class="text-sm py-3" style="color: var(--text-muted);">여기에 해당하는 항목이 없습니다.</div>
     <div v-else class="list">

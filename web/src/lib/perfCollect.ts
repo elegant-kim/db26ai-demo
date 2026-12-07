@@ -9,7 +9,7 @@ export interface CollectItem {
   name: string
   /** 무엇을 · 어떤 모양으로 */
   what: string
-  /** 왜 필요한가 — 이것이 없으면 못 보는 것 */
+  /** 왜 필요한가 — 이것이 없으면 못 보는 것. 화면에서는 「까닭 보기」 를 눌렀을 때만 */
   why: string
   reads: Reads
   /** 꼭 받아야 하나 */
@@ -37,7 +37,7 @@ export const READS_LABEL: Record<Reads, { label: string; tone: 'positive' | 'inf
 export const COLLECTS: CollectDef[] = [
   {
     id: 'hc', label: '정기 점검', hint: 'Health Check — 자원 로그 · 구성 점검 결과 · AWR 세 가지',
-    summary: '계획해서 하는 점검입니다. 서버 자원 로그는 미리 걸어 두어야 쌓이므로, 점검 기간이 시작되기 전에 요청합니다.',
+    summary: '서버 자원 로그는 미리 걸어 두어야 쌓입니다 — 점검 기간이 시작되기 전에 요청합니다.',
     items: [
       { name: 'AWR 리포트', must: true, reads: 'yes',
         what: 'HTML 형식. 스냅샷 구간마다 · 인스턴스마다 한 장씩. 피크 시간대를 포함한 기간 전체(예: 업무일 2~3일)',
@@ -81,7 +81,7 @@ export const COLLECTS: CollectDef[] = [
   },
   {
     id: 'awr', label: '급한 AWR 분석', hint: '문제가 난 뒤 — AWR 만으로 원인을 좁힌다',
-    summary: '문제가 난 뒤에 받는 요청입니다. AWR 은 보존 기간(기본 8일)이 지나면 지워지므로, 다른 것보다 먼저 문제 구간의 리포트를 뽑아 두게 합니다.',
+    summary: 'AWR 은 보존 기간(기본 8일)이 지나면 지워집니다 — 문제 구간의 리포트부터 뽑아 두게 합니다.',
     items: [
       { name: '문제 구간의 AWR 리포트', must: true, reads: 'yes',
         what: '문제 시각을 포함하는 스냅샷 구간(앞뒤로 한두 구간 더). 모든 인스턴스, 스냅샷마다 한 장, HTML',
@@ -136,8 +136,8 @@ SELECT snap_id, instance_number, begin_interval_time, end_interval_time
 @?/rdbms/admin/awrrpti.sql`
 
 export const RECEIVE_RULES: CollectRule[] = [
-  { title: '한 DB 의 리포트는 한 폴더에', desc: '인스턴스가 여럿이어도 한 폴더에 둔다. 다른 DB 의 리포트가 섞이면 리포트가 많은 DB 하나만 읽고 나머지는 "걸러 낸 것" 에 적는다' },
-  { title: '파일 이름을 바꾸지 않는다', desc: '수집 스크립트가 붙인 이름에 인스턴스 · 스냅샷 번호(로그는 호스트 이름)가 들어 있다' },
-  { title: '받으면 바로 「1.분석」 에 넣어 본다', desc: '개요의 「인스턴스 · 받은 리포트」 에 빠진 구간이, 「읽으면서 걸러 낸 것」 에 못 읽은 파일이 나온다 — 빠진 것은 그날 다시 요청한다' },
-  { title: '스냅샷마다 한 장인지 본다', desc: '개요의 간격이 스냅샷 주기(보통 60분)와 같아야 한다. 몇 시간을 한 장으로 합친 리포트는 추이를 그릴 수 없다' },
+  { title: '한 DB 의 리포트는 한 폴더에', desc: '다른 DB 가 섞이면 리포트가 많은 DB 하나만 읽는다' },
+  { title: '파일 이름을 바꾸지 않는다', desc: '이름에 인스턴스 · 스냅샷 번호(로그는 호스트 이름)가 들어 있다' },
+  { title: '받으면 바로 「1.분석」 에 넣어 본다', desc: '개요에 빠진 구간과 못 읽은 파일이 나온다 — 빠진 것은 그날 다시 요청한다' },
+  { title: '스냅샷마다 한 장인지 본다', desc: '개요의 간격이 스냅샷 주기(보통 60분)와 같아야 추이를 그린다' },
 ]

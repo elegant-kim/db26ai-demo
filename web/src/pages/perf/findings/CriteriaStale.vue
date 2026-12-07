@@ -40,7 +40,7 @@ async function again() {
     <div class="min-w-0 flex-1 flex flex-col gap-0.5">
       <div class="text-sm font-medium" style="color: var(--text-primary);">판정 기준이 바뀌었습니다</div>
       <div class="text-xs" style="color: var(--text-secondary); line-height: 1.55;">
-        이 진단결과는 참고-KMS › 판정 기준을 고치기 전의 기준으로 판정한 것입니다. 같은 자료로 다시 판정해도 채택 · 기각 · 직접 추가 · EXAchk 고르기는 그대로 남습니다.
+        고치기 전의 기준으로 판정한 것입니다 — 다시 판정해도 정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기)은 그대로 남습니다.
       </div>
       <div v-if="err" class="text-xs" style="color: var(--accent-negative);">{{ err }}</div>
     </div>

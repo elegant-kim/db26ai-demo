@@ -59,7 +59,7 @@ function dropFolded(e: DragEvent) {
     </Button>
   </section>
 
-  <Card v-else title="자료 넣기" :icon="FolderInput" subtitle="어느 입구로 들어와도 아래 화면은 같습니다. 서버는 파일을 남기지 않고, 결과는 이 브라우저 탭에만 있습니다.">
+  <Card v-else title="자료 넣기" :icon="FolderInput" subtitle="서버는 파일을 남기지 않습니다 — 결과는 이 브라우저 탭에만 있습니다.">
     <template v-if="store.sessions.length" #actions>
       <Button variant="ghost" size="sm" :disabled="store.loading" title="넣은 자료가 있으면 이 카드를 한 줄로 접어 둡니다" @click="open = false">
         <ChevronUp :size="14" :stroke-width="2" />접기
@@ -77,7 +77,7 @@ function dropFolded(e: DragEvent) {
             @click="!store.loading && fileInput?.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="drop">
             <UploadCloud :size="28" :stroke-width="1.5" style="color: var(--accent-primary);" />
             <div class="text-sm font-medium" style="color: var(--text-primary);">파일이나 폴더를 끌어다 놓기</div>
-            <div class="text-xs" style="color: var(--text-muted); line-height: 1.5;">정기 점검 자료 폴더를 그대로 — AWR 리포트(.html) ·<br />sar.sh 로그 · EXAchk 결과(zip), 또는 AWR 수집 결과(csv.zip).<br />급한 분석은 정상 · 문제 구간 폴더 둘을 같이</div>
+            <div class="text-xs" style="color: var(--text-muted); line-height: 1.5;">AWR 리포트 · sar.sh 로그 · EXAchk 결과 — 폴더째 넣어도 됩니다</div>
           </div>
           <div class="flex gap-2">
             <Button variant="secondary" size="sm" :disabled="store.loading" @click="fileInput?.click()">파일 선택</Button>
@@ -85,16 +85,15 @@ function dropFolded(e: DragEvent) {
           </div>
           <input ref="fileInput" type="file" multiple accept=".html,.htm,.zip,.csv,.log,.txt,.json" class="hidden" @change="pick" />
           <input ref="dirInput" type="file" webkitdirectory class="hidden" @change="pick" />
-          <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;">
-            한 번에 {{ store.meta?.max_files ?? 1000 }}개 · zip 은 {{ store.meta?.max_upload_mb ?? 4096 }}MB(AWR 수집 결과 csv.zip 은 {{ store.meta?.max_mb ?? 100 }}MB)까지.
-            종류는 알아서 구분하고 LLM 을 거치지 않습니다.
+          <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;"
+            :title="`AWR 수집 결과(csv.zip)는 ${store.meta?.max_mb ?? 100}MB 까지`">
+            한 번에 {{ store.meta?.max_files ?? 1000 }}개 · zip {{ store.meta?.max_upload_mb ?? 4096 }}MB 까지
           </p>
         </template>
         <div v-else class="rounded-lg flex items-start gap-2.5 px-3 py-3 grow" style="background: var(--bg-surface); border: 1px dashed var(--border-strong);">
           <Lock :size="16" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--text-muted);" />
           <div class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">
-            <b>이 서버에서는 자료 넣기가 꺼져 있습니다.</b> 자료를 넣는 칸은 Mac 에서 띄운 앱(<span class="font-mono">localhost:8247</span>)의 이 자리에 열립니다.
-            <span style="color: var(--text-muted);">고객 자료가 운영 서버로 올라가지 않게 한 것입니다 — 여기서는 표본으로 화면만 볼 수 있습니다.</span>
+            <b>이 서버에서는 자료 넣기가 꺼져 있습니다.</b> 고객 자료는 Mac 에서 띄운 앱(<span class="font-mono">localhost:8247</span>)에만 넣습니다 — 여기서는 표본만 봅니다.
           </div>
         </div>
       </section>
@@ -107,10 +106,7 @@ function dropFolded(e: DragEvent) {
           <Badge tone="default">준비 중</Badge>
         </header>
         <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
-          고객 자료를 밖으로 꺼낼 수 없을 때 — 사내 PC 의 분석 프로그램이 뽑은 <b>CSV 폴더</b>만 가져와 같은 화면 · 같은 진단결과 · 같은 보고서로 잇습니다. 원본 파일은 고객사 밖으로 나오지 않습니다.
-        </p>
-        <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;">
-          그 프로그램이 읽는 옛 버전 AWR · Statspack · ExaWatcher · OSWatcher 도 이 길로 받습니다. CSV 한 벌의 모양을 확인한 뒤 만듭니다 — 지금 넣으면 「걸러 낸 것」 에 적히기만 합니다.
+          사내 PC 의 분석 프로그램이 뽑은 CSV 만 가져와 같은 화면으로 잇습니다 — 고객 자료를 밖으로 꺼낼 수 없을 때.
         </p>
       </section>
 
@@ -121,7 +117,7 @@ function dropFolded(e: DragEvent) {
           <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">표본으로 보기</h4>
         </header>
         <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
-          지어낸 숫자로 만든 Exadata 2노드 RAC 입니다 — 정기 점검 한 벌(AWR 리포트 하루치 · sar.sh 로그 사흘치 · EXAchk 결과), AWR 만, 또는 급한 AWR 분석(지난주 같은 시각의 정상 구간과 문제 구간을 폴더 둘로). 화면을 익히거나 시연할 때 씁니다.
+          지어낸 숫자로 만든 Exadata 2노드 RAC — 화면을 익히거나 시연할 때 씁니다.
         </p>
         <div class="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('hc')">정기 점검 한 벌</Button>
@@ -131,13 +127,14 @@ function dropFolded(e: DragEvent) {
         </div>
       </section>
     </div>
-    <p v-if="store.meta" class="text-xs m-0 mt-3" style="color: var(--text-muted); line-height: 1.6;">
-      읽기 기준과 검증 상태 — AWR 리포트: {{ store.meta.awr_basis }} · {{ store.meta.awr_verified_note }}
+    <details v-if="store.meta" class="basis text-xs mt-3" style="color: var(--text-muted); line-height: 1.6;">
+      <summary class="cursor-pointer">읽기 기준과 검증 상태</summary>
+      AWR 리포트: {{ store.meta.awr_basis }} · {{ store.meta.awr_verified_note }}
       <template v-if="store.meta.exa_verified_note"><br />AWR 의 Exadata 구역: {{ store.meta.exa_verified_note }}</template>
       <template v-if="store.meta.sar_basis"><br />서버 자원 로그: {{ store.meta.sar_basis }} · {{ store.meta.sar_verified_note }}</template>
       <template v-if="store.meta.exachk_basis"><br />EXAchk: {{ store.meta.exachk_basis }} · {{ store.meta.exachk_verified_note }}</template>
       <br />AWR 수집 결과(csv.zip): 수집 스크립트 {{ store.meta.parser_basis }} · {{ store.meta.verified_note }}
-    </p>
+    </details>
   </Card>
 </template>
 

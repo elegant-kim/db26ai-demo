@@ -128,8 +128,7 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
     <template v-else-if="v">
       <Card title="판정 기준" :icon="Scale" compact>
         <p class="m-0 text-sm" style="color: var(--text-secondary); line-height: 1.6;">
-          2.진단결과의 규칙이 쓰는 선입니다. 코드에 있는 기본(Oracle 문서 · 일반 지식 · 도구의 판정)에 이 라이브러리의 <span class="font-mono">{{ v.file }}</span> 을 덮어써
-          판정합니다 — 받은 자료에서 온 선과 그 근거는 그 파일에만 둡니다. 이 Mac 에서 연 화면의 판정에만 쓰이고, 고친 뒤 열려 있던 진단결과에는 「다시 판정」 이 뜹니다.
+          2.진단결과의 규칙이 쓰는 선입니다 — 코드의 기본에 <span class="font-mono">{{ v.file }}</span> 을 덮어써 판정합니다(이 Mac 에서 연 화면만).
         </p>
         <div v-if="!v.connected" class="note warm mt-3">{{ v.reason }}</div>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs" style="color: var(--text-muted);">
@@ -216,7 +215,7 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
       <p v-if="!groups.length" class="m-0 text-sm" style="color: var(--text-muted);">맞는 규칙이 없습니다{{ q?.trim() ? ' — 위 찾기 칸의 말을 줄여 보세요' : '' }}.</p>
 
       <!-- 적용하지 않은 기준 -->
-      <Card title="적용하지 않은 기준" subtitle="받은 자료에 있지만 판정에 쓰지 않는 선 — 규칙이 없거나 잰 것이 다르다. 까닭을 같이 둔다" compact>
+      <Card title="적용하지 않은 기준" subtitle="받은 자료에 있지만 판정에 쓰지 않는 선과 그 까닭" compact>
         <template v-if="editable" #actions>
           <Button variant="secondary" size="sm" :disabled="refEdit === 'new'" @click="startRef('new')"><Plus :size="13" />더하기</Button>
         </template>
@@ -264,7 +263,7 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
         <p v-else-if="refEdit === null" class="m-0 text-sm" style="color: var(--text-muted);">없습니다.</p>
       </Card>
 
-      <p v-if="editable" class="m-0 text-xs" style="color: var(--text-muted);">고치기 전의 파일은 라이브러리 폴더의 <span class="font-mono">_지난판/_판정기준</span> 에 남습니다. 같이 볼 항목에 쓴 코드는 {{ byCode.size }}개 항목 중에서 고릅니다.</p>
+      <p v-if="editable" class="m-0 text-xs" style="color: var(--text-muted);">고치기 전의 파일은 라이브러리 폴더의 <span class="font-mono">_지난판/_판정기준</span> 에 남습니다.</p>
     </template>
 
     <ConfirmModal :open="refRemove !== null" danger title="이 기준을 지울까요?" confirm-label="지우기" :busy="refSaving" @confirm="removeRef" @cancel="refRemove = null">

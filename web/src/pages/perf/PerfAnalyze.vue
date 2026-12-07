@@ -19,7 +19,6 @@ import AwrUpload from './awr/AwrUpload.vue'
 import AwrReport from './awr/AwrReport.vue'
 import BundleUpload from './bundle/BundleUpload.vue'
 import BundleView from './bundle/BundleView.vue'
-import PerfPlanned from './PerfPlanned.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { useAwrStore } from '@/stores/awr'
 import { usePerfBundleStore } from '@/stores/perfBundle'
@@ -63,15 +62,14 @@ const bundleTabs = computed(() => bundle.sessions.map((s) => ({ id: s.id, label:
 
     <template v-if="input === 'bundle'">
       <BundleUpload />
-      <Card v-if="bundle.loading"><LoadingBlock text="자료를 읽고 있습니다 — 리포트 100장 · 로그 일주일치에 몇 초, 올리는 시간은 크기에 따라 더 걸립니다…" /></Card>
+      <Card v-if="bundle.loading"><LoadingBlock text="자료를 읽고 있습니다 — 올리는 시간은 크기에 따라 더 걸립니다…" /></Card>
       <div v-if="bundle.error" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ bundle.error }}</div>
       <template v-if="bundle.sessions.length">
         <SessionTabs :tabs="bundleTabs" :model-value="bundle.active" closable @update:model-value="bundle.select" @close="bundle.remove" />
         <BundleView v-if="bundle.current" :key="bundle.current.id" :session="bundle.current" />
       </template>
       <EmptyState v-else-if="!bundle.loading" :icon="PackageOpen" title="아직 넣은 자료가 없습니다"
-        desc="위에서 자료를 넣거나 표본을 열면 됩니다. 여러 벌을 열면 탭으로 오가며 볼 수 있습니다." compact />
-      <PerfPlanned tab="analyze" title="앞으로 더해질 것" badge="CSV 한 벌을 받은 뒤" />
+        desc="위에서 자료를 넣거나 표본을 여세요." compact />
     </template>
 
     <template v-else>
@@ -85,7 +83,7 @@ const bundleTabs = computed(() => bundle.sessions.map((s) => ({ id: s.id, label:
         <SessionTabs :tabs="awrTabs" :model-value="awr.active" closable @update:model-value="awr.select" @close="awr.remove" />
         <AwrReport v-if="awr.current" :key="awr.current.id" :session="awr.current" />
       </template>
-      <EmptyState v-else-if="!awr.loading" :icon="Activity" title="아직 분석한 리포트가 없습니다" desc="위에 AWR HTML 을 올리면 됩니다. 여러 리포트를 올리면 탭으로 나란히 비교할 수 있습니다." compact />
+      <EmptyState v-else-if="!awr.loading" :icon="Activity" title="아직 분석한 리포트가 없습니다" desc="위에 AWR HTML 을 올리세요." compact />
     </template>
   </div>
 </template>

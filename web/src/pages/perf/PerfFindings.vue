@@ -17,7 +17,6 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import SessionTabs from '@/components/demo/SessionTabs.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import Segmented from '@/components/demo/Segmented.vue'
-import PerfPlanned from './PerfPlanned.vue'
 import FindingRow from './findings/FindingRow.vue'
 import FindingAdd from './findings/FindingAdd.vue'
 import ExachkPicks from './findings/ExachkPicks.vue'
@@ -177,8 +176,8 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
       <template v-if="s">
         <CriteriaStale v-if="F" :session="s" />
         <Card v-if="!F" compact>
-          <EmptyState :icon="ClipboardCheck" title="이 자료는 아직 판정하지 않습니다"
-            desc="AWR 수집 결과(csv.zip)는 1.분석에서 보기만 합니다. 판정은 AWR 리포트 · sar.sh 로그 · EXAchk 결과(정기 점검 한 벌)를 넣으면 나옵니다." compact />
+          <EmptyState :icon="ClipboardCheck" title="이 자료는 판정하지 않습니다"
+            desc="AWR 수집 결과(csv.zip)는 1.분석에서 보기만 합니다 — 판정은 AWR 리포트 · sar.sh 로그 · EXAchk 결과로." compact />
         </Card>
 
         <template v-else>
@@ -228,7 +227,6 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
                   <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.55;">
                     <template v-if="isDefault">처음 고른 구간: {{ N.why || HOW[N.how] || '기본 구간' }}.</template>
                     <template v-else>1.분석 › 두 구간 비교에서 고른 구간입니다.</template>
-                    값은 모두 초당 · 인스턴스 합이고, 문제 구간이 정상 구간보다 늘어난 것을 단계마다 큰 것부터 적습니다.
                   </p>
                 </div>
                 <Button size="sm" variant="secondary" @click="showIn('compare')"><ExternalLink :size="14" />구간 바꾸기 — 1.분석 › 두 구간 비교</Button>
@@ -257,20 +255,19 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
           </Card>
 
           <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.6;">
-            {{ F.note }} 사람이 정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기)은 이 브라우저에만 남고, 같은 자료를 다시 넣으면 돌아옵니다.
+            정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기)은 이 브라우저에만 남습니다 — 같은 자료를 다시 넣으면 돌아옵니다.
           </p>
         </template>
       </template>
     </template>
 
     <EmptyState v-else-if="!bundle.loading" :icon="ClipboardCheck" title="아직 넣은 자료가 없습니다"
-      desc="1.분석에서 자료를 넣거나 표본을 열면, 규칙이 판정한 것이 여기에 나옵니다. 1.분석과 같은 자료 목록을 씁니다.">
+      desc="1.분석에서 자료를 넣거나 표본을 열면 여기에 판정이 나옵니다.">
       <Button size="sm" variant="secondary" @click="openSample('hc')">정기 점검 표본 열기</Button>
       <Button size="sm" variant="secondary" @click="openSample('urgent')">급한 AWR 분석 표본 열기</Button>
       <Button size="sm" variant="ghost" @click="goAnalyze">1.분석에서 자료 넣기</Button>
     </EmptyState>
 
-    <PerfPlanned tab="findings" title="앞으로 더해질 것" badge="다른 사이트 자료를 받은 뒤" />
 
     <ConfirmModal :open="!!removing" title="직접 추가한 진단결과를 지울까요?" danger confirm-label="지우기" @confirm="confirmRemove" @cancel="removing = null">
       「{{ removing?.title }}」 — 이 브라우저에만 있던 글이라 지우면 되돌릴 수 없습니다.

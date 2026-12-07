@@ -197,7 +197,6 @@ async function onTermDone() { termEdit.value = null; await load(false) }
     <Card v-else-if="ix && !ix.connected && part !== 'criteria'" title="이 서버에는 지식 라이브러리가 연결되어 있지 않습니다" :icon="Lock">
       <p class="text-sm m-0" style="color: var(--text-secondary); line-height: 1.6;">
         {{ ix.reason }}
-        <span style="color: var(--text-muted);">라이브러리의 글은 공개 저장소 밖 폴더에 있고, 그 폴더를 가리키는 설정(<span class="font-mono">KMS_DIR</span>)이 있는 곳에서 읽습니다. 네트워크가 없어도 열립니다.</span>
       </p>
       <div class="mt-3 flex gap-2 flex-wrap">
         <Button variant="secondary" size="sm" :busy="loading" @click="load(true)"><FlaskConical :size="14" class="mr-1 inline" />표본으로 화면 보기</Button>
@@ -375,7 +374,6 @@ async function onTermDone() { termEdit.value = null; await load(false) }
                     <span v-if="!topic || topic === e.group" class="text-xs" style="color: var(--text-muted);">{{ topic ? e.topic_name : `${e.group_name} › ${e.topic_name}` }}</span>
                   </div>
                   <p v-if="e.summary" class="m-0 mt-1 text-sm sum">{{ e.summary }}</p>
-                  <p v-else-if="e.draft" class="m-0 mt-1 text-xs" style="color: var(--text-muted);">정리 전 — 요약 · 기준 버전을 채우고 초안을 끄면 정식 항목이 됩니다</p>
                   <p v-if="e.snippet" class="m-0 mt-1 text-xs snip">{{ e.snippet }}</p>
                 </button>
               </li>
