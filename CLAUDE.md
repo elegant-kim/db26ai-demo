@@ -264,7 +264,7 @@ scripts/deploy.sh
 
 ### ⑦ Select AI Agent (`app/routers/agent.py`)
 - `GET /api/agent/definitions` — 팀·에이전트·태스크·툴 + 속성 JSON
-- `POST /api/agent/demo-team` {base_profile} · `DELETE /api/agent/demo-team` — 샘플 팀(SQL 툴 → 에이전트 → 태스크 → 팀 sequential). 고른 프로필(기본 `OCI_SH_PROFILE`)을 툴·에이전트가 그대로 쓴다 — OCI 프로필로 RUN_TEAM 11초(2026-11-28). OpenAI 호환 엔드포인트 프로필은 마지막 호출이 HTTP 400
+- `POST /api/agent/demo-team` {base_profile} · `DELETE /api/agent/demo-team` — 샘플 팀(SQL 툴 → 에이전트 → 태스크 → 팀 sequential). 고른 프로필(기본 `OCI_SH_PROFILE`)을 툴·에이전트가 그대로 쓴다 — OCI 프로필로 RUN_TEAM 5초 안팎(2026-11-28 ~ 12-07 짧은 질문 60번, 가운데 5.0초 · 최대 11.4초). **둘 다 `DROP_TEAM(force)` 로 시작해 그 팀의 Agent History 를 지운다**(2026-12-07 실측 — 전체 pytest 도 이 API 를 부른다). OpenAI 호환 엔드포인트 프로필은 마지막 호출이 HTTP 400
 - `POST /api/agent/run` {team_name, prompt, conversation_id?} — `RUN_TEAM` → 답 · team_exec_id · tasks · tools(Thinking) · sql · log_id · conversation_id
 - `GET /api/agent/history` · `/history/{exec_id}` — `USER_AI_AGENT_TEAM_HISTORY` ⋈ `AI_QUERY_LOG.exec_id` ⋈ 피드백
 
