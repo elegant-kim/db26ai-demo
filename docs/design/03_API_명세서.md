@@ -183,12 +183,12 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/agent/definitions` | — | 팀·에이전트·태스크·툴 목록 + 속성 JSON (USER_AI_AGENT_* 뷰). 샘플 이름은 demo 로 같이 준다. | `app/routers/agent.py:38` |
-| `DELETE` | `/api/agent/demo-team` | — | 샘플 팀·태스크·에이전트·툴 삭제(프로필은 남긴다). | `app/routers/agent.py:62` |
-| `POST` | `/api/agent/demo-team` | DemoTeamRequest | 샘플 팀 생성 — 고른 프로필(기본 OCI_SH_PROFILE)로 SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시. | `app/routers/agent.py:50` |
-| `GET` | `/api/agent/history` | — | Agent History — USER_AI_AGENT_TEAM_HISTORY ⋈ AI_QUERY_LOG(exec_id) ⋈ 최근 피드백. 필터 질문 LIKE·기간·팀·상태. | `app/routers/agent.py:93` |
-| `GET` | `/api/agent/history/{exec_id}` | — | 실행 한 건 — 팀 행 + 태스크 단계 + 툴 호출 + 앱 로그(답·SQL) + 피드백. | `app/routers/agent.py:105` |
-| `POST` | `/api/agent/run` | RunRequest | DBMS_CLOUD_AI_AGENT.RUN_TEAM — 답 + team_exec_id + 단계(태스크)·툴 호출(Thinking) + AI_QUERY_LOG(source RUN_TEAM). conversation_id 로 멀티턴. | `app/routers/agent.py:75` |
+| `GET` | `/api/agent/definitions` | — | 팀·에이전트·태스크·툴 목록 + 속성 JSON (USER_AI_AGENT_* 뷰). 샘플 이름은 demo 로 같이 준다. | `app/routers/agent.py:40` |
+| `DELETE` | `/api/agent/demo-team` | — | 샘플 팀·태스크·에이전트·툴 삭제(프로필은 남긴다) — 그 팀의 실행 이력도 지워진다. ?test=true 면 통합 테스트 전용 한 벌(PYTEST_*). | `app/routers/agent.py:64` |
+| `POST` | `/api/agent/demo-team` | DemoTeamRequest | 샘플 팀 생성 — 고른 프로필(기본 OCI_SH_PROFILE)로 SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시 — DROP_TEAM(force) 라 그 팀의 실행 이력도 지워진다. test=true 면 통합 테스트 전용 한 벌(PYTEST_*). | `app/routers/agent.py:52` |
+| `GET` | `/api/agent/history` | — | Agent History — USER_AI_AGENT_TEAM_HISTORY ⋈ AI_QUERY_LOG(exec_id) ⋈ 최근 피드백. 필터 질문 LIKE·기간·팀·상태. | `app/routers/agent.py:95` |
+| `GET` | `/api/agent/history/{exec_id}` | — | 실행 한 건 — 팀 행 + 태스크 단계 + 툴 호출 + 앱 로그(답·SQL) + 피드백. | `app/routers/agent.py:107` |
+| `POST` | `/api/agent/run` | RunRequest | DBMS_CLOUD_AI_AGENT.RUN_TEAM — 답 + team_exec_id + 단계(태스크)·툴 호출(Thinking) + AI_QUERY_LOG(source RUN_TEAM). conversation_id 로 멀티턴. | `app/routers/agent.py:77` |
 
 ## 매뉴얼
 
@@ -269,6 +269,7 @@
 
 ```python
     base_profile: str = 'OCI_SH_PROFILE'
+    test: bool = False
 ```
 
 ### `DualityCompareRequest`

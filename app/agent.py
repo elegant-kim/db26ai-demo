@@ -19,7 +19,23 @@ from app.select_ai import _insert_query_log, _lob_to_str
 
 logger = logging.getLogger(__name__)
 
-DEMO = {"team": "DEMO_NL2SQL_TEAM", "agent": "DEMO_NL2SQL_AGENT", "task": "DEMO_NL2SQL_TASK", "tool": "DEMO_SQL_TOOL"}
+def team_names(prefix: str) -> dict[str, str]:
+    """팀 · 에이전트 · 태스크 · 툴 이름 한 벌."""
+    return {"team": f"{prefix}_NL2SQL_TEAM", "agent": f"{prefix}_NL2SQL_AGENT", "task": f"{prefix}_NL2SQL_TASK", "tool": f"{prefix}_SQL_TOOL"}
+
+
+DEMO = team_names("DEMO")
+# 통합 테스트 전용 한 벌 — 테스트가 만들고 돌리고 지운다. 샘플 팀을 다시 만들면 DROP_TEAM(force) 가 그 팀의 실행 이력(Agent History)을
+# 지우는데, Mac 과 운영이 같은 DB 라 테스트를 돌릴 때마다 운영 화면의 이력이 비었다(2026-12-07: Agent 실행 66건 중 이력에 1건)
+PYTEST = team_names("PYTEST")
+
+
+def _drop_plsql(names: dict[str, str]) -> list[str]:
+    """팀 → 태스크 → 에이전트 → 툴 순으로 지운다. DROP_TEAM(force) 는 그 팀의 실행 이력(팀 · 태스크 · 툴 히스토리 뷰)도 지운다(2026-12-07 실측)."""
+    return [f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TEAM(team_name => '{names['team']}', force => TRUE); END;",
+            f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TASK(task_name => '{names['task']}', force => TRUE); END;",
+            f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_AGENT(agent_name => '{names['agent']}', force => TRUE); END;",
+            f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TOOL(tool_name => '{names['tool']}', force => TRUE); END;"]
 
 
 def _parse(v):
@@ -58,40 +74,40 @@ async def list_definitions(pool) -> dict:
     return {"teams": teams, "agents": agents, "tasks": tasks, "tools": tools}
 
 
-def demo_team_plsql(profile: str) -> list[tuple[str, str, dict]]:
-    """샘플 팀 4단계 — (라벨, PL/SQL, 바인드). 화면에 그대로 보여주고 같은 것을 실행한다."""
+def demo_team_plsql(profile: str, names: dict[str, str] = DEMO) -> list[tuple[str, str, dict]]:
+    """샘플 팀 4단계 — (라벨, PL/SQL, 바인드). 화면에 그대로 보여주고 같은 것을 실행한다. names = 이름 한 벌(샘플 DEMO · 테스트 PYTEST)."""
     tool = {"tool_type": "SQL", "tool_params": {"profile_name": profile, "action": "runsql"}, "instruction": "자연어 질문을 SQL 로 바꿔 실행하고 결과를 돌려준다"}
     agent = {"profile_name": profile, "role": "당신은 판매 데이터를 분석하는 데이터 분석가다. SQL 도구로 데이터를 조회해 한국어로 간결히 답한다.", "enable_human_tool": "false"}
-    task = {"instruction": "사용자 질문에 SQL 도구를 써서 데이터를 조회하고, 결과를 한국어로 간결하게 요약해 답한다. 조회한 SQL 도 함께 보여준다.", "tools": [DEMO["tool"]]}
-    team = {"agents": [{"name": DEMO["agent"], "task": DEMO["task"]}], "process": "sequential"}
+    task = {"instruction": "사용자 질문에 SQL 도구를 써서 데이터를 조회하고, 결과를 한국어로 간결하게 요약해 답한다. 조회한 SQL 도 함께 보여준다.", "tools": [names["tool"]]}
+    team = {"agents": [{"name": names["agent"], "task": names["task"]}], "process": "sequential"}
+    team_desc = "NL2SQL 데모 팀" if names == DEMO else "통합 테스트 전용 — 테스트가 끝나면 지운다"
     return [
-        ("① 툴 (SQL_TOOL)", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_TOOL(tool_name => '{DEMO['tool']}', attributes => :a, description => 'NL2SQL 도구'); END;", {"a": json.dumps(tool, ensure_ascii=False)}),
-        ("② 에이전트", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_AGENT(agent_name => '{DEMO['agent']}', attributes => :a, description => '데이터 분석 에이전트'); END;", {"a": json.dumps(agent, ensure_ascii=False)}),
-        ("③ 태스크", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_TASK(task_name => '{DEMO['task']}', attributes => :a, description => '질문에 답하기'); END;", {"a": json.dumps(task, ensure_ascii=False)}),
-        ("④ 팀", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_TEAM(team_name => '{DEMO['team']}', attributes => :a, description => 'NL2SQL 데모 팀'); END;", {"a": json.dumps(team, ensure_ascii=False)}),
+        ("① 툴 (SQL_TOOL)", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_TOOL(tool_name => '{names['tool']}', attributes => :a, description => 'NL2SQL 도구'); END;", {"a": json.dumps(tool, ensure_ascii=False)}),
+        ("② 에이전트", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_AGENT(agent_name => '{names['agent']}', attributes => :a, description => '데이터 분석 에이전트'); END;", {"a": json.dumps(agent, ensure_ascii=False)}),
+        ("③ 태스크", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_TASK(task_name => '{names['task']}', attributes => :a, description => '질문에 답하기'); END;", {"a": json.dumps(task, ensure_ascii=False)}),
+        ("④ 팀", f"BEGIN DBMS_CLOUD_AI_AGENT.CREATE_TEAM(team_name => '{names['team']}', attributes => :a, description => '{team_desc}'); END;", {"a": json.dumps(team, ensure_ascii=False)}),
     ]
 
 
-async def create_demo_team(pool, base_profile: str) -> dict:
-    """샘플 팀 — 고른 프로필을 툴·에이전트에 그대로 쓴다(OCI 프로필이면 별도 복제 없이 된다, 2026-11-28)."""
+async def create_demo_team(pool, base_profile: str, names: dict[str, str] = DEMO) -> dict:
+    """샘플 팀 — 고른 프로필을 툴·에이전트에 그대로 쓴다(OCI 프로필이면 별도 복제 없이 된다, 2026-11-28).
+    같은 이름이 있으면 먼저 지운다 — DROP_TEAM(force) 라 그 팀의 실행 이력도 같이 지워진다. 테스트는 names=PYTEST 로 샘플 팀을 건드리지 않는다."""
     profile, created = base_profile, False
     steps = []
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
-            for s in (f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TEAM(team_name => '{DEMO['team']}', force => TRUE); END;", f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TASK(task_name => '{DEMO['task']}', force => TRUE); END;",
-                      f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_AGENT(agent_name => '{DEMO['agent']}', force => TRUE); END;", f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TOOL(tool_name => '{DEMO['tool']}', force => TRUE); END;"):
+            for s in _drop_plsql(names):
                 await cur.execute(s)
-            for label, plsql, binds in demo_team_plsql(profile):
+            for label, plsql, binds in demo_team_plsql(profile, names):
                 await cur.execute(plsql, binds)
                 steps.append({"label": label, "plsql": plsql.replace(":a", "'" + binds["a"].replace("'", "''") + "'")})
-    return {"team": DEMO["team"], "profile": profile, "profile_created": created, "steps": steps}
+    return {"team": names["team"], "profile": profile, "profile_created": created, "steps": steps}
 
 
-async def drop_demo_team(pool) -> None:
+async def drop_demo_team(pool, names: dict[str, str] = DEMO) -> None:
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
-            for s in (f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TEAM(team_name => '{DEMO['team']}', force => TRUE); END;", f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TASK(task_name => '{DEMO['task']}', force => TRUE); END;",
-                      f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_AGENT(agent_name => '{DEMO['agent']}', force => TRUE); END;", f"BEGIN DBMS_CLOUD_AI_AGENT.DROP_TOOL(tool_name => '{DEMO['tool']}', force => TRUE); END;"):
+            for s in _drop_plsql(names):
                 await cur.execute(s)
 
 

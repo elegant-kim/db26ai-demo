@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.agent import (
     DEMO,
+    PYTEST,
     create_demo_team,
     drop_demo_team,
     exec_detail,
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/api/agent", tags=["agent"])
 
 class DemoTeamRequest(BaseModel):
     base_profile: str = "OCI_SH_PROFILE"
+    test: bool = False            # 통합 테스트 전용 한 벌(PYTEST_*) — 샘플 팀과 그 실행 이력을 건드리지 않는다
 
 
 class RunRequest(BaseModel):
@@ -48,24 +50,24 @@ async def definitions():
 
 @router.post("/demo-team")
 async def demo_team_create(req: DemoTeamRequest):
-    """샘플 팀 생성 — 고른 프로필(기본 OCI_SH_PROFILE)로 SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시."""
+    """샘플 팀 생성 — 고른 프로필(기본 OCI_SH_PROFILE)로 SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시 — DROP_TEAM(force) 라 그 팀의 실행 이력도 지워진다. test=true 면 통합 테스트 전용 한 벌(PYTEST_*)."""
     pool = await get_pool()
     if pool is None:
         return _503()
     try:
-        return {"success": True, **await create_demo_team(pool, req.base_profile)}
+        return {"success": True, **await create_demo_team(pool, req.base_profile, PYTEST if req.test else DEMO)}
     except Exception as e:
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
 
 
 @router.delete("/demo-team")
-async def demo_team_drop():
-    """샘플 팀·태스크·에이전트·툴 삭제(프로필은 남긴다)."""
+async def demo_team_drop(test: bool = False):
+    """샘플 팀·태스크·에이전트·툴 삭제(프로필은 남긴다) — 그 팀의 실행 이력도 지워진다. ?test=true 면 통합 테스트 전용 한 벌(PYTEST_*)."""
     pool = await get_pool()
     if pool is None:
         return _503()
     try:
-        await drop_demo_team(pool)
+        await drop_demo_team(pool, PYTEST if test else DEMO)
         return {"success": True}
     except Exception as e:
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})

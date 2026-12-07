@@ -809,24 +809,63 @@ class TestProfileWizardApi:
 
 
 class TestAgent:
-    """Phase 4 (2026-09-30) — 정의 · 샘플 팀 · RUN_TEAM 1턴 · 히스토리. RUN_TEAM 은 LLM 을 2~3회 부른다(15~25초)."""
+    """Phase 4 (2026-09-30) — 정의 · 팀 만들기 · RUN_TEAM 1턴 · 히스토리 · 지우기. RUN_TEAM 은 LLM 을 2~3회 부른다(OCI 5초 안팎).
 
-    def test_정의와_샘플팀(self, client):
-        r = client.post("/api/agent/demo-team", json={"base_profile": "OCI_SH_PROFILE"}).json()
-        assert r["success"] and r["team"] == "DEMO_NL2SQL_TEAM" and len(r["steps"]) == 4, r
+    **샘플 팀(DEMO_NL2SQL_TEAM)은 건드리지 않는다** — 팀을 다시 만들거나 지우면 DROP_TEAM(force) 가 그 팀의 실행 이력을 지우는데,
+    이 Mac 과 운영 VM 이 같은 DB 라 테스트를 돌릴 때마다 운영 화면의 Agent History 가 비었다(2026-12-07: 실행 66건 중 이력에 1건).
+    테스트는 전용 한 벌(PYTEST_*, `test: true`)을 만들고 · 돌리고 · 지운다.
+    """
+
+    TEAM, TOOL, DEMO_TEAM = "PYTEST_NL2SQL_TEAM", "PYTEST_SQL_TOOL", "DEMO_NL2SQL_TEAM"
+    PROMPT = "판매 채널은 몇 개인가?"
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def demo_before(cls, client):
+        """테스트 전의 샘플 팀 — 있었나, 실행 이력 몇 건."""
         d = client.get("/api/agent/definitions").json()
-        assert d["success"] and any(t["name"] == "DEMO_NL2SQL_TEAM" for t in d["teams"]) and any(t["name"] == "DEMO_SQL_TOOL" and t["attributes"].get("tool_type") == "SQL" for t in d["tools"])
+        h = client.get("/api/agent/history", params={"team": cls.DEMO_TEAM, "size": 1}).json()
+        assert d["success"] and h["success"], (d, h)
+        return {"exists": any(t["name"] == cls.DEMO_TEAM for t in d["teams"]), "runs": h["total"]}
 
-    def test_실행_1턴과_히스토리(self, client):
-        r = client.post("/api/agent/run", json={"team_name": "DEMO_NL2SQL_TEAM", "prompt": "판매 채널은 몇 개인가?"}).json()
+    @pytest.fixture(scope="class")
+    @classmethod
+    def team(cls, client, demo_before):
+        r = client.post("/api/agent/demo-team", json={"base_profile": "OCI_SH_PROFILE", "test": True}).json()
+        try:
+            yield r
+        finally:   # 중간에 실패해도 남기지 않는다(지우기는 없는 것을 지워도 된다 — force)
+            client.delete("/api/agent/demo-team", params={"test": True})
+
+    def test_테스트_전용_팀을_만든다(self, client, team):
+        assert team["success"] and team["team"] == self.TEAM and len(team["steps"]) == 4, team
+        d = client.get("/api/agent/definitions").json()
+        assert d["success"] and d["demo"]["team"] == self.DEMO_TEAM
+        assert any(t["name"] == self.TEAM for t in d["teams"])
+        assert any(t["name"] == self.TOOL and t["attributes"].get("tool_type") == "SQL" for t in d["tools"])
+
+    def test_실행_1턴과_히스토리(self, client, team):
+        assert team["success"], team
+        r = client.post("/api/agent/run", json={"team_name": self.TEAM, "prompt": self.PROMPT}).json()
         assert r["success"], r
         assert r["answer"] and r["team_exec_id"] and r["log_id"] and r["conversation_id"] and r["tasks"], r
-        assert any(t["TOOL_NAME"] == "DEMO_SQL_TOOL" for t in r["tools"])
-        h = client.get("/api/agent/history", params={"team": "DEMO_NL2SQL_TEAM", "size": 5}).json()
-        assert h["success"] and h["rows"] and h["rows"][0]["TEAM_EXEC_ID"] == r["team_exec_id"] and h["rows"][0]["QUESTION"] == "판매 채널은 몇 개인가?"
+        assert any(t["TOOL_NAME"] == self.TOOL for t in r["tools"])
+        h = client.get("/api/agent/history", params={"team": self.TEAM, "size": 5}).json()
+        assert h["success"] and h["rows"] and h["rows"][0]["TEAM_EXEC_ID"] == r["team_exec_id"] and h["rows"][0]["QUESTION"] == self.PROMPT
         x = client.get(f"/api/agent/history/{r['team_exec_id']}").json()
         assert x["success"] and x["tasks"] and x["log"] and x["log"]["ID"] == r["log_id"]
         assert client.get("/api/agent/history/00000000-0000-0000-0000-000000000000").status_code == 404
+
+    def test_지우면_한_벌과_그_이력이_없어지고_샘플_팀은_그대로다(self, client, team, demo_before):
+        assert client.delete("/api/agent/demo-team", params={"test": True}).json()["success"]
+        d = client.get("/api/agent/definitions").json()
+        names = {k: [x["name"] for x in d[k]] for k in ("teams", "agents", "tasks", "tools")}
+        assert not [n for v in names.values() for n in v if n.startswith("PYTEST_")], names
+        # 확인 창이 말하는 것(2026-12-07 실측) — 팀을 지우면 그 팀의 실행 이력도 지워진다
+        assert client.get("/api/agent/history", params={"team": self.TEAM, "size": 1}).json()["total"] == 0
+        assert (self.DEMO_TEAM in names["teams"]) == demo_before["exists"]
+        h = client.get("/api/agent/history", params={"team": self.DEMO_TEAM, "size": 1}).json()
+        assert h["success"] and h["total"] >= demo_before["runs"], (h.get("total"), demo_before)
 
 
 
