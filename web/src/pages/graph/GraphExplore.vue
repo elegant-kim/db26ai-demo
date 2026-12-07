@@ -235,7 +235,7 @@ const impactByHop = computed(() => {
               <Button v-if="g.impact" variant="ghost" size="sm" @click="g.clearImpact()"><X :size="13" :stroke-width="1.75" /> 강조 해제</Button>
             </div>
             <div v-if="g.impact" class="text-xs" style="color: var(--text-secondary);">
-              「{{ g.impact.originName }}」 {{ g.impact.direction === 'in' ? '에 기대는' : '이 기대는' }} 리소스 <strong style="color: var(--text-primary);">{{ g.impact.list.length }}개</strong> ({{ g.impact.hops }}단계까지)
+              {{ g.impact.direction === 'in' ? '이것에 기대는' : '이것이 기대는' }} 리소스 <strong style="color: var(--text-primary);">{{ g.impact.list.length }}개</strong> ({{ g.impact.hops }}단계까지) — 「{{ g.impact.originName }}」
               <div v-for="h in impactByHop" :key="h.hop" class="mt-1"><span style="color: var(--text-muted);">{{ h.hop }}단계</span>
                 <button v-for="n in h.list" :key="n.id" type="button" class="chip" :title="`${n.type} · ${n.project}`" @click="pick(n.id)">{{ n.name }}</button>
               </div>

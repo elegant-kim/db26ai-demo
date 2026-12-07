@@ -104,7 +104,7 @@ export const useGraphStore = defineStore('graph', () => {
       for (const n of r.nodes) hopsById[n.id] = n.hops ?? 1
       const ids = new Set<string>([id, ...r.origin.map((n) => n.id), ...r.nodes.map((n) => n.id)])
       impact.value = { originId: id, originName: nodes.value[id]?.name ?? r.center.name, hops: r.hops, direction: r.direction, ids, hopsById, list: r.nodes }
-      log(`영향 범위 — 「${impact.value.originName}」 ${direction === 'in' ? '에 기대는 것' : '이 기대는 것'} (${r.hops}단계)`, r, r.nodes.length)
+      log(`영향 범위 「${impact.value.originName}」 — ${direction === 'in' ? '이것에 기대는 것' : '이것이 기대는 것'} (${r.hops}단계)`, r, r.nodes.length)
       lastError.value = null
     } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
   }

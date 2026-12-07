@@ -53,7 +53,7 @@ const etag = computed(() => d.doc?.etag ?? null)
         <SqlBlock v-if="d.updateResult?.sql_executed" :code="d.updateResult.sql_executed" label="UPDATE" max-height="140px" />
         <SqlBlock v-else-if="d.doc.sql_executed" :code="d.doc.sql_executed" label="조회 SQL" max-height="140px" />
       </div>
-      <p class="text-xs mt-3 mb-0" style="color: var(--text-muted);">예: creditLimit 을 바꿔 저장하면 admin.customers.cust_credit_limit 이 바뀝니다. _metadata.etag 를 옛 값으로 두고 저장하면 ETag 불일치로 거부됩니다.</p>
+      <p class="text-xs mt-3 mb-0" style="color: var(--text-muted);">예: creditLimit 값을 바꿔 저장하면 CUSTOMERS 표의 cust_credit_limit 열이 바뀝니다. _metadata.etag 를 옛 값으로 두고 저장하면 ETag 불일치로 거부됩니다.</p>
     </Card>
   </div>
 </template>

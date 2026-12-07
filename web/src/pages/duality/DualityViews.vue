@@ -35,7 +35,7 @@ const VALUES = [
       </div>
     </Card>
 
-    <Card title="뷰 생성 · 삭제 · 목록" subtitle="SH 스키마의 CUSTOMERS · PRODUCTS 위에 CUSTOMERS_DV · PRODUCTS_DV 를 만듭니다 (정의는 app/duality.py 의 DUALITY_VIEW_DDLS)">
+    <Card title="뷰 생성 · 삭제 · 목록" subtitle="SH 샘플 표 CUSTOMERS · PRODUCTS(앱 스키마에 복사해 둔 것) 위에 CUSTOMERS_DV · PRODUCTS_DV 를 만듭니다 (정의는 app/duality.py 의 DUALITY_VIEW_DDLS)">
       <template #actions>
         <span v-if="d.viewsLoaded" class="text-xs" style="color: var(--text-muted);">현재 {{ d.views.length }}개</span>
         <Badge v-for="v in d.views" :key="v.name" tone="positive">{{ v.name }}</Badge>
