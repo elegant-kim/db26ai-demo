@@ -525,7 +525,7 @@ class TestSlides:
         assert "text/html" in r.headers["content-type"] and "ORACLE_" not in r.text
 
 
-class TestGuideDocs:
+class TestGuideDocViewer:
     """매뉴얼 › 사용 설명서(2026-12-06) — 목록의 파일 번호, 원문의 그림 크기, /guide-img 정적 서빙. 문서 속 링크는 tests/test_guide_docs.py."""
 
     def test_성능관리_설명서와_파일_번호(self, client):
