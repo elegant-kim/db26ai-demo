@@ -978,6 +978,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - **한 일**: `app/agent.py` — 이름 한 벌을 `team_names(접두어)` 로 만들어 `DEMO`(샘플) · `PYTEST`(테스트 전용) 둘을 두고, 만들기 · 지우기(`create_demo_team` · `drop_demo_team` · `demo_team_plsql`)가 이름 한 벌을 받는다(기본 DEMO — 화면은 그대로). API — `POST /api/agent/demo-team` 에 `test: true`, `DELETE /api/agent/demo-team?test=true`. 테스트(`tests/test_api_smoke.py` `TestAgent`)는 PYTEST 한 벌을 만들고 · 한 번 돌리고 · 지운다(중간에 실패해도 fixture 가 지운다). 마지막 테스트가 PYTEST_ 객체가 하나도 남지 않았는지 · 그 팀의 이력이 0 인지(확인 창이 말하는 동작) · 샘플 팀이 그대로 있고 그 이력이 줄지 않았는지 본다. 클래스 범위 fixture 는 `@classmethod`(pytest 9 가 인스턴스 메서드를 경고한다).
 - **확인**: TestAgent 3 통과(pytest 9 의 폐기 예정 경고를 오류로 돌려도 통과) — 전후로 샘플 팀 이력 1 → 1 · 팀 · 에이전트 · 태스크 · 툴이 DEMO 넷 그대로. 전체 pytest 462 통과(2분 39초) — 그 전후로도 샘플 팀 이력 1 → 1, 남은 객체는 DEMO 넷뿐 · ruff. API 명세서는 `scripts/gen_api_doc.py` 로 다시 만들었다(Agent 줄만 바뀜). CLAUDE.md ⑦ API 줄 · 개발노하우 3.4 · 사용자 가이드 7절 Agent History 줄을 고쳤다.
 - **되살릴 수 없는 것**: 이미 지워진 샘플 팀의 실행 이력. 질문 · 답 · 걸린 시간은 NL2SQL 「이력」(source RUN_TEAM)에 남아 있다.
+- **운영 배포**(같은 날, 5c4dffa): `/opt/db26ai/deploy.sh` · health OK · VM HEAD 5c4dffa · VM 의 Agent 정의 API 에 팀은 샘플 팀 하나 · 바깥 HTTPS 401(basic_auth).
 
 ## 4-26. PoC 1-D 저장 질문 프리셋 (2026-09-29, Fable 5.1)
 
