@@ -325,6 +325,7 @@ scripts/deploy.sh
 3. 청킹: `DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS` 시도 → 실패 시 Python 청킹 (500자, 50 overlap)
 4. 본문 일괄 INSERT 후 **DB 안에서 `UPDATE doc_chunks SET embedding = VECTOR_EMBEDDING(model USING chunk_text)` 20청크씩**(진행률 SSE).
    2026-09-08 실측 180청크: UPDATE ~200ms/행 · UTL_TO_EMBEDDINGS 197 · 파이썬 루프 340 — DB 안 UPDATE 가 가장 빠르다. 외부 API 소스는 청크별 루프.
+   (이 수치는 옛 Free Trial DB 의 것이다. 회사 ADB 에서 2026-12-09 실측은 청크당 약 0.7초 — 252청크 업로드 전체 191초 · 188청크 150초. 원인은 가리지 않았다)
    **임베딩 실패 건수와 첫 오류를 응답에 실어 보낸다**(성공 카운트는 `COUNT(embedding IS NOT NULL)` 실측)
 5. 인덱싱: HNSW 는 자동, Hybrid Vector Index 가 있으면 `CTX_DDL.SYNC_INDEX` (새 청크를 인덱스 안에서 다시 임베딩 — 청크 × ~200ms 가 여기 보인다) → 'indexed'
 
@@ -438,6 +439,11 @@ E5_BASE 5.2초 / E5_SMALL 1.1초, 2회차부터 20~40ms. 풀이 max=5라 데모 
 `embedding VECTOR` 컬럼은 차원 무제약이지만 **HNSW 인덱스가 첫 데이터의 차원으로 고정**된다.
 차원이 다른 벡터를 넣으면 `ORA-51932: Mismatched dimension count`.
 → 순서: 기존 청크 삭제 → `DROP INDEX doc_chunks_hnsw_idx` → 새 모델로 재적재 → 인덱스 재생성.
+
+### DB 를 이관·복원한 뒤에는 HNSW 인덱스를 다시 만든다 (ORA-04020, 2026-12-09 실측)
+2026-10-11 Data Pump 로 넘어온 `doc_chunks_hnsw_idx` 는 검색은 되는데 **벡터를 쓰는 UPDATE·INSERT 를 전부 거부**했다
+(`ORA-04020: deadlock detected … HNSW_SHARED_JOURNAL_CHANGE_LOG`) — 업로드가 청크만 넣고 임베딩 0건으로 끝난다. 이관 뒤 두 달간 업로드가 한 번도 성공하지 않았다.
+→ `DROP INDEX doc_chunks_hnsw_idx` 후 `HNSW_DDL` 로 다시 만든다(문서·청크는 그대로). 이관 뒤 점검은 업로드 한 건까지.
 
 ### SQL/PGQ: GRAPH_TABLE() 안에서 집계함수 불가
 `COLUMNS` 절에 `COUNT`/`SUM`을 쓰면 `ORA-49011`. 원시 행을 투영하고 **바깥에서 집계**한다.
