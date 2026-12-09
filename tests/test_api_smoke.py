@@ -421,8 +421,10 @@ class TestVectorIndexPaths:
     def test_실행계획_술어_유무로_HNSW_사용이_갈린다(self, client):
         d = client.post("/api/vector/explain-plan").json()
         assert d.get("success"), d.get("error")
-        assert d["before"]["uses_index"] is False and "FULL" in d["before"]["access"], d["before"]["access"]
-        assert d["after"]["uses_index"] is True and "HNSW" in d["after"]["access"], d["after"]["access"]
+        # 술어가 붙은 쪽은 표 전체를 읽는다 — 전체 읽기뿐이거나(2026-09, 180청크), 전체를 읽어 거른 뒤 인덱스(PRE-FILTER, 2026-12-09 620청크)
+        b, a = d["before"], d["after"]
+        assert b["full_scan"] is True and (b["uses_index"] is False or b["prefilter"] is True), b["plan_text"]
+        assert a["uses_index"] is True and "HNSW" in a["access"] and not a["prefilter"] and not a["full_scan"], a["plan_text"]
 
     @pytest.mark.parametrize("mode", ["vector", "keyword", "hybrid", "hvi"])
     def test_문서를_고르면_그_문서의_조각만_온다(self, client, mode):

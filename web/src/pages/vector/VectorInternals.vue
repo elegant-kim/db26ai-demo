@@ -92,7 +92,7 @@ const KINDS = [{ k: 'def', label: '컬럼 정의', hint: 'USER_TAB_COLUMNS' }, {
       </template>
     </Card>
 
-    <Card title="벡터 검색 실행계획 — 술어 하나가 인덱스를 죽인다" subtitle="같은 검색을 두 가지로 EXPLAIN: 2026-09-08 까지 앱이 돌리던 SQL(WHERE embedding IS NOT NULL) 과 지금 SQL. HNSW 인덱스를 타는 쪽은 하나뿐이다">
+    <Card title="벡터 검색 실행계획 — 술어 하나가 계획을 바꾼다" subtitle="같은 검색을 두 가지로 EXPLAIN: 2026-09-08 까지 앱이 돌리던 SQL(WHERE embedding IS NOT NULL) 과 지금 SQL. 술어가 붙은 쪽은 표 전체를 읽는다">
       <template #actions><Button size="sm" :busy="v.planBusy" @click="v.loadPlan()">실행계획 조회</Button></template>
       <div v-if="v.plan" class="flex flex-col gap-2">
         <div v-if="v.plan.error" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ v.plan.error }}</div>
@@ -102,7 +102,8 @@ const KINDS = [{ k: 'def', label: '컬럼 정의', hint: 'USER_TAB_COLUMNS' }, {
           <template #left>
             <SqlBlock :code="v.plan.before.target_sql" label="EXPLAIN PLAN FOR" max-height="200px" />
             <SqlBlock class="mt-2" :code="v.plan.before.plan_text" lang="text" label="실행 계획" max-height="360px" />
-            <p class="text-xs mt-2 mb-0 px-2.5 py-1.5 rounded" style="background: var(--accent-warm-soft); color: var(--text-secondary);">벡터 컬럼에 술어가 붙으면 옵티마이저가 HNSW 를 버리고 전체를 훑는다. NULL 임베딩은 어차피 인덱스에 없어서 이 술어는 필요도 없었다. 수동 하이브리드(가중합 ORDER BY)도 이 길이다.</p>
+            <p v-if="v.plan.before.prefilter" class="text-xs mt-2 mb-0 px-2.5 py-1.5 rounded" style="background: var(--accent-warm-soft); color: var(--text-secondary);">HNSW SCAN PRE-FILTER — 술어 때문에 표 전체를 먼저 읽어 거른 뒤(TABLE ACCESS FULL · HASH JOIN) 인덱스를 본다. 오른쪽보다 계획이 네 줄 길다. 조각이 180개이던 2026-09 에는 같은 SQL 이 인덱스를 아예 타지 않았다(TABLE ACCESS FULL) — 어느 쪽이 될지는 옵티마이저가 그때의 통계로 정한다. NULL 임베딩은 어차피 인덱스에 없어서 이 술어는 필요도 없었다.</p>
+            <p v-else class="text-xs mt-2 mb-0 px-2.5 py-1.5 rounded" style="background: var(--accent-warm-soft); color: var(--text-secondary);">벡터 컬럼에 술어가 붙으면 옵티마이저가 HNSW 를 버리고 전체를 훑는다. NULL 임베딩은 어차피 인덱스에 없어서 이 술어는 필요도 없었다. 수동 하이브리드(가중합 ORDER BY)도 이 길이다.</p>
           </template>
           <template #right>
             <SqlBlock :code="v.plan.after.target_sql" label="EXPLAIN PLAN FOR" max-height="200px" />

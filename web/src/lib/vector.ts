@@ -58,7 +58,8 @@ export interface TableAction { success: boolean; tables?: { table: string; statu
 export interface EmbeddingConfig { success: boolean; source: 'database' | 'external'; model: string; external_api_url?: string; external_api_key_set?: boolean; message?: string; error?: string }
 export interface OnnxModel { model_name: string; mining_function: string; algorithm: string; creation_date: string }
 export interface OnnxTest { success: boolean; model_name: string; sample_text?: string; sql_executed?: string; dimensions?: number; vector_preview?: string; processing_ms?: number; error?: string }
-export interface PlanSide { target_sql: string; plan_text: string; access?: string; uses_index?: boolean }
+/** prefilter = 전체를 읽어 거른 뒤 인덱스(HNSW SCAN PRE-FILTER) · full_scan = 계획 안에 표 전체 읽기가 있다 */
+export interface PlanSide { target_sql: string; plan_text: string; access?: string; uses_index?: boolean; prefilter?: boolean; full_scan?: boolean }
 /** 2026-09-08 까지의 SQL(before: WHERE embedding IS NOT NULL) vs 지금(after) — 술어 하나가 HNSW 를 죽였다. after 만 VECTOR INDEX HNSW SCAN */
 export interface HybridIndexStatus { success: boolean; exists: boolean; index_name: string; status?: string | null; ctx_status?: string | null; parameters?: string | null; indexed_chunks?: number | null; legacy_text_index: boolean; model: string; create_sql: string; error?: string }
 export interface HybridIndexCreate { success: boolean; skipped?: boolean; message?: string; error?: string; elapsed_ms?: number; steps?: { sql: string; note: string; duration_ms?: number }[]; status?: HybridIndexStatus }

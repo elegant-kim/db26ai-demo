@@ -2008,7 +2008,11 @@ async def _explain(cursor, target_sql: str) -> dict:
     ops = [ln.split("|")[2].strip() for ln in lines if ln.count("|") >= 3 and "Operation" not in ln]
     uses_index = any("VECTOR INDEX" in o for o in ops)
     access = next((o for o in ops if "VECTOR INDEX" in o), None) or next((o for o in ops if "TABLE ACCESS FULL" in o), None) or next((o for o in ops if "TABLE ACCESS" in o), "")
-    return {"target_sql": target_sql, "plan_text": "\n".join(lines), "plan_lines": lines, "access": access, "uses_index": uses_index}
+    # 술어가 붙은 계획은 두 모양이 있다 — 전체 읽기(TABLE ACCESS FULL), 또는 전체를 읽어 거른 뒤 인덱스(HNSW SCAN PRE-FILTER)
+    prefilter = any("PRE-FILTER" in o for o in ops)
+    full_scan = any("TABLE ACCESS" in o and "FULL" in o for o in ops)
+    return {"target_sql": target_sql, "plan_text": "\n".join(lines), "plan_lines": lines, "access": access, "uses_index": uses_index,
+            "prefilter": prefilter, "full_scan": full_scan}
 
 
 async def query_explain_plan(pool) -> dict:
@@ -2017,6 +2021,10 @@ async def query_explain_plan(pool) -> dict:
     실측(이 ADB 23.26, 180청크): `WHERE embedding IS NOT NULL` 이 붙으면 FETCH APPROX FIRST 여도 TABLE ACCESS FULL 이고,
     술어를 빼면 FETCH FIRST 든 APPROX 든 VECTOR INDEX HNSW SCAN 이다. 즉 이 앱에서 인덱스를 죽인 것은 정확/근사 선택이 아니라
     **술어 하나**였다. 그래서 카드는 "정확 vs 근사"가 아니라 "술어 있음 vs 없음"을 보여준다. 검색은 의도를 명시하려고 APPROX 를 쓴다.
+
+    2026-12-09 다시 실측(HNSW 인덱스를 다시 만들고 조각이 620개가 된 뒤): 같은 술어의 계획이 `VECTOR INDEX HNSW SCAN PRE-FILTER`
+    (표 전체를 읽어 거른 뒤 인덱스)로 바뀌었다 — 인덱스를 타긴 하지만 전체 읽기가 여전히 계획 안에 있다. `WHERE doc_id = :id` 는 TABLE ACCESS FULL.
+    어느 모양이 될지는 옵티마이저가 그때의 통계로 정한다(바뀐 까닭은 확인하지 못했다). 응답의 `prefilter` · `full_scan` 이 그 둘을 가른다.
     """
     model_name = settings.EMBEDDING_MODEL
     before_sql = _PLAN_TEMPLATE.format(model=model_name, where="\nWHERE embedding IS NOT NULL", approx="")

@@ -53,7 +53,7 @@ const vizDatasets = computed(() => {
         <div v-if="!msg.errorText && (msg.rewrite || msg.rerank || msg.docName)" class="search-steps rounded-md px-3 py-2.5 flex flex-col gap-1.5 text-xs" style="background: var(--bg-surface); border: 1px solid var(--border-default); color: var(--text-secondary);">
           <div v-if="msg.rewrite" class="flex items-start gap-2">
             <Wand2 :size="14" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--accent-primary);" />
-            <div v-if="msg.rewrite.rewritten" class="min-w-0"><span class="font-semibold" style="color: var(--text-primary);">질문 다듬기</span> — 원래 질문과 이 문장, 둘로 찾아 순위를 합쳤다: <span style="color: var(--text-primary);">「{{ msg.rewrite.rewritten }}」</span><template v-if="msg.chunks?.length"> · 다듬은 문장만 찾아낸 조각 {{ addedByRewrite }}개</template> <span style="color: var(--text-muted);">({{ fmtMs(msg.rewrite.elapsed_ms) }} · 답변은 원래 질문에 한다)</span></div>
+            <div v-if="msg.rewrite.rewritten" class="min-w-0"><span class="font-semibold" style="color: var(--text-primary);">질문 다듬기</span> — 원래 질문과 이 문장, 둘로 찾아 순위를 합쳤다: <span style="color: var(--text-primary);">「{{ msg.rewrite.rewritten }}」</span><template v-if="msg.chunks?.length"> · 다듬은 문장만 찾아낸 조각 {{ addedByRewrite }}개</template> <span style="color: var(--text-muted);">({{ fmtMs(msg.rewrite.elapsed_ms) }}{{ msg.mode === 'compare' ? '' : ' · 답변은 원래 질문에 한다' }})</span></div>
             <div v-else class="min-w-0"><span class="font-semibold" style="color: var(--text-primary);">질문 다듬기 실패</span> — 원래 질문으로 찾았다. <span class="font-mono break-all" style="color: var(--text-muted);">{{ msg.rewrite.error }}</span></div>
           </div>
           <div v-if="msg.docName" class="flex items-start gap-2">
