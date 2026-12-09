@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.database import get_pool
+from app.redact import redact
 from app.vector_search import (
     compare_search,
     create_hybrid_index,
@@ -41,6 +42,9 @@ from app.vector_search import (
     query_table_data,
     query_table_definition,
     query_table_indexes,
+    rerank_candidates,
+    rerank_chunks,
+    rewrite_query,
     test_onnx_model,
     upload_document,
     vector_search,
@@ -59,6 +63,9 @@ class VectorSearchRequest(BaseModel):
     top_k: int = 5
     profile_name: str = ""
     provider: str = ""
+    rewrite: bool = False          # 질문 다듬기 — LLM 이 질문을 문서 말투로 바꾼 뒤 찾는다
+    rerank: bool = False           # 재정렬 — 후보(10~20개)를 LLM 이 top_k 개로 다시 고른다. compare 에서는 쓰지 않는다
+    doc_id: int | None = None      # 문서 고르기 — 그 문서의 조각만
 
 
 class EmbeddingInfoRequest(BaseModel):
@@ -67,8 +74,8 @@ class EmbeddingInfoRequest(BaseModel):
 
 
 @router.post("/upload")
-async def vector_upload(file: UploadFile = File(...)):
-    """PDF 파일 업로드 -> SSE 스트리밍으로 실시간 진행 상황 전달"""
+async def vector_upload(file: UploadFile = File(...), chunker: str = Form("python")):
+    """PDF 파일 업로드 -> SSE 스트리밍으로 실시간 진행 상황 전달. chunker = python(기본, 앱이 자른다) 또는 db(UTL_TO_CHUNKS)"""
     pool = await get_pool()
     if pool is None:
         return JSONResponse(
@@ -108,7 +115,7 @@ async def vector_upload(file: UploadFile = File(...)):
 
         async def run_pipeline():
             try:
-                await upload_document(pool, tmp, fname, progress_callback=on_progress)
+                await upload_document(pool, tmp, fname, progress_callback=on_progress, chunker=chunker)
             except Exception as e:
                 await queue.put(("error", {"message": str(e)}))
             finally:
@@ -134,7 +141,7 @@ async def vector_upload(file: UploadFile = File(...)):
 
 @router.post("/search")
 async def vector_search_endpoint(req: VectorSearchRequest):
-    """벡터 유사도 검색 / 키워드 검색 / 비교 검색"""
+    """의미 · 키워드 · 수동 하이브리드 · 하이브리드 인덱스 · 비교 검색 + RAG 답변. 선택: 질문 다듬기(rewrite) · 재정렬(rerank) · 문서 고르기(doc_id)"""
     pool = await get_pool()
     if pool is None:
         return JSONResponse(
@@ -143,30 +150,63 @@ async def vector_search_endpoint(req: VectorSearchRequest):
         )
 
     start = time.time()
+    top_k = max(1, min(20, req.top_k))
+    provider = req.provider or None
+    timing = {}
     try:
+        # 1) 질문 다듬기 — 실패하면 원래 질문으로 찾는다(까닭은 응답에)
+        query_used = req.query
+        rewrite_info = None
+        if req.rewrite:
+            rewrite_info = await rewrite_query(req.query, provider=provider)
+            timing["rewrite_ms"] = rewrite_info["elapsed_ms"]
+            if rewrite_info.get("rewritten"):
+                query_used = rewrite_info["rewritten"]
+
+        t_search = time.time()
         if req.mode == "compare":
-            result = await compare_search(pool, req.query, req.top_k)
+            result = await compare_search(pool, query_used, top_k, req.doc_id)
             elapsed_ms = int((time.time() - start) * 1000)
-            return {
+            out = {
                 "success": True,
                 "mode": "compare",
                 "keyword_results": result["keyword_results"],
                 "vector_results": result["vector_results"],
                 "elapsed_ms": elapsed_ms,
+                "query_used": query_used,
+                "doc_id": req.doc_id,
             }
-        elif req.mode == "hybrid":
-            search_result = await hybrid_search(pool, req.query, req.top_k)
-        elif req.mode == "hvi":
-            search_result = await hybrid_index_search(pool, req.query, req.top_k)
-        elif req.mode == "keyword":
-            search_result = await keyword_search(pool, req.query, req.top_k)
-        else:
-            search_result = await vector_search(pool, req.query, req.top_k)
+            if rewrite_info:
+                out["rewrite"] = rewrite_info
+            return out
 
-        # RAG 답변 생성 (외부 LLM API 사용)
+        # 2) 검색 — 재정렬을 켜면 후보를 넉넉히 가져온다
+        use_rerank = req.rerank
+        n_fetch = rerank_candidates(top_k) if use_rerank else top_k
+        if req.mode == "hybrid":
+            search_result = await hybrid_search(pool, query_used, n_fetch, doc_id=req.doc_id)
+        elif req.mode == "hvi":
+            search_result = await hybrid_index_search(pool, query_used, n_fetch, doc_id=req.doc_id)
+        elif req.mode == "keyword":
+            search_result = await keyword_search(pool, query_used, n_fetch, req.doc_id)
+        else:
+            search_result = await vector_search(pool, query_used, n_fetch, req.doc_id)
+        timing["search_ms"] = int((time.time() - t_search) * 1000)
+        chunks = search_result["chunks"]
+
+        # 3) 재정렬 — 사용자가 물은 말(원래 질문)로 고른다. 실패하면 검색 순서 그대로
+        rerank_info = None
+        if use_rerank and chunks:
+            rerank_info = await rerank_chunks(req.query, chunks, keep=top_k, provider=provider)
+            chunks = rerank_info.pop("chunks")
+            timing["rerank_ms"] = rerank_info["elapsed_ms"]
+
+        # 4) RAG 답변 생성 — 원래 질문에 답한다
         answer = ""
-        if search_result["chunks"]:
-            answer = await generate_rag_answer(req.query, search_result["chunks"], provider=req.provider or None)
+        if chunks:
+            t_answer = time.time()
+            answer = await generate_rag_answer(req.query, chunks, provider=provider)
+            timing["answer_ms"] = int((time.time() - t_answer) * 1000)
 
         elapsed_ms = int((time.time() - start) * 1000)
 
@@ -174,11 +214,18 @@ async def vector_search_endpoint(req: VectorSearchRequest):
             "success": True,
             "mode": req.mode,
             "answer": answer,
-            "chunks": search_result["chunks"],
-            "match_count": search_result["match_count"],
+            "chunks": chunks,
+            "match_count": len(chunks),
             "sql_executed": search_result["sql_executed"],
             "elapsed_ms": elapsed_ms,
+            "query_used": query_used,
+            "doc_id": req.doc_id,
+            "timing": timing,
         }
+        if rewrite_info:
+            result_data["rewrite"] = rewrite_info
+        if rerank_info:
+            result_data["rerank"] = rerank_info
         if req.mode == "hvi":
             result_data["fusion"] = search_result.get("fusion")
             result_data["scorer"] = search_result.get("scorer")
@@ -194,6 +241,7 @@ async def vector_search_endpoint(req: VectorSearchRequest):
 
     except Exception as e:
         elapsed_ms = int((time.time() - start) * 1000)
+        logger.warning("[search] 실패(mode=%s): %s", req.mode, (redact(str(e)).splitlines() or ["?"])[0][:200])
         return JSONResponse(
             status_code=500,
             content={"success": False, "error": str(e), "elapsed_ms": elapsed_ms},

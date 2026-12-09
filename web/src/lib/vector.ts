@@ -9,12 +9,16 @@ export const SEARCH_MODES: { value: SearchMode; label: string; hint: string }[] 
   { value: 'vector', label: '의미 검색', hint: 'VECTOR_DISTANCE — 단어가 달라도 뜻이 비슷하면 찾는다' },
   { value: 'compare', label: '비교', hint: '키워드 vs 의미 검색을 나란히' },
   { value: 'hybrid', label: '수동 하이브리드', hint: 'CONTAINS + VECTOR_DISTANCE 를 한 SQL 에서 직접 가중합 — 23ai 어디서나 되는 방식' },
-  { value: 'hvi', label: 'Hybrid Vector Index (26ai)', hint: 'CREATE HYBRID VECTOR INDEX 하나 + DBMS_HYBRID_VECTOR.SEARCH — 텍스트·벡터 융합을 DB 가 한다' },
+  { value: 'hvi', label: 'Hybrid Vector Index (26ai)', hint: 'CREATE HYBRID VECTOR INDEX 하나 + DBMS_HYBRID_VECTOR.SEARCH — 텍스트·벡터 융합을 DB 가 한다(순위 융합 RRF)' },
 ]
 /** 환경 탭 「이 문장을 벡터로」 기본 문장 — 관객이 방금 본 화면 문구라서 결과가 낯설지 않다 */
 export const ENV_EMBED_SAMPLE = '보험금 청구 절차는 어떻게 되나요?'
 
 export const LOADING_STEPS = ['질문 임베딩 중…', '벡터 유사도 검색 중…', '참조 문서 수집 중…', 'RAG 답변 생성 중…']
+/** 「질문 다듬기」 · 「재정렬」 을 켠 검색의 진행 문구 — 켠 단계만 끼워 넣는다 */
+export const loadingSteps = (rewrite: boolean, rerank: boolean) => [
+  ...(rewrite ? ['질문 다듬는 중… (LLM)'] : []), '질문 임베딩 중…', '검색 중…', ...(rerank ? ['후보를 다시 고르는 중… (LLM)'] : []), 'RAG 답변 생성 중…',
+]
 export const EXAMPLE_QUESTIONS = [
   '자동차 사고 시 보험금 청구 절차는 어떻게 되나요?', '음주운전 사고도 보험 보상이 되나요?', '피보험자에 보상하지 않는 경우는 어떤 경우인가?',
   '카드 분실 시 부정사용 책임은 누구에게 있나요?', '카드 연회비 반환 조건은 무엇인가요?', '결제대금 이의제기 절차와 기한을 알려주세요',
@@ -22,7 +26,14 @@ export const EXAMPLE_QUESTIONS = [
   '인덱스를 효율적으로 사용하려면 SQL 을 어떻게 작성해야 하나요?',
 ]
 
-export interface Chunk { chunk_id?: number; chunk_text: string; source_file: string; page_num: number; similarity: number | null; keyword_score?: number; hybrid_score?: number }
+/** rank_before = 재정렬 전에 검색이 매긴 순위(재정렬을 켰을 때만) */
+export interface Chunk { chunk_id?: number; chunk_text: string; source_file: string; page_num: number; similarity: number | null; keyword_score?: number; hybrid_score?: number; rank_before?: number }
+/** 질문 다듬기 — rewritten 이 없으면 실패해서 원래 질문으로 찾은 것(error 에 까닭) */
+export interface RewriteInfo { original: string; rewritten: string | null; elapsed_ms: number; error?: string }
+/** 재정렬 — 후보 candidates 개 중 LLM 이 고른 번호 picked, 덜 골라 검색 순서로 채운 수 filled. error 면 검색 순서 그대로 */
+export interface RerankInfo { candidates: number; picked: number[]; filled: number; elapsed_ms: number; error?: string }
+export interface SearchTiming { rewrite_ms?: number; search_ms?: number; rerank_ms?: number; answer_ms?: number }
+export interface SearchOptions { provider?: string; rewrite?: boolean; rerank?: boolean; doc_id?: number | null }
 export interface SideResult { chunks: Chunk[]; match_count: number; sql_executed: string; elapsed_ms: number }
 export interface SearchResponse {
   success: boolean; mode: SearchMode; error?: string
@@ -30,6 +41,7 @@ export interface SearchResponse {
   vector_weight?: number; keyword_weight?: number; hybrid_fallback?: boolean; hybrid_note?: string
   fusion?: string; scorer?: string; contains_query?: string
   keyword_results?: SideResult; vector_results?: SideResult
+  query_used?: string; doc_id?: number | null; rewrite?: RewriteInfo; rerank?: RerankInfo; timing?: SearchTiming
 }
 export interface EmbeddingInfo { success: boolean; input_text?: string; model?: string; source?: string; dimensions?: number; processing_ms?: number; vector_preview?: string; error?: string }
 export interface IndexInfo {
@@ -59,10 +71,12 @@ export interface HybridInternals {
 }
 export interface ExplainPlan { success: boolean; before?: PlanSide; after?: PlanSide; target_sql?: string; explain_sql?: string; plan_text?: string; error?: string }
 export interface UploadDone { doc_id?: number; filename: string; chunks_count: number; embedded_count?: number; not_embedded_count?: number; pages_count?: number; total_ms: number; warning?: string }
+export type Chunker = 'python' | 'db'
+export interface UploadProgress { current: number; total: number; percent: number; embedded?: number; failed?: number }
 export interface PipelineStep { step: number; label: string; status: 'pending' | 'running' | 'done'; detail?: string; duration_ms?: number; sql?: string; sample?: any }
 
-export const search = (query: string, mode: SearchMode, top_k: number, provider: string) =>
-  api.post<SearchResponse>('/api/vector/search', { query, mode, top_k, provider: provider || '' }).then((r) => r.data)
+export const search = (query: string, mode: SearchMode, top_k: number, o: SearchOptions = {}) =>
+  api.post<SearchResponse>('/api/vector/search', { query, mode, top_k, provider: o.provider || '', rewrite: !!o.rewrite, rerank: !!o.rerank, doc_id: o.doc_id ?? null }).then((r) => r.data)
 export const getEmbeddingInfo = (text: string) => api.post<EmbeddingInfo>('/api/vector/embedding-info', { text }).then((r) => r.data)
 export const getIndexInfo = () => api.get<IndexInfo>('/api/vector/index-info').then((r) => r.data)
 export const getVisualization = (query: string, matched_chunk_ids: number[]) => api.post<VizData>('/api/vector/visualize', { query, matched_chunk_ids }).then((r) => r.data)

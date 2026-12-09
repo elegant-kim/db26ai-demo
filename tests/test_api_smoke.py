@@ -424,6 +424,39 @@ class TestVectorIndexPaths:
         assert d["before"]["uses_index"] is False and "FULL" in d["before"]["access"], d["before"]["access"]
         assert d["after"]["uses_index"] is True and "HNSW" in d["after"]["access"], d["after"]["access"]
 
+    @pytest.mark.parametrize("mode", ["vector", "keyword", "hybrid", "hvi"])
+    def test_문서를_고르면_그_문서의_조각만_온다(self, client, mode):
+        """2026-12-09 — 문서 고르기(doc_id). 네 방식 모두 고른 문서의 조각만 돌려준다."""
+        docs = [d for d in client.get("/api/vector/documents").json()["documents"] if d["status"] == "indexed" and d["chunks_count"]]
+        if len(docs) < 2:
+            pytest.skip("문서가 둘 이상이어야 가려진 것을 볼 수 있다")
+        if mode == "hvi" and not client.get("/api/vector/hybrid-index").json().get("exists"):
+            pytest.skip("Hybrid Vector Index 없음")
+        for doc in docs[:2]:
+            d = client.post("/api/vector/search", json={"query": "회사는 어떤 경우에 책임을 지나요", "mode": mode, "top_k": 5, "doc_id": doc["doc_id"]}, timeout=180).json()
+            assert d.get("success"), d.get("error")
+            assert d["doc_id"] == doc["doc_id"]
+            assert {c["source_file"] for c in d["chunks"]} <= {doc["filename"]}, f"{mode}: 다른 문서의 조각이 섞였다"
+
+    def test_질문_다듬기와_재정렬을_켜면_과정이_응답에_실린다(self, client):
+        """2026-12-09 — LLM 을 두 번 더 부른다. 실패해도 검색은 원래 질문 · 원래 순서로 끝나야 한다(error 에 까닭)."""
+        d = client.post("/api/vector/search", json={"query": "인덱스를 잘 타게 하려면 SQL 을 어떻게 써야 해?", "mode": "vector", "top_k": 3,
+                                                    "rewrite": True, "rerank": True}, timeout=240).json()
+        assert d.get("success"), d.get("error")
+        rw, rr = d["rewrite"], d["rerank"]
+        assert rw["original"] and (rw["rewritten"] or rw.get("error"))
+        assert d["query_used"] == (rw["rewritten"] or rw["original"])
+        assert rr["candidates"] >= 3 and len(d["chunks"]) == 3
+        assert all(1 <= c["rank_before"] <= rr["candidates"] for c in d["chunks"])
+        if not rr.get("error"):
+            assert [c["rank_before"] for c in d["chunks"]][:len(rr["picked"])] == rr["picked"]
+        assert {"rewrite_ms", "search_ms", "rerank_ms", "answer_ms"} <= set(d["timing"])
+
+    def test_스위치를_끄면_다듬기_재정렬이_없다(self, client):
+        d = client.post("/api/vector/search", json={"query": "인덱스 사용 지침", "mode": "vector", "top_k": 3}, timeout=180).json()
+        assert d.get("success") and "rewrite" not in d and "rerank" not in d and d["query_used"] == "인덱스 사용 지침"
+        assert all("rank_before" not in c for c in d["chunks"])
+
     def test_의미_검색_SQL_은_근사_검색이다(self, client):
         d = client.post("/api/vector/search", json={"query": "보험금 청구 절차", "mode": "vector", "top_k": 3}).json()
         assert d.get("success"), d.get("error")
@@ -439,6 +472,7 @@ class TestVectorIndexPaths:
         assert d["match_count"] > 0 and "DBMS_HYBRID_VECTOR.SEARCH" in d["sql_executed"]
         c = d["chunks"][0]
         assert {"hybrid_score", "similarity", "keyword_score"} <= set(c) and 0 < c["hybrid_score"] <= 1
+        assert d["scorer"] == "rrf", "채점은 순위 융합(RRF) — RSF 는 요청 개수에 따라 순위가 바뀌었다(2026-12-09)"
 
     def test_인덱스_정보의_차원은_실측값이다(self, client):
         """2026-09-09 보완 ⑤: vector_dimensions 가 설정 상수(768 하드코딩)였다 — 저장된 벡터의 VECTOR_DIMS 로 잰다."""

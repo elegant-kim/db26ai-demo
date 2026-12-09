@@ -7,9 +7,11 @@ import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
 import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import PipelineProgress from '@/components/demo/PipelineProgress.vue'
+import Segmented from '@/components/demo/Segmented.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import { fmtNum, fmtDateTime } from '@/lib/format'
 import { useVectorStore } from '@/stores/vector'
+import type { Chunker } from '@/lib/vector'
 
 const v = useVectorStore()
 const input = ref<HTMLInputElement | null>(null)
@@ -19,7 +21,15 @@ onMounted(() => { void v.loadDocs(); void v.loadConfig() })
 function pick(files: FileList | null) { const f = files?.[0]; if (f) void v.upload(f) }
 const steps = computed(() => v.pipeline.map((p) => ({ label: p.label, detail: p.detail, time: p.duration_ms ? `${fmtNum(p.duration_ms)}ms` : undefined })))
 const current = computed(() => (v.uploading ? v.currentStep : v.pipeline.length + 1))
-const barLabel = computed(() => (v.progress ? `${v.progress.current}/${v.progress.total} (${v.progress.percent}%)` : undefined))
+// 진행 숫자는 임베딩이 실제로 된 것 — 실패한 배치는 따로 적는다(예전에는 실패해도 숫자가 올라갔다)
+const barLabel = computed(() => {
+  const p = v.progress; if (!p) return undefined
+  return `${p.embedded ?? p.current}/${p.total} (${p.percent}%)` + (p.failed ? ` · 실패 ${p.failed}` : '')
+})
+const chunkerOptions = [
+  { value: 'python', label: '앱이 자른다', hint: '앱(Python)이 쪽마다 500자 · 겹침 50자로, 문장 · 줄 경계에서 자른다 — 기본' },
+  { value: 'db', label: 'DB 가 자른다', hint: 'DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 같은 크기로 DB 안에서 자른다' },
+]
 // 단계별 실행 내역 — 서버가 단계마다 실행한 SQL 과 결과 표본을 보낸다(2026-09-09 P2). 기본은 접힘, 라벨을 누르면 펼친다.
 const openStep = ref<Record<number, boolean>>({})
 const toggleStep = (n: number) => { openStep.value[n] = !openStep.value[n] }
@@ -29,8 +39,13 @@ const tone = (s: string) => (s === 'indexed' ? 'positive' : s === 'processing' ?
 
 <template>
   <div class="flex flex-col gap-5">
-    <Card title="PDF 업로드" subtitle="문서 등록 → 텍스트 추출(앱 · pdfplumber, 쪽 번호 보존) → 청크 분할(DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS) → 임베딩(DB 안 UPDATE … VECTOR_EMBEDDING, 20청크씩) → 인덱싱(HNSW 자동 · Hybrid Vector Index 동기화). 진행은 SSE 로 실시간" :icon="UploadCloud">
+    <Card title="PDF 업로드" subtitle="문서 등록 → 텍스트 추출(앱 · pdfplumber, 쪽 번호 보존) → 청크 분할(앱 또는 DB 의 UTL_TO_CHUNKS — 아래에서 고른다) → 임베딩(DB 안 UPDATE … VECTOR_EMBEDDING, 20청크씩) → 인덱싱(HNSW 자동 · Hybrid Vector Index 동기화). 진행은 SSE 로 실시간" :icon="UploadCloud">
       <div v-if="v.dimensionWarning" class="mb-3 px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">⚠ {{ v.dimensionWarning }}</div>
+      <div class="flex flex-wrap items-center gap-2 mb-3 text-xs" style="color: var(--text-secondary);">
+        <span class="font-medium">청킹</span>
+        <Segmented :model-value="v.chunker" :options="chunkerOptions" size="sm" @update:model-value="(c: string) => { if (!v.uploading) v.chunker = c as Chunker }" />
+        <span style="color: var(--text-muted);">{{ v.chunker === 'db' ? 'DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 문자 500 · 겹침 50, 쪽마다 한 번' : '쪽마다 500자 · 겹침 50자, 문장 · 줄 경계에서' }}</span>
+      </div>
       <div class="drop rounded-lg flex flex-col items-center justify-center gap-1.5 px-4 py-7 cursor-pointer text-center" :class="{ over, busy: v.uploading }"
         @click="!v.uploading && input?.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="over = false; !v.uploading && pick($event.dataTransfer?.files ?? null)">
         <UploadCloud :size="28" :stroke-width="1.5" style="color: var(--accent-primary);" />
@@ -40,7 +55,7 @@ const tone = (s: string) => (s === 'indexed' ? 'positive' : s === 'processing' ?
       </div>
       <div v-if="v.uploadError" class="mt-3 px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ v.uploadError }}</div>
       <div v-if="v.pipeline.length" class="mt-4 rounded-md p-4" style="background: var(--bg-surface); border: 1px solid var(--border-default);">
-        <PipelineProgress :title="v.uploading ? 'PDF 처리 파이프라인 실행 중' : '파이프라인 완료'" subtitle="추출만 앱에서, 청킹 · 임베딩 · 인덱싱은 DB 안에서" :steps="steps" :current="current"
+        <PipelineProgress :title="v.uploading ? 'PDF 처리 파이프라인 실행 중' : '파이프라인 완료'" subtitle="추출은 앱에서, 임베딩 · 인덱싱은 DB 안에서 (청킹은 고른 쪽)" :steps="steps" :current="current"
           :percent="v.ringPercent" :elapsed-sec="v.uploadElapsedSec" :bar-percent="v.uploading && v.currentStep === 4 && v.progress ? v.progress.percent : null" :bar-label="barLabel" />
 
         <!-- 단계별 실행 내역 — 어떤 SQL 이 돌았고 무엇이 나왔나 -->
@@ -57,7 +72,8 @@ const tone = (s: string) => (s === 'indexed' ? 'positive' : s === 'processing' ?
               <SqlBlock v-if="p.sql" :code="p.sql" :label="p.sql.startsWith('--') ? '이 단계는' : '실행된 SQL'" max-height="180px" />
               <!-- 3단계 표본: 청크가 어떻게 잘렸나 -->
               <template v-if="p.step === 3 && p.sample?.chunks">
-                <div class="text-xs" style="color: var(--text-secondary);">파라미터 max_chunk_size {{ p.sample.params?.max_chunk_size }} · overlap {{ p.sample.params?.overlap }} · DB 청킹 {{ p.sample.db_chunked_pages }}/{{ p.sample.pages }}쪽 · 앞 {{ p.sample.chunks.length }}청크 표본</div>
+                <div class="text-xs" style="color: var(--text-secondary);">{{ p.sample.chunker === 'db' ? `DB 가 자른 쪽 ${p.sample.db_chunked_pages}/${p.sample.pages}` : `앱이 자른 쪽 ${p.sample.pages}` }} · 최대 {{ p.sample.params?.max_chunk_size }}자 · 겹침 {{ p.sample.params?.overlap }}자 · 앞 {{ p.sample.chunks.length }}청크 표본</div>
+                <div v-if="p.sample.db_error" class="text-xs px-2.5 py-1.5 rounded" style="background: var(--accent-warm-soft); color: var(--text-primary);">DB 청킹이 실패한 쪽은 앱이 잘랐다 — <span class="font-mono break-all">{{ p.sample.db_error }}</span></div>
                 <div v-for="(c, i) in p.sample.chunks" :key="i" class="rounded-md px-3 py-2 text-xs" style="background: var(--bg-elevated); border: 1px solid var(--border-default);">
                   <div class="flex items-center gap-1.5 mb-1"><Badge tone="code">#{{ i + 1 }} · p.{{ c.page_num }}</Badge><span style="color: var(--text-muted);">{{ c.chars }}자</span></div>
                   <div class="whitespace-pre-wrap line-clamp-3" style="color: var(--text-primary);">{{ c.text }}</div>

@@ -4,11 +4,11 @@ import { computed, ref } from 'vue'
 import { errorMessage } from '@/lib/api'
 import { postSse } from '@/composables/useSse'
 import {
-  LOADING_STEPS, createTables, deleteDocument, deleteOnnx, dropTables, explainPlan, getEmbeddingConfig, getEmbeddingInfo, getIndexInfo,
+  loadingSteps, createTables, deleteDocument, deleteOnnx, dropTables, explainPlan, getEmbeddingConfig, getEmbeddingInfo, getIndexInfo,
   getOnnxModels, getVisualization, listDocuments, loadOnnxCloud, search, setEmbeddingConfig, tableData, tableDefinition, tableIndexes,
   testOnnx, uploadOnnxLocal,
-  type Chunk, type DocItem, type EmbeddingInfo, type ExplainPlan, type IndexInfo, type OnnxModel, type OnnxTest, type PipelineStep,
-  type SearchMode, type SideResult, type TableAction, type UploadDone, type VizData,
+  type Chunk, type Chunker, type DocItem, type EmbeddingInfo, type ExplainPlan, type IndexInfo, type OnnxModel, type OnnxTest, type PipelineStep,
+  type RerankInfo, type RewriteInfo, type SearchMode, type SearchTiming, type SideResult, type TableAction, type UploadDone, type UploadProgress, type VizData,
 } from '@/lib/vector'
 import type { Rows } from '@/lib/normalize'
 import type { ChatMessage } from '@/lib/types/chat'
@@ -31,6 +31,11 @@ export interface VectorMessage extends ChatMessage {
   fusion?: string | null
   scorer?: string | null
   containsQuery?: string | null
+  rewrite?: RewriteInfo | null
+  rerank?: RerankInfo | null
+  timing?: SearchTiming | null
+  docId?: number | null
+  docName?: string | null
   keywordResults?: SideResult | null
   vectorResults?: SideResult | null
   embeddingInfo?: EmbeddingInfo | null
@@ -115,7 +120,9 @@ export const useVectorStore = defineStore('vector', () => {
 
   const uploading = ref(false)
   const pipeline = ref<PipelineStep[]>([])
-  const progress = ref<{ current: number; total: number; percent: number } | null>(null)
+  const progress = ref<UploadProgress | null>(null)
+  /** 청킹을 누가 하나 — 기본은 앱(Python), 고르면 DB 의 UTL_TO_CHUNKS */
+  const chunker = ref<Chunker>('python')
   const uploadResult = ref<UploadDone | null>(null)
   const uploadError = ref<string | null>(null)
   const uploadElapsedSec = ref(0)
@@ -138,7 +145,7 @@ export const useVectorStore = defineStore('vector', () => {
     pipeline.value = PIPELINE.map((p) => ({ ...p }))
     const t0 = Date.now()
     const timer = window.setInterval(() => { uploadElapsedSec.value = Math.round((Date.now() - t0) / 1000) }, 1000)
-    const form = new FormData(); form.append('file', file)
+    const form = new FormData(); form.append('file', file); form.append('chunker', chunker.value)
     try {
       await postSse('/api/vector/upload', form, (type, data) => {
         if (type === 'step') {
@@ -205,6 +212,11 @@ export const useVectorStore = defineStore('vector', () => {
   const mode = ref<SearchMode>('vector')
   const topK = ref(5)
   const provider = ref('')
+  /** 질문 다듬기 · 재정렬 — LLM 을 한 번씩 더 부른다(약 2초 · 약 3.5초). 기본은 끔 — 끈 결과와 켠 결과를 견줘 보여 준다 */
+  const rewrite = ref(false)
+  const rerank = ref(false)
+  /** 문서 고르기 — null = 전체 문서 */
+  const docId = ref<number | null>(null)
   const input = ref('')
   const searching = ref(false)
   const messages = ref<VectorMessage[]>([])
@@ -222,14 +234,21 @@ export const useVectorStore = defineStore('vector', () => {
     if (!q || searching.value) return
     if (activeSession.value !== -1) activeSession.value = -1
     const m = mode.value
+    // 지운 문서가 골라져 있으면 전체로. 비교 모드는 재정렬을 하지 않는다(답변이 없다)
+    if (docId.value !== null && !docs.value.some((d) => d.doc_id === docId.value)) docId.value = null
+    const opts = { provider: provider.value, rewrite: rewrite.value, rerank: rerank.value && m !== 'compare', doc_id: docId.value }
+    const steps = loadingSteps(opts.rewrite, opts.rerank)
     push({ role: 'user', content: q })
     input.value = ''
-    const msg = push({ role: 'assistant', content: '', mode: m, query: q, loading: true, loadingText: LOADING_STEPS[0], extraBusy: '' })
+    const msg = push({ role: 'assistant', content: '', mode: m, query: q, loading: true, loadingText: steps[0], extraBusy: '', docId: docId.value,
+      docName: docId.value === null ? null : docs.value.find((d) => d.doc_id === docId.value)?.filename ?? null })
     searching.value = true
     let i = 0
-    const timer = window.setInterval(() => { i = (i + 1) % LOADING_STEPS.length; msg.loadingText = LOADING_STEPS[i] }, 1500)
+    // 단계 문구는 어림이다(서버가 단계를 알려 주지 않는다) — 끝 단계에서 멈춘다, 되돌아가지 않는다
+    const timer = window.setInterval(() => { i = Math.min(i + 1, steps.length - 1); msg.loadingText = steps[i] }, 1800)
     try {
-      const r = await search(q, m, topK.value, provider.value)
+      const r = await search(q, m, topK.value, opts)
+      msg.rewrite = r.rewrite ?? null; msg.rerank = r.rerank ?? null; msg.timing = r.timing ?? null
       if (!r.success) { msg.errorText = r.error || '검색에 실패했습니다.' }
       else if (m === 'compare') { msg.keywordResults = r.keyword_results ?? null; msg.vectorResults = r.vector_results ?? null; msg.elapsedMs = r.elapsed_ms ?? null }
       else {
@@ -245,11 +264,13 @@ export const useVectorStore = defineStore('vector', () => {
     const key = ({ embedding: 'embeddingInfo', index: 'indexInfo', keyword: 'keywordCompare', viz: 'viz' } as const)[kind]
     if (msg[key]) { (msg as any)[key] = null; return }
     msg.extraBusy = kind
+    // 다듬은 질문으로 찾았으면 임베딩 · 비교 · 시각화도 그 문장으로 — 실제로 검색한 것을 보여 준다
+    const used = msg.rewrite?.rewritten || msg.query || ''
     try {
-      if (kind === 'embedding') msg.embeddingInfo = await getEmbeddingInfo(msg.query ?? '')
+      if (kind === 'embedding') msg.embeddingInfo = await getEmbeddingInfo(used)
       else if (kind === 'index') msg.indexInfo = await getIndexInfo()
-      else if (kind === 'keyword') { const r = await search(msg.query ?? '', 'keyword', topK.value, ''); msg.keywordCompare = r.success ? { chunks: r.chunks ?? [], match_count: r.match_count ?? 0, sql_executed: r.sql_executed ?? '', elapsed_ms: r.elapsed_ms ?? 0 } : null; if (!r.success) system.toast(r.error || '키워드 검색 실패', 'error') }
-      else { const ids = (msg.chunks ?? []).map((c) => c.chunk_id).filter((x): x is number => typeof x === 'number'); const r = await getVisualization(msg.query ?? '', ids); if (r.success) msg.viz = r; else system.toast(r.error || '시각화 실패', 'error') }
+      else if (kind === 'keyword') { const r = await search(used, 'keyword', topK.value, { doc_id: msg.docId ?? null }); msg.keywordCompare = r.success ? { chunks: r.chunks ?? [], match_count: r.match_count ?? 0, sql_executed: r.sql_executed ?? '', elapsed_ms: r.elapsed_ms ?? 0 } : null; if (!r.success) system.toast(r.error || '키워드 검색 실패', 'error') }
+      else { const ids = (msg.chunks ?? []).map((c) => c.chunk_id).filter((x): x is number => typeof x === 'number'); const r = await getVisualization(used, ids); if (r.success) msg.viz = r; else system.toast(r.error || '시각화 실패', 'error') }
     } catch (e) { system.toast(errorMessage(e), 'error') } finally { msg.extraBusy = '' }
   }
   function saveSession() {
@@ -293,9 +314,9 @@ export const useVectorStore = defineStore('vector', () => {
 
   return {
     source, model, apiUrl, apiKeySet, onnxModels, indexInfo, configLoaded, configError, loadConfig, dimensionWarning, applySource, applyModel,
-    docs, docsLoaded, loadDocs, removeDoc, uploading, pipeline, progress, uploadResult, uploadError, uploadElapsedSec, currentStep, ringPercent, upload,
+    docs, docsLoaded, loadDocs, removeDoc, uploading, pipeline, progress, chunker, uploadResult, uploadError, uploadElapsedSec, currentStep, ringPercent, upload,
     tableAction, tableBusy, manageTables, resetStore, inspectTarget, inspect, inspectBusy, runInspect, plan, planBusy, loadPlan,
-    mode, topK, provider, input, searching, messages, sessions, activeSession, visibleMessages, sourceLabel, send, toggleExtra, saveSession, switchSession, removeSession, clearCurrent,
+    mode, topK, provider, rewrite, rerank, docId, input, searching, messages, sessions, activeSession, visibleMessages, sourceLabel, send, toggleExtra, saveSession, switchSession, removeSession, clearCurrent,
     onnxTest, onnxBusy, onnxLocalResult, onnxCloudResult, refreshOnnx, testModel, deleteModel, uploadLocal, loadCloud,
     hvi, hviBusy, hviResult, loadHvi, createHvi,
     envEmbedText, envEmbed, envEmbedBusy, testEmbed,

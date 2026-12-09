@@ -16,12 +16,14 @@ const long = computed(() => (props.chunk.chunk_text || '').length > 260)
     <div class="flex flex-wrap items-center gap-1.5">
       <span v-if="rank" class="text-[11px] font-semibold w-5 h-5 rounded-full inline-flex items-center justify-center" style="background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border-default);">{{ rank }}</span>
       <Badge tone="code">{{ chunk.source_file }} p.{{ chunk.page_num }}</Badge>
+      <Badge v-if="chunk.rank_before != null && rank" :tone="chunk.rank_before !== rank ? 'warm' : 'default'" :title="`재정렬 전 검색 순위 ${chunk.rank_before}위`">검색 {{ chunk.rank_before }}위{{ chunk.rank_before !== rank ? ` → ${rank}위` : '' }}</Badge>
       <template v-if="mode === 'hybrid'">
         <Badge tone="primary">hybrid {{ chunk.hybrid_score }}</Badge>
         <Badge v-if="sim !== null" :tone="tone(sim)">vector {{ sim }}</Badge>
         <Badge :tone="(chunk.keyword_score ?? 0) > 0 ? 'warm' : 'default'">keyword {{ chunk.keyword_score ?? 0 }}</Badge>
       </template>
       <Badge v-else-if="sim !== null" :tone="tone(sim)">cosine {{ sim }}</Badge>
+      <Badge v-else-if="mode === 'keyword' && chunk.keyword_score != null" :tone="chunk.keyword_score > 0 ? 'warm' : 'default'">SCORE {{ chunk.keyword_score }}</Badge>
     </div>
     <div v-if="mode === 'hybrid'" class="mt-1.5 flex flex-col gap-1">
       <div class="flex items-center gap-2 text-[11px]" style="color: var(--text-muted);"><span class="w-3 font-semibold">V</span><div class="flex-1 h-1.5 rounded-full overflow-hidden" style="background: var(--bg-elevated);"><div class="h-full rounded-full" :style="{ width: `${Math.round((sim ?? 0) * 100)}%`, background: 'var(--accent-info)' }" /></div><span class="w-9 text-right tabular-nums">{{ Math.round((sim ?? 0) * 100) }}%</span></div>

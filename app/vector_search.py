@@ -7,6 +7,7 @@ import time
 import oracledb
 
 from app.config import settings
+from app.redact import redact
 from app.select_ai import _lob_to_str
 
 logger = logging.getLogger(__name__)
@@ -107,14 +108,36 @@ async def init_vector_tables(pool):
 
 # === PDF Processing ===
 
+# 쪽 번호만 있는 줄 — `12` · `- 12 -` · `12 / 79`
+_PAGE_NO_LINE = re.compile(r'^\s*(?:[-–—]\s*)?\d{1,4}(?:\s*/\s*\d{1,4})?(?:\s*[-–—])?\s*$')
+
+
+def strip_page_number_lines(text: str) -> str:
+    """쪽의 첫 줄 · 끝 줄이 쪽 번호뿐이면 뺀다.
+
+    2026-12-09: 투자설명서 79쪽 전부가 숫자뿐인 줄로 끝났고, 그 줄이 조각의 끝에 붙거나 그것만으로 된 조각이 됐다.
+    가운데 줄은 건드리지 않는다 — 표 안의 숫자 줄일 수 있다.
+    """
+    lines = text.split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if lines and _PAGE_NO_LINE.match(lines[-1]):
+        lines.pop()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines and _PAGE_NO_LINE.match(lines[0]):
+        lines.pop(0)
+    return "\n".join(lines)
+
+
 def extract_text_from_pdf(file_path: str) -> list:
-    """PDF 파일에서 페이지별 텍스트를 추출한다."""
+    """PDF 파일에서 페이지별 텍스트를 추출한다. 쪽 번호만 있는 첫 줄 · 끝 줄은 뺀다."""
     try:
         import pdfplumber
         pages = []
         with pdfplumber.open(file_path) as pdf:
             for i, page in enumerate(pdf.pages):
-                text = page.extract_text() or ""
+                text = strip_page_number_lines(page.extract_text() or "")
                 if text.strip():
                     pages.append({"page_num": i + 1, "text": text})
         return pages
@@ -123,8 +146,17 @@ def extract_text_from_pdf(file_path: str) -> list:
         return [{"page_num": 1, "text": "PDF 텍스트 추출 라이브러리(pdfplumber)가 설치되지 않았습니다."}]
 
 
-def chunk_text_python(text: str, max_chunk_size: int = 500, overlap: int = 50) -> list:
-    """Python 기반 텍스트 청킹 (DB DBMS_VECTOR_CHAIN 대체)."""
+CHUNK_SIZE = 500      # 조각의 최대 글자 수
+CHUNK_OVERLAP = 50    # 앞 조각과 겹치는 글자 수
+
+
+def chunk_text_python(text: str, max_chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list:
+    """글을 max_chunk_size 자 안팎으로 자른다 — 문장 · 줄 · 낱말 경계를 차례로 찾고, 앞 조각의 끝 overlap 자를 겹친다.
+
+    2026-12-09 고침(끝 중복): 글의 끝까지 담은 뒤에도 `시작 = 끝 − 겹침` 이 한 번 더 돌아, 쪽의 마지막 조각이
+    450자를 넘으면 **끝 50자만으로 된 조각**이 하나 더 생겼다(50자 이하 조각 26개 중 23개가 앞 조각의 끝과 글자까지 같았다).
+    끝에 닿으면 멈추고, 남은 글이 겹침보다 짧으면 지금 조각에 붙인다.
+    """
     if len(text) <= max_chunk_size:
         return [text]
 
@@ -139,33 +171,45 @@ def chunk_text_python(text: str, max_chunk_size: int = 500, overlap: int = 50) -
                 if last_sep > max_chunk_size // 2:
                     end = start + last_sep + len(sep)
                     break
+            if len(text) - end <= overlap:      # 남은 꼬리가 겹침보다 짧다 — 따로 떼면 거의 겹친 글뿐인 조각이 된다
+                end = len(text)
         chunk = text[start:end].strip()
         if chunk:
             chunks.append(chunk)
+        if end >= len(text):
+            break
         start = end - overlap
     return chunks
 
 
-async def try_db_chunking(pool, text: str) -> list:
-    """DB의 DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS로 청킹을 시도한다."""
-    try:
-        async with pool.acquire() as conn:
-            async with conn.cursor() as cursor:
-                await cursor.execute("""
-                    SELECT DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS(
-                        :text_content,
-                        JSON('{"max_chunk_size": 500, "overlap": 50}')
-                    ) FROM dual
-                """, {"text_content": text})
-                row = await cursor.fetchone()
-                if row:
-                    result = await _lob_to_str(row[0])
-                    if isinstance(result, str):
-                        parsed = json.loads(result)
-                        return [item.get("chunk_text", item) for item in parsed]
-        return None
-    except Exception:
-        return None
+# DB 청킹 — DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS.
+# 2026-12-09 실측: 2026-04 부터 보내던 `{"max_chunk_size": 500, "overlap": 50}` 은 없는 이름이라 오류 없이 무시됐고(기본값 = 단어 100개),
+# 돌려주는 것은 문자열이 아니라 SYS.VECTOR_ARRAY_T 라 앱이 읽지 못하고 버렸다 — DB 청킹은 한 번도 돈 적이 없었다.
+# 올바른 이름은 by · max · overlap(max 의 5~20%) · split · language · normalize, 읽기는 TABLE(…) 의 COLUMN_VALUE(줄마다 JSON).
+DB_CHUNK_PARAMS = {"by": "characters", "max": str(CHUNK_SIZE), "overlap": str(CHUNK_OVERLAP),
+                   "split": "recursively", "language": "korean", "normalize": "none"}
+DB_CHUNK_SQL = "SELECT COLUMN_VALUE FROM TABLE(DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS(:page_text, JSON(:params)))"
+
+
+def db_chunk_sql_display() -> str:
+    return ("-- 쪽마다 한 번 (쪽 번호를 조각에 남기려고 쪽 단위로 넘긴다)\n"
+            "SELECT COLUMN_VALUE   -- 줄마다 JSON: chunk_id · chunk_offset · chunk_length · chunk_data\n"
+            "FROM   TABLE(DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS(:page_text,\n"
+            f"         JSON('{json.dumps(DB_CHUNK_PARAMS, ensure_ascii=False)}')))")
+
+
+async def db_chunk_text(conn, cursor, text: str) -> list:
+    """글 하나를 DB 가 자른다. 실패는 호출한 쪽이 잡아 로그에 남긴다(조용히 None 을 돌려주던 옛 함수가 까닭을 8개월 숨겼다)."""
+    # 문자열 바인드는 32KB 에서 막힌다(한글 약 1만 자) — 긴 쪽은 CLOB 로
+    data = text if len(text) < 8000 else await conn.createlob(oracledb.DB_TYPE_CLOB, text)
+    await cursor.execute(DB_CHUNK_SQL, {"page_text": data, "params": json.dumps(DB_CHUNK_PARAMS)})
+    out = []
+    for (val,) in await cursor.fetchall():
+        raw = await _lob_to_str(val) if hasattr(val, "read") else val
+        piece = (json.loads(raw).get("chunk_data") or "").strip()
+        if piece:
+            out.append(piece)
+    return out
 
 
 async def get_embedding_from_db(pool, text: str, model_name: str) -> list:
@@ -358,12 +402,14 @@ async def warm_embedding_pool(pool) -> dict:
 
 # === Document Upload Pipeline ===
 
-async def upload_document(pool, file_path: str, filename: str, progress_callback=None) -> dict:
+async def upload_document(pool, file_path: str, filename: str, progress_callback=None, chunker: str = "python") -> dict:
     """PDF 파일을 처리하여 청킹 -> 임베딩 -> DB 저장 파이프라인을 실행한다.
 
     progress_callback이 주어지면 각 단계마다 호출하여 실시간 진행 상황을 전달한다.
     callback(event_type, data_dict) 형태.
+    chunker: "python"(기본 — 앱이 자른다) 또는 "db"(DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 실패한 쪽은 앱이 자르고 그 수와 까닭을 적는다).
     """
+    chunker = "db" if chunker == "db" else "python"
     pipeline = []
     start_total = time.time()
 
@@ -407,33 +453,51 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                              "sql": "-- 앱: pdfplumber 로 쪽별 추출 (쪽 번호 보존을 위해 DB 밖에서)",
                              "duration_ms": step_ms})
 
-        # Step 3: 청킹
+        # Step 3: 청킹 — 쪽마다 자른다(조각은 쪽을 넘지 않는다). 기본은 앱, 고르면 DB.
         step_start = time.time()
         await emit("step", {"step": 3, "label": "청크 분할", "status": "running"})
         all_chunks = []
-        db_chunked_pages = 0   # DB 청킹이 실제로 된 쪽 수 — 파이썬 폴백과 구분해 화면에 보인다
-        for page in pages:
-            db_chunks = await try_db_chunking(pool, page["text"])
-            if db_chunks:
-                db_chunked_pages += 1
-                for chunk in db_chunks:
-                    all_chunks.append({"text": chunk, "page_num": page["page_num"]})
-            else:
-                py_chunks = chunk_text_python(page["text"])
-                for chunk in py_chunks:
-                    all_chunks.append({"text": chunk, "page_num": page["page_num"]})
+        db_chunked_pages = 0       # DB 청킹이 실제로 된 쪽 수 — 앱이 대신 자른 쪽과 구분해 화면에 보인다
+        db_chunk_error = None      # DB 청킹의 첫 오류(그 쪽은 앱이 자른다)
+        if chunker == "db":
+            async with pool.acquire() as conn:
+                async with conn.cursor() as cursor:
+                    for page in pages:
+                        pieces = None
+                        try:
+                            pieces = await db_chunk_text(conn, cursor, page["text"])
+                        except Exception as e:
+                            if db_chunk_error is None:
+                                db_chunk_error = redact(str(e)).splitlines()[0][:200]
+                                logger.warning("[upload] DB 청킹 실패 → 그 쪽은 앱이 자른다(이후 같은 오류는 생략): p.%s %s", page["page_num"], db_chunk_error)
+                        if pieces:
+                            db_chunked_pages += 1
+                        else:
+                            pieces = chunk_text_python(page["text"])
+                        all_chunks.extend({"text": c, "page_num": page["page_num"]} for c in pieces)
+        else:
+            for page in pages:
+                all_chunks.extend({"text": c, "page_num": page["page_num"]} for c in chunk_text_python(page["text"]))
 
         step_ms = int((time.time() - step_start) * 1000)
-        chunking_sql = "SELECT DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS(:page_text, JSON('{\"max_chunk_size\": 500, \"overlap\": 50}')) FROM dual"
+        if chunker == "db":
+            chunking_sql = db_chunk_sql_display()
+            chunk_detail = f"{len(all_chunks)}개 청크 · DB(UTL_TO_CHUNKS) {db_chunked_pages}/{len(pages)}쪽"
+            if db_chunked_pages < len(pages):
+                chunk_detail += f" · 앱이 대신 자른 쪽 {len(pages) - db_chunked_pages}"
+                if db_chunk_error:
+                    chunk_detail += f" — {db_chunk_error}"
+        else:
+            chunking_sql = (f"-- 앱이 자른다: 쪽마다 {CHUNK_SIZE}자 · 겹침 {CHUNK_OVERLAP}자, 문장 · 줄 · 낱말 경계에서 (chunk_text_python)\n"
+                            "-- DB 가 자르게 하려면 「청킹」 을 DB 로 고른다 — DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS")
+            chunk_detail = f"{len(all_chunks)}개 청크 · 앱(Python) {len(pages)}쪽"
         # 화면이 "무엇이 어떻게 잘렸나"를 보여줄 표본 — 앞 3청크만, 본문은 160자로
         chunk_sample = {
-            "params": {"max_chunk_size": 500, "overlap": 50},
-            "db_chunked_pages": db_chunked_pages, "pages": len(pages),
+            "chunker": chunker,
+            "params": {"max_chunk_size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
+            "db_chunked_pages": db_chunked_pages, "pages": len(pages), "db_error": db_chunk_error,
             "chunks": [{"page_num": c["page_num"], "chars": len(c["text"]), "text": c["text"][:160]} for c in all_chunks[:3]],
         }
-        chunk_detail = f"{len(all_chunks)}개 청크 · DB(UTL_TO_CHUNKS) {db_chunked_pages}/{len(pages)}쪽"
-        if db_chunked_pages < len(pages):
-            chunk_detail += f" · 파이썬 폴백 {len(pages) - db_chunked_pages}쪽"
         pipeline.append({"step": "청크 분할", "sql": chunking_sql, "duration_ms": step_ms, "sample": chunk_sample})
         await emit("step", {"step": 3, "label": "청크 분할", "status": "done",
                              "detail": chunk_detail, "sql": chunking_sql, "sample": chunk_sample,
@@ -443,7 +507,8 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
         #   DB 내장(ONNX) 소스: 청크 본문을 먼저 전부 INSERT 하고, 임베딩은 DB 안에서
         #   `UPDATE … SET embedding = VECTOR_EMBEDDING(model USING chunk_text)` 한 문장으로 만든다(20청크씩 잘라 진행률 유지).
         #   2026-09-08 실측(180청크, 워밍 후): UPDATE 한 문장 ~200ms/행 · UTL_TO_EMBEDDINGS 197ms/행 · 파이썬 루프 340ms/행.
-        #   E5_BASE 는 어느 길이든 행당 200ms 가 바닥이고, DB 안 UPDATE 가 가장 빠르고 "임베딩이 DB 안에서 돈다"를 SQL 한 줄로 보여준다.
+        #   DB 안 UPDATE 가 가장 빠르고 "임베딩이 DB 안에서 돈다"를 SQL 한 줄로 보여준다.
+        #   (위 수치는 옛 DB 의 것. 지금 ADB 는 글 길이에 비례한다 — 약 1ms/자, 500자 조각 0.5초 안팎. 2026-12-09 실측)
         #   외부 API 소스: 청크마다 API 를 불러야 하므로 옛 루프를 그대로 쓴다.
         step_start_embed = time.time()
         total_chunks = len(all_chunks)
@@ -476,6 +541,9 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                         ids.append(id_var.getvalue()[0])
                     await conn.commit()
                     # 4-2. DB 안에서 임베딩 — 배치마다 UPDATE 한 문장
+                    #   진행 이벤트에 된 것 · 안 된 것을 따로 싣는다 — 2026-12-09 까지는 배치가 실패해도 숫자가 올라가
+                    #   임베딩이 0건이어도 진행률은 끝까지 갔다(끝난 뒤의 건수만 맞았다).
+                    ok_so_far = failed_so_far = 0
                     for b in range(0, total_chunks, BATCH):
                         batch_ids = ids[b:b + BATCH]
                         placeholders = ", ".join(f":i{k}" for k in range(len(batch_ids)))
@@ -486,15 +554,18 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                                 f"USING DBMS_LOB.SUBSTR(chunk_text, 4000, 1) AS data) "
                                 f"WHERE doc_id = :doc_id AND chunk_id IN ({placeholders})", binds)
                             await conn.commit()
+                            ok_so_far += len(batch_ids)
                         except Exception as e:
                             # 이 배치는 임베딩 없이 남는다(본문은 이미 있다). 실패를 조용히 넘기지 않는다 — 첫 예외를 로그와 응답에.
                             if first_embed_error is None:
                                 first_embed_error = str(e).splitlines()[0][:200]
                                 logger.warning("[upload] 배치 임베딩 실패(이후 동일 오류는 생략): %s", first_embed_error)
                             await conn.rollback()
+                            failed_so_far += len(batch_ids)
                         done = min(b + BATCH, total_chunks)
                         await emit("progress", {"step": 4, "current": done, "total": total_chunks,
-                                                "percent": int(done / total_chunks * 100)})
+                                                "percent": int(done / total_chunks * 100),
+                                                "embedded": ok_so_far, "failed": failed_so_far})
                     # 4-3. 성공 카운트는 실제 저장분만 센다
                     await cursor.execute("SELECT COUNT(CASE WHEN embedding IS NOT NULL THEN 1 END) FROM doc_chunks WHERE doc_id = :d", {"d": doc_id})
                     embed_count = (await cursor.fetchone())[0]
@@ -536,7 +607,8 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                             no_embed_count += 1
                         if total_chunks <= 20 or (idx + 1) % max(1, total_chunks // 20) == 0 or idx == total_chunks - 1:
                             await emit("progress", {"step": 4, "current": idx + 1, "total": total_chunks,
-                                                    "percent": int((idx + 1) / total_chunks * 100)})
+                                                    "percent": int((idx + 1) / total_chunks * 100),
+                                                    "embedded": embed_count, "failed": no_embed_count})
                     await conn.commit()
 
         step_ms_embed = int((time.time() - step_start_embed) * 1000)
@@ -784,21 +856,31 @@ FETCH FIRST 5 ROWS ONLY"""
     }
 
 
-async def hybrid_index_search(pool, query: str, top_k: int = 5, fusion: str = "UNION", scorer: str = "rsf") -> dict:
-    """DBMS_HYBRID_VECTOR.SEARCH — JSON 한 덩어리로 텍스트+벡터 융합 검색. 반환 점수: score(융합)·vector_score·text_score (0~100)."""
+HVI_FILTER_FETCH = 200   # 문서를 고르면 이만큼 받아 앱이 거른다(인덱스에 문서 조건을 줄 수 없다)
+
+
+async def hybrid_index_search(pool, query: str, top_k: int = 5, fusion: str = "UNION", scorer: str = "rrf", doc_id: int | None = None) -> dict:
+    """DBMS_HYBRID_VECTOR.SEARCH — JSON 한 덩어리로 텍스트+벡터 융합 검색. 반환 점수: score(융합)·vector_score·text_score (0~100).
+
+    채점은 RRF(순위 융합). 2026-12-09 까지는 RSF 였는데, 같은 질문 · 같은 인덱스에서 요청 개수(topN)에 따라 위쪽 순위가 바뀌었다
+    (19문항 3위 안 적중이 5 · 10 · 20개 요청에 10 · 8 · 9. RRF 는 11 · 12 · 12).
+    문서를 고르면(doc_id) 넉넉히 받아 앱이 거른다 — 이 인덱스에는 문서 조건을 줄 자리가 없다.
+    """
     start = time.time()
     ctx = to_contains_query(query) or query
+    top_n = top_k if doc_id is None else max(HVI_FILTER_FETCH, top_k)
     spec = {
         "hybrid_index_name": HYBRID_INDEX,
         "search_scorer": scorer,
         "search_fusion": fusion,
         "vector": {"search_text": query, "search_mode": "DOCUMENT", "aggregator": "MAX", "score_weight": 1},
         "text": {"contains": ctx, "score_weight": 1},
-        "return": {"values": ["rowid", "score", "vector_score", "text_score"], "topN": top_k},
+        "return": {"values": ["rowid", "score", "vector_score", "text_score"], "topN": top_n},
     }
     spec_json = json.dumps(spec, ensure_ascii=False)
+    filter_note = (f"\n-- 문서 고르기: 인덱스에 문서 조건을 줄 수 없어 {top_n}개를 받아 doc_id = {doc_id} 인 것만 남긴다(앱)" if doc_id is not None else "")
     sql_executed = f"""-- Hybrid Vector Index (Oracle 26ai): 인덱스 하나가 텍스트 + 벡터를 함께 서빙, 융합은 DB 가
--- search_fusion={fusion} · search_scorer={scorer} · 텍스트 조건(ACCUM 변환): '{ctx}'
+-- search_fusion={fusion} · search_scorer={scorer} · 텍스트 조건(ACCUM 변환): '{ctx}'{filter_note}
 SELECT DBMS_HYBRID_VECTOR.SEARCH(JSON('{spec_json}')) FROM dual"""
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
@@ -807,28 +889,33 @@ SELECT DBMS_HYBRID_VECTOR.SEARCH(JSON('{spec_json}')) FROM dual"""
             raw = await _lob_to_str(raw) if hasattr(raw, "read") else raw
             hits = json.loads(raw) if raw else []
             chunks = []
-            if hits:
-                rids = [h["rowid"] for h in hits]
-                ph = ", ".join(f":r{i}" for i in range(len(rids)))
-                await cursor.execute(f"SELECT ROWIDTOCHAR(ROWID), chunk_id, chunk_text, source_file, page_num FROM doc_chunks WHERE ROWID IN ({ph})",
-                                     {f"r{i}": r for i, r in enumerate(rids)})
-                by_rid = {}
+            by_rid = {}
+            rids = [h["rowid"] for h in hits]
+            for i in range(0, len(rids), 100):      # IN 목록은 100개씩
+                part = rids[i:i + 100]
+                ph = ", ".join(f":r{k}" for k in range(len(part)))
+                await cursor.execute(f"SELECT ROWIDTOCHAR(ROWID), chunk_id, chunk_text, source_file, page_num, doc_id FROM doc_chunks WHERE ROWID IN ({ph})",
+                                     {f"r{k}": r for k, r in enumerate(part)})
                 for r in await cursor.fetchall():
-                    by_rid[r[0]] = {"chunk_id": r[1], "chunk_text": await _lob_to_str(r[2]) if hasattr(r[2], "read") else r[2], "source_file": r[3], "page_num": r[4]}
-                for h in hits:
-                    c = by_rid.get(h["rowid"])
-                    if not c:
+                    if doc_id is not None and r[5] != doc_id:
                         continue
-                    chunks.append({**c, "similarity": round((h.get("vector_score") or 0) / 100, 4),
-                                   "keyword_score": round(h.get("text_score") or 0, 1),
-                                   "hybrid_score": round((h.get("score") or 0) / 100, 4)})
+                    by_rid[r[0]] = {"chunk_id": r[1], "chunk_text": await _lob_to_str(r[2]) if hasattr(r[2], "read") else r[2], "source_file": r[3], "page_num": r[4]}
+            for h in hits:
+                c = by_rid.get(h["rowid"])
+                if not c:
+                    continue
+                chunks.append({**c, "similarity": round((h.get("vector_score") or 0) / 100, 4),
+                               "keyword_score": round(h.get("text_score") or 0, 1),
+                               "hybrid_score": round((h.get("score") or 0) / 100, 4)})
+                if len(chunks) >= top_k:
+                    break
     return {"chunks": chunks, "match_count": len(chunks), "sql_executed": sql_executed, "elapsed_ms": int((time.time() - start) * 1000),
             "fusion": fusion, "scorer": scorer, "contains_query": ctx}
 
 
 # === Search Functions ===
 
-async def vector_search(pool, query: str, top_k: int = 5) -> dict:
+async def vector_search(pool, query: str, top_k: int = 5, doc_id: int | None = None) -> dict:
     """벡터 유사도 검색 — 근사(approximate) 검색으로 HNSW 인덱스를 탄다.
 
     2026-09-08 실측(설계서 05 §6.6 보완 ①): 그전까지 `WHERE embedding IS NOT NULL … FETCH FIRST` 였다.
@@ -837,8 +924,17 @@ async def vector_search(pool, query: str, top_k: int = 5) -> dict:
     술어를 걷어내면 계획이 VECTOR INDEX HNSW SCAN 으로 바뀐다(180청크 100ms → 71ms; 수치보다 계획이 증거다).
     이 ADB 에서는 술어만 없으면 FETCH FIRST 도 HNSW 를 탔다 — APPROX 는 의도를 SQL 에 적는 것이고, 인덱스를 죽인 건 술어였다.
     NULL 임베딩 행은 인덱스에 없으므로 근사 검색에서 자연히 빠진다.
+
+    문서를 고르면(doc_id) `WHERE doc_id = :doc_id` 가 붙는다. 2026-12-09 실측(조각 620개): 이때 계획은 HNSW 가 아니라
+    TABLE ACCESS FULL + filter — 그 문서의 조각만 놓고 정확 검색한다. 벡터 컬럼의 술어와 달리 이것은 뜻한 대로다(결과가 정확하다).
     """
     start = time.time()
+    where = "WHERE doc_id = :doc_id" if doc_id is not None else ""
+    where_disp = f"WHERE doc_id = {doc_id}" if doc_id is not None else ""
+    head_disp = ("-- 문서 고르기: 그 문서의 조각만 놓고 정확 검색한다(이 크기에서는 HNSW 대신 전체 읽기 + 거르기)"
+                 if doc_id is not None else
+                 "-- 근사 검색(FETCH APPROX FIRST): HNSW 인덱스 doc_chunks_hnsw_idx 를 탄다 (「내부」 서브탭의 실행계획 참조)")
+    extra = {"doc_id": doc_id} if doc_id is not None else {}
 
     if settings.EMBEDDING_SOURCE == "database":
         # VECTOR_EMBEDDING 은 반드시 스칼라 서브쿼리 (SELECT ... FROM dual) 로 감싼다.
@@ -850,44 +946,46 @@ async def vector_search(pool, query: str, top_k: int = 5) -> dict:
                         FROM dual),
                        COSINE) AS distance
             FROM doc_chunks
+            {where}
             ORDER BY distance
             FETCH APPROX FIRST :top_k ROWS ONLY
         """
-        sql_executed = f"""-- 근사 검색(FETCH APPROX FIRST): HNSW 인덱스 doc_chunks_hnsw_idx 를 탄다 (Vector Store 탭의 실행계획 참조)
+        sql_executed = f"""{head_disp}
 SELECT chunk_id, chunk_text, source_file, page_num,
        VECTOR_DISTANCE(embedding,
            (SELECT VECTOR_EMBEDDING({settings.EMBEDDING_MODEL} USING '{query}' AS data)
             FROM dual),
            COSINE) AS distance
-FROM doc_chunks
+FROM doc_chunks{chr(10) + where_disp if where_disp else ""}
 ORDER BY distance
 FETCH APPROX FIRST {top_k} ROWS ONLY"""
 
         async with pool.acquire() as conn:
             async with conn.cursor() as cursor:
-                await cursor.execute(sql, {"query": query, "top_k": top_k})
+                await cursor.execute(sql, {"query": query, "top_k": top_k, **extra})
                 rows = await cursor.fetchall()
     else:
         # 외부 임베딩 사용
         query_vector = await get_embedding_external(query)
         query_vec_str = _vec_to_str(query_vector)
-        sql = """
+        sql = f"""
             SELECT chunk_id, chunk_text, source_file, page_num,
                    VECTOR_DISTANCE(embedding, TO_VECTOR(:query_vector), COSINE) AS distance
             FROM doc_chunks
+            {where}
             ORDER BY distance
             FETCH APPROX FIRST :top_k ROWS ONLY
         """
         sql_executed = f"""-- 외부 임베딩 API ({settings.EMBEDDING_MODEL}) 사용 · 근사 검색(FETCH APPROX FIRST)
 SELECT chunk_id, chunk_text, source_file, page_num,
        VECTOR_DISTANCE(embedding, TO_VECTOR('<{len(query_vector)}차원 벡터>'), COSINE) AS distance
-FROM doc_chunks
+FROM doc_chunks{chr(10) + where_disp if where_disp else ""}
 ORDER BY distance
 FETCH APPROX FIRST {top_k} ROWS ONLY"""
 
         async with pool.acquire() as conn:
             async with conn.cursor() as cursor:
-                await cursor.execute(sql, {"query_vector": query_vec_str, "top_k": top_k})
+                await cursor.execute(sql, {"query_vector": query_vec_str, "top_k": top_k, **extra})
                 rows = await cursor.fetchall()
 
     chunks = []
@@ -912,23 +1010,26 @@ FETCH APPROX FIRST {top_k} ROWS ONLY"""
     }
 
 
-async def keyword_search(pool, query: str, top_k: int = 5) -> dict:
-    """전통적 키워드 검색을 수행한다."""
+async def keyword_search(pool, query: str, top_k: int = 5, doc_id: int | None = None) -> dict:
+    """전통적 키워드 검색을 수행한다. 문서를 고르면(doc_id) 그 문서의 조각만."""
     start = time.time()
 
     # CONTAINS 사용 시도, 실패하면 LIKE로 대체
     keyword = f"%{query}%"
     # 자연어 문장을 그대로 넣으면 ORA-29902 로 터진다 → ACCUM 구문으로 변환
     ctx_query = to_contains_query(query)
+    doc_cond = " AND doc_id = :doc_id" if doc_id is not None else ""
+    doc_disp = f"\n  AND doc_id = {doc_id}" if doc_id is not None else ""
+    extra = {"doc_id": doc_id} if doc_id is not None else {}
 
     try:
         if ctx_query is None:
             raise ValueError("CONTAINS 로 변환할 토큰이 없습니다.")
         # Oracle Text CONTAINS 시도
-        sql_contains = """
-            SELECT chunk_text, source_file, page_num, SCORE(1) AS relevance
+        sql_contains = f"""
+            SELECT chunk_text, source_file, page_num, SCORE(1) AS relevance, chunk_id
             FROM doc_chunks
-            WHERE CONTAINS(chunk_text, :query, 1) > 0
+            WHERE CONTAINS(chunk_text, :query, 1) > 0{doc_cond}
             ORDER BY relevance DESC
             FETCH FIRST :top_k ROWS ONLY
         """
@@ -936,42 +1037,44 @@ async def keyword_search(pool, query: str, top_k: int = 5) -> dict:
 --            → '{ctx_query}'
 SELECT chunk_text, source_file, page_num, SCORE(1) AS relevance
 FROM doc_chunks
-WHERE CONTAINS(chunk_text, '{ctx_query}', 1) > 0
+WHERE CONTAINS(chunk_text, '{ctx_query}', 1) > 0{doc_disp}
 ORDER BY relevance DESC
 FETCH FIRST {top_k} ROWS ONLY"""
 
         async with pool.acquire() as conn:
             async with conn.cursor() as cursor:
-                await cursor.execute(sql_contains, {"query": ctx_query, "top_k": top_k})
+                await cursor.execute(sql_contains, {"query": ctx_query, "top_k": top_k, **extra})
                 rows = await cursor.fetchall()
 
     except Exception as e:
         logger.warning("[keyword] CONTAINS 실패 → LIKE 폴백: %s", str(e).splitlines()[0][:150])
         # CONTAINS 실패 시 LIKE로 대체
-        sql_like = """
-            SELECT chunk_text, source_file, page_num, 0 AS relevance
+        sql_like = f"""
+            SELECT chunk_text, source_file, page_num, 0 AS relevance, chunk_id
             FROM doc_chunks
-            WHERE LOWER(chunk_text) LIKE LOWER(:keyword)
+            WHERE LOWER(chunk_text) LIKE LOWER(:keyword){doc_cond}
             FETCH FIRST :top_k ROWS ONLY
         """
         sql_executed = f"""SELECT chunk_text, source_file, page_num
 FROM doc_chunks
-WHERE LOWER(chunk_text) LIKE LOWER('%{query}%')
+WHERE LOWER(chunk_text) LIKE LOWER('%{query}%'){doc_disp}
 FETCH FIRST {top_k} ROWS ONLY"""
 
         async with pool.acquire() as conn:
             async with conn.cursor() as cursor:
-                await cursor.execute(sql_like, {"keyword": keyword, "top_k": top_k})
+                await cursor.execute(sql_like, {"keyword": keyword, "top_k": top_k, **extra})
                 rows = await cursor.fetchall()
 
     chunks = []
     for row in rows:
         chunk_text = await _lob_to_str(row[0]) if hasattr(row[0], 'read') else row[0]
         chunks.append({
+            "chunk_id": row[4],
             "chunk_text": chunk_text,
             "source_file": row[1],
             "page_num": row[2],
             "similarity": None,
+            "keyword_score": round(row[3] or 0, 1),
         })
 
     elapsed = int((time.time() - start) * 1000)
@@ -984,10 +1087,10 @@ FETCH FIRST {top_k} ROWS ONLY"""
     }
 
 
-async def compare_search(pool, query: str, top_k: int = 5) -> dict:
+async def compare_search(pool, query: str, top_k: int = 5, doc_id: int | None = None) -> dict:
     """키워드 검색과 벡터 검색을 동시에 수행하여 비교한다."""
-    keyword_results = await keyword_search(pool, query, top_k)
-    vector_results = await vector_search(pool, query, top_k)
+    keyword_results = await keyword_search(pool, query, top_k, doc_id)
+    vector_results = await vector_search(pool, query, top_k, doc_id)
 
     return {
         "keyword_results": keyword_results,
@@ -995,7 +1098,7 @@ async def compare_search(pool, query: str, top_k: int = 5) -> dict:
     }
 
 
-async def hybrid_search(pool, query: str, top_k: int = 5, vector_weight: float = 0.7) -> dict:
+async def hybrid_search(pool, query: str, top_k: int = 5, vector_weight: float = 0.7, doc_id: int | None = None) -> dict:
     """하이브리드 검색: 키워드 점수 + 벡터 유사도를 단일 SQL에서 결합한다 (Oracle 26ai).
 
     hybrid_score = vector_weight × vector_similarity + (1 - vector_weight) × keyword_score/100
@@ -1013,6 +1116,9 @@ async def hybrid_search(pool, query: str, top_k: int = 5, vector_weight: float =
     # 자연어 문장을 그대로 CONTAINS 에 넣으면 ORA-29902 → ACCUM 구문으로 변환.
     # None 이면 쓸 만한 토큰이 없다는 뜻이니 곧바로 LIKE 로 간다.
     ctx_query = to_contains_query(query)
+    doc_cond = " AND c.doc_id = :doc_id" if doc_id is not None else ""
+    doc_disp = f" AND c.doc_id = {doc_id}" if doc_id is not None else ""
+    doc_binds = {"doc_id": doc_id} if doc_id is not None else {}
 
     # ── 임베딩 소스별 "질의 벡터" 표현식과 바인드 준비 ──
     if settings.EMBEDDING_SOURCE == "database":
@@ -1052,12 +1158,12 @@ async def hybrid_search(pool, query: str, top_k: int = 5, vector_weight: float =
                    {kw_expr} AS keyword_score
             FROM doc_chunks c
             {kw_join}
-            WHERE c.embedding IS NOT NULL
+            WHERE c.embedding IS NOT NULL{doc_cond}
             ORDER BY ({vector_weight} * (1 - VECTOR_DISTANCE(c.embedding, {qvec_sql}, COSINE))
                     + {keyword_weight} * {kw_expr} / 100) DESC
             FETCH FIRST :top_k ROWS ONLY
         """
-        binds = {**qvec_binds, **kw_binds, "top_k": top_k}
+        binds = {**qvec_binds, **kw_binds, **doc_binds, "top_k": top_k}
         display = f"""-- 수동 하이브리드(가중합): 단일 SQL 에서 키워드 + 벡터 결합
 -- hybrid_score = {vector_weight} × vector_similarity + {keyword_weight} × keyword_score/100
 -- ORDER BY 가 가중합 식이라 근사 검색(APPROX)이 걸리지 않는다 → 정확 검색(전체 스캔). 26ai 의 Hybrid Vector Index 는 「하이브리드 인덱스」 모드.
@@ -1067,7 +1173,7 @@ SELECT c.chunk_id, c.chunk_text, c.source_file, c.page_num,
        {kw_expr.replace(':kw', repr(query))} AS keyword_score
 FROM doc_chunks c
 {kw_join.replace(':kw', repr(query))}
-WHERE c.embedding IS NOT NULL
+WHERE c.embedding IS NOT NULL{doc_disp}
 ORDER BY ({vector_weight} * (1 - vec_distance) + {keyword_weight} * keyword_score/100) DESC
 FETCH FIRST {top_k} ROWS ONLY"""
         return sql, binds, display
@@ -1118,13 +1224,127 @@ FETCH FIRST {top_k} ROWS ONLY"""
     }
 
 
+# === 질문 다듬기 · 재정렬 (2026-12-09) ===
+# 문서의 낱말과 다른 말로 묻는 질문(「벌금」 ↔ 「환매수수료」)을 줄이는 두 단계. 둘 다 앱의 LLM(기본 = DB 의 chat 프로필)을 한 번씩 부른다.
+# 19문항 측정(3위 안 적중, 지금 조각 그대로): 의미 검색 12 → 다듬기 15 · 재정렬 15 · 둘 다 16. 근거와 한계는 docs/design/08.
+# 실패하면 원래 질문 · 원래 순서로 넘어가고 까닭을 응답에 싣는다 — 검색 자체는 멈추지 않는다.
+
+_SEARCH_LLM_SYSTEM = "너는 문서 검색을 돕는다. 지시한 것만 출력한다."
+REWRITE_PROMPT = ("아래 질문으로 회사의 규정 · 약관 · 설명서 같은 공식 문서를 찾으려 한다. 그런 문서에 실제로 쓰였을 법한 "
+                  "공식 용어로 질문을 한 문장으로 바꿔 써라. 질문에 없는 사실은 보태지 말고, 바꾼 문장 한 줄만 출력하라.\n\n질문: ")
+RERANK_MIN_CANDIDATES = 10    # 재정렬에 넘기는 후보 수 — 측정한 값
+RERANK_MAX_CANDIDATES = 20
+RERANK_CHARS = 700            # 후보 조각마다 LLM 에 보여 주는 글자 수
+
+
+def clean_rewritten(raw: str) -> str | None:
+    """LLM 이 돌려준 글에서 바꾼 질문 한 줄을 고른다. 쓸 것이 없으면 None."""
+    for line in (raw or "").splitlines():
+        t = re.sub(r"^(바꾼\s*(문장|질문)|질문|답변?)\s*[:：]\s*", "", line.strip())
+        t = t.strip("\"'`「」“”‘’ ")
+        if len(t) >= 2:
+            return t[:300]
+    return None
+
+
+async def rewrite_query(query: str, provider: str = None) -> dict:
+    """질문을 문서 말투로 한 번 바꿔 쓴다 → {original, rewritten(없으면 None), elapsed_ms, error?}."""
+    from app.llm_client import call_llm
+
+    start = time.time()
+    out = {"original": query, "rewritten": None}
+    try:
+        raw = await call_llm(REWRITE_PROMPT + query, provider=provider, system_prompt=_SEARCH_LLM_SYSTEM)
+        out["rewritten"] = clean_rewritten(raw)
+        if not out["rewritten"]:
+            out["error"] = "LLM 이 바꾼 문장을 돌려주지 않았습니다."
+    except Exception as e:
+        out["error"] = (redact(str(e)).splitlines() or ["알 수 없는 오류"])[0][:200]
+    if out.get("error"):
+        logger.warning("[search] 질문 다듬기 실패 → 원래 질문으로 찾는다: %s", out["error"])
+    out["elapsed_ms"] = int((time.time() - start) * 1000)
+    return out
+
+
+def rerank_candidates(top_k: int) -> int:
+    """재정렬을 켰을 때 검색이 가져올 후보 수 — 보여 줄 개수의 두 배, 10~20."""
+    return min(RERANK_MAX_CANDIDATES, max(RERANK_MIN_CANDIDATES, top_k * 2))
+
+
+def parse_rerank(raw: str, n_candidates: int, keep: int) -> list | None:
+    """LLM 답에서 번호 목록을 읽는다 — 범위 밖 · 되풀이된 번호는 버린다. 읽을 것이 없으면 None."""
+    m = re.search(r"\[[\d,\s]+\]", raw or "")
+    if not m:
+        return None
+    picks = []
+    for x in re.findall(r"\d+", m.group(0)):
+        n = int(x)
+        if 1 <= n <= n_candidates and n not in picks:
+            picks.append(n)
+    return picks[:keep] or None
+
+
+async def rerank_chunks(query: str, chunks: list, keep: int, provider: str = None) -> dict:
+    """검색이 가져온 후보를 LLM 이 keep 개로 다시 고른다 → {chunks, candidates, picked, filled, elapsed_ms, error?}.
+
+    조각마다 `rank_before`(검색이 매긴 순위)를 단다 — 화면이 「7위 → 1위」 를 보여 준다.
+    LLM 이 덜 골랐으면 남은 자리는 검색 순서로 채우고(filled), 번호를 못 읽었거나 호출이 실패하면 검색 순서 그대로 돌려준다.
+    """
+    from app.llm_client import call_llm
+
+    start = time.time()
+    for i, c in enumerate(chunks, 1):
+        c["rank_before"] = i
+    out = {"candidates": len(chunks), "picked": [], "filled": 0}
+    kept = chunks[:keep]
+    if len(chunks) > 1:
+        body = "\n\n".join(f"[{c['rank_before']}] {(c.get('chunk_text') or '')[:RERANK_CHARS]}" for c in chunks)
+        n = min(keep, len(chunks))
+        prompt = (f"질문에 답하는 데 가장 쓸모 있는 조각 {n}개를 쓸모 있는 순서로 골라 번호만 JSON 배열로 출력하라(예: [4,1,7]).\n\n"
+                  f"질문: {query}\n\n{body}")
+        try:
+            raw = await call_llm(prompt, provider=provider, system_prompt=_SEARCH_LLM_SYSTEM)
+            picks = parse_rerank(raw, len(chunks), keep)
+            if picks is None:
+                out["error"] = "LLM 답에서 번호 목록을 읽지 못했습니다."
+            else:
+                out["picked"] = picks
+                kept = [chunks[n - 1] for n in picks]
+                for c in chunks:                      # 덜 골랐으면 검색 순서로 채운다
+                    if len(kept) >= min(keep, len(chunks)):
+                        break
+                    if c["rank_before"] not in picks:
+                        kept.append(c)
+                        out["filled"] += 1
+        except Exception as e:
+            out["error"] = (redact(str(e)).splitlines() or ["알 수 없는 오류"])[0][:200]
+        if out.get("error"):
+            logger.warning("[search] 재정렬 실패 → 검색 순서 그대로: %s", out["error"])
+    out["chunks"] = kept
+    out["elapsed_ms"] = int((time.time() - start) * 1000)
+    return out
+
+
 # === RAG Answer Generation ===
+
+def rag_context(chunks: list) -> str:
+    """답변 프롬프트의 참고 문서 — 조각마다 출처(문서 이름 · 쪽)를 머리에 단다.
+
+    2026-12-09 까지는 조각 글만 이어 붙여, 답이 어느 문서 몇 쪽에서 왔는지 LLM 이 알 길이 없었다.
+    """
+    parts = []
+    for c in chunks:
+        text = c.get("chunk_text")
+        if text:
+            parts.append(f"[{c.get('source_file') or '문서'} p.{c.get('page_num') or '?'}]\n{text}")
+    return "\n\n".join(parts)
+
 
 async def generate_rag_answer(query: str, chunks: list, provider: str = None) -> str:
     """검색된 청크를 컨텍스트로 외부 LLM API를 통해 답변을 생성한다."""
     from app.llm_client import call_llm
 
-    context = "\n\n".join([c["chunk_text"] for c in chunks if c.get("chunk_text")])
+    context = rag_context(chunks)
 
     system_prompt = (
         "당신은 문서 기반 질의응답 AI 어시스턴트입니다. "
@@ -1133,6 +1353,7 @@ async def generate_rag_answer(query: str, chunks: list, provider: str = None) ->
     )
 
     prompt = f"""다음 문서 내용을 참고하여 질문에 한국어로 답변하세요.
+참고 문서는 조각마다 [문서 이름 p.쪽] 으로 시작합니다.
 
 [참고 문서]
 {context}
@@ -1140,11 +1361,13 @@ async def generate_rag_answer(query: str, chunks: list, provider: str = None) ->
 [질문]
 {query}
 
-반드시 참고 문서에 있는 내용만을 근거로 답변하세요."""
+반드시 참고 문서에 있는 내용만을 근거로 답변하세요.
+답의 근거로 쓴 조각의 출처를 해당 문장 끝에 (문서 이름 p.쪽) 으로 밝히세요. 참고 문서에 답이 없으면 없다고 답하세요."""
 
     try:
         return await call_llm(prompt, provider=provider, system_prompt=system_prompt)
     except Exception as e:
+        logger.warning("[rag] 답변 생성 실패: %s", (redact(str(e)).splitlines() or ["?"])[0][:200])
         return f"LLM 답변 생성 중 오류: {str(e)}"
 
 

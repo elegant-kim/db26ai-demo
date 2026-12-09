@@ -4,7 +4,19 @@ from __future__ import annotations
 import pytest
 
 from app.redact import RedactSecretsMiddleware, redact
-from app.vector_search import _ctx_stem, _vec_to_str, to_contains_query
+from app.vector_search import (
+    _ctx_stem,
+    _vec_to_str,
+    chunk_text_python,
+    clean_rewritten,
+    parse_rerank,
+    rag_context,
+    rerank_candidates,
+    rerank_chunks,
+    rewrite_query,
+    strip_page_number_lines,
+    to_contains_query,
+)
 
 
 class TestRedact:
@@ -106,6 +118,125 @@ class TestVecToStr:
     def test_공백이_없어야_한다(self):
         # 공백이 섞이면 TO_VECTOR 파싱이 실패할 수 있다
         assert " " not in _vec_to_str([0.1, 0.2, 0.3])
+
+
+class TestChunking:
+    """2026-12-09 — 조각 끝 중복과 쪽 번호 줄(docs/design/08 B2)."""
+
+    @staticmethod
+    def _text(n):
+        # 문장 60자 안팎을 이어 붙인 글. 문장마다 번호가 달라 조각끼리 겹친 글을 가려낼 수 있다
+        return " ".join(f"제{i}항 회사는 이 기준에서 정한 바에 따라 업무를 수행하고 그 결과를 기록하여 보관한다." for i in range(n))
+
+    def test_짧은_글은_한_조각(self):
+        assert chunk_text_python("짧은 글") == ["짧은 글"]
+
+    @pytest.mark.parametrize("n", [12, 13, 17, 18, 25, 40])
+    def test_마지막_조각이_앞_조각의_끝과_같지_않다(self, n):
+        chunks = chunk_text_python(self._text(n))
+        assert len(chunks) >= 2
+        for prev, cur in zip(chunks, chunks[1:], strict=False):
+            assert not prev.endswith(cur), f"끝 중복: {cur[:30]!r}"
+            assert len(cur) > 50, f"겹침뿐인 조각: {len(cur)}자"
+
+    def test_글이_빠지지_않는다(self):
+        text = self._text(30)
+        chunks = chunk_text_python(text)
+        assert chunks[0].startswith(text[:40]) and chunks[-1].endswith(text[-40:])
+        for i in range(30):
+            assert any(f"제{i}항" in c for c in chunks)
+        assert all(len(c) <= 500 + 50 for c in chunks)      # 꼬리를 붙인 조각만 500 을 조금 넘는다
+
+    def test_겹침보다_짧은_꼬리는_앞_조각에_붙는다(self):
+        text = self._text(11)                                # 550자 — 500자에서 자르면 꼬리 50자가 남는다
+        assert len(text) == 550 and chunk_text_python(text) == [text]
+
+    def test_옛_함수가_만들던_끝_50자_조각이_없다(self):
+        # 마지막 조각이 450자를 넘는 글 — 옛 함수는 여기서 끝 50자만으로 된 조각을 하나 더 만들었다
+        text = "가" * 480 + " " + "나" * 480
+        chunks = chunk_text_python(text)
+        assert [len(c) for c in chunks][-1] > 50 and not chunks[-2].endswith(chunks[-1])
+
+    @pytest.mark.parametrize("line", ["12", " 7 ", "- 12 -", "– 3 –", "12 / 79", "3/47"])
+    def test_쪽_번호뿐인_끝_줄과_첫_줄을_뺀다(self, line):
+        assert strip_page_number_lines(f"본문 첫 줄\n본문 둘째 줄\n{line}\n") == "본문 첫 줄\n본문 둘째 줄"
+        assert strip_page_number_lines(f"{line}\n본문 첫 줄\n본문 둘째 줄") == "본문 첫 줄\n본문 둘째 줄"
+
+    def test_가운데_숫자_줄과_글이_섞인_줄은_둔다(self):
+        text = "구분 금액\n100\n합계 2026년 12월\n제12조"
+        assert strip_page_number_lines(text) == text
+
+
+class TestSearchLlmSteps:
+    """2026-12-09 — 질문 다듬기 · 재정렬. LLM 이 엉뚱한 답을 줘도 검색이 멈추지 않아야 한다."""
+
+    @pytest.mark.parametrize("raw,expected", [
+        ("환매수수료가 부과되는가?", "환매수수료가 부과되는가?"),
+        ('\n"환매대금의 지급일은 언제인가?"\n설명: …', "환매대금의 지급일은 언제인가?"),
+        ("바꾼 문장: 「강제휴가 제도가 있는가?」", "강제휴가 제도가 있는가?"),
+        ("", None), ("   \n \n", None), (None, None),
+    ])
+    def test_바꾼_질문_한_줄을_고른다(self, raw, expected):
+        assert clean_rewritten(raw) == expected
+
+    def test_바꾼_질문은_300자까지(self):
+        assert len(clean_rewritten("가" * 900)) == 300
+
+    @pytest.mark.parametrize("raw,expected", [
+        ("[4, 1, 7]", [4, 1, 7]),
+        ("```json\n[2,2,9,3]\n```", [2, 9, 3]),          # 되풀이된 번호는 한 번만
+        ("답: [11, 0, 5, 1]", [5, 1]),                     # 범위 밖(후보 10개)은 버린다
+        ("[1,2,3,4,5,6]", [1, 2, 3]),                      # keep 까지만
+        ("4번과 1번이 좋다", None), ("[]", None), ("[99]", None), (None, None),
+    ])
+    def test_재정렬_번호_읽기(self, raw, expected):
+        assert parse_rerank(raw, 10, 3) == expected
+
+    def test_재정렬_후보_수는_10에서_20(self):
+        assert [rerank_candidates(k) for k in (1, 3, 5, 8, 10, 20)] == [10, 10, 10, 16, 20, 20]
+
+    @staticmethod
+    def _chunks(n):
+        return [{"chunk_id": i, "chunk_text": f"조각 {i}", "source_file": "a.pdf", "page_num": i} for i in range(1, n + 1)]
+
+    def _patch(self, monkeypatch, answer):
+        async def fake(prompt, provider=None, system_prompt=None):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        monkeypatch.setattr("app.llm_client.call_llm", fake)
+
+    async def test_재정렬이_고른_순서와_검색_순위를_남긴다(self, monkeypatch):
+        self._patch(monkeypatch, "[7, 2, 5]")
+        r = await rerank_chunks("질문", self._chunks(10), keep=3)
+        assert [c["chunk_id"] for c in r["chunks"]] == [7, 2, 5]
+        assert [c["rank_before"] for c in r["chunks"]] == [7, 2, 5]
+        assert r["candidates"] == 10 and r["picked"] == [7, 2, 5] and r["filled"] == 0 and "error" not in r
+
+    async def test_덜_고르면_검색_순서로_채운다(self, monkeypatch):
+        self._patch(monkeypatch, "[4]")
+        r = await rerank_chunks("질문", self._chunks(10), keep=3)
+        assert [c["chunk_id"] for c in r["chunks"]] == [4, 1, 2] and r["filled"] == 2
+
+    @pytest.mark.parametrize("answer", ["고를 수 없습니다", RuntimeError("ORA-20000: output token limit")])
+    async def test_재정렬이_실패하면_검색_순서_그대로(self, monkeypatch, answer):
+        self._patch(monkeypatch, answer)
+        r = await rerank_chunks("질문", self._chunks(10), keep=3)
+        assert [c["chunk_id"] for c in r["chunks"]] == [1, 2, 3] and r["error"]
+
+    async def test_다듬기가_실패하면_바꾼_질문이_없다(self, monkeypatch):
+        self._patch(monkeypatch, RuntimeError("HTTP 429"))
+        r = await rewrite_query("벌금이 있나요")
+        assert r["rewritten"] is None and "429" in r["error"] and r["original"] == "벌금이 있나요"
+        self._patch(monkeypatch, "환매수수료가 부과되는가?")
+        r = await rewrite_query("벌금이 있나요")
+        assert r["rewritten"] == "환매수수료가 부과되는가?" and "error" not in r
+
+    def test_답변_프롬프트의_조각마다_출처가_붙는다(self):
+        ctx = rag_context([{"chunk_text": "환매대금은 …", "source_file": "투자설명서.pdf", "page_num": 12},
+                           {"chunk_text": "", "source_file": "빈.pdf", "page_num": 1},
+                           {"chunk_text": "제5조 …", "source_file": "기준.pdf", "page_num": 3}])
+        assert ctx == "[투자설명서.pdf p.12]\n환매대금은 …\n\n[기준.pdf p.3]\n제5조 …"
 
 
 class TestSlidesCatalog:
