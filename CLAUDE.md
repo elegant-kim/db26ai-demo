@@ -322,7 +322,7 @@ scripts/deploy.sh
 ### PDF 업로드 파이프라인 (SSE 스트리밍)
 1. 문서 레코드 생성 (DOCUMENTS)
 2. pdfplumber로 PDF 텍스트 추출 — **추출만 앱**이다(쪽 번호를 청크에 남기려고; `UTL_TO_TEXT` 는 문서 전체를 한 덩어리로 준다)
-3. 청킹: `DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS` 시도 → 실패 시 Python 청킹 (500자, 50 overlap) — ⚠ 2026-12-09 실측: DB 시도는 파라미터 이름이 틀리고 결과(`VECTOR_ARRAY_T`)를 문자열로 읽어 **한 번도 성공한 적이 없다**(전부 Python 청킹). Python 청킹은 쪽을 넘지 않고 쪽 끝 50자를 중복 조각으로 만든다. 고칠 안은 `docs/design/08`
+3. 청킹: `DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS` 시도 → 실패 시 Python 청킹 (500자, 50 overlap) — ⚠ 2026-12-09 실측: DB 시도는 파라미터 이름이 틀리고 결과(`VECTOR_ARRAY_T`)를 문자열로 읽어 **한 번도 성공한 적이 없다**(전부 Python 청킹). Python 청킹은 쪽을 넘지 않고 쪽 끝 50자를 중복 조각으로 만든다. 다만 조각을 다시 자르는 변형(쪽 넘김 · 800자 · 머리말 · 조 단위)은 19문항 측정에서 지금 조각을 넘지 못했다 — 오른 것은 질문 다듬기 · 재정렬이다. 측정과 고칠 안은 `docs/design/08`
 4. 본문 일괄 INSERT 후 **DB 안에서 `UPDATE doc_chunks SET embedding = VECTOR_EMBEDDING(model USING chunk_text)` 20청크씩**(진행률 SSE).
    2026-09-08 실측 180청크: UPDATE ~200ms/행 · UTL_TO_EMBEDDINGS 197 · 파이썬 루프 340 — DB 안 UPDATE 가 가장 빠르다. 외부 API 소스는 청크별 루프.
    (이 수치는 옛 Free Trial DB 의 것이다. 회사 ADB 에서 2026-12-09 실측은 청크당 약 0.7초 — 252청크 업로드 전체 191초 · 188청크 150초. 임베딩만 재면 길이에 비례한다: 100자 120ms · 500자 500ms · 1,000자 930ms, 약 1ms/자. E5_BASE 는 한글 약 1,000~1,100자 뒤를 버린다)
