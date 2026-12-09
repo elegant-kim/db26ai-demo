@@ -78,7 +78,7 @@ const readonly = computed(() => v.activeSession !== -1)
             <div class="flex-1 min-w-[220px]"><SearchableSelect :model-value="example" :options="exampleOptions" placeholder="예시 질문 고르기…" @update:model-value="pickExample" /></div>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2">
-            <Toggle v-model="v.rewrite" label="질문 다듬기" hint="LLM 이 질문을 문서 말투로 한 번 바꿔 쓴 뒤 찾는다 — 「벌금」 처럼 문서에 없는 말로 물을 때. LLM 호출 한 번(약 2초)이 더 든다" />
+            <Toggle v-model="v.rewrite" label="질문 다듬기" hint="LLM 이 질문을 문서 말투로 한 번 바꿔 쓰고, 원래 질문과 바꾼 문장 둘로 찾아 순위를 합친다 — 「벌금」 처럼 문서에 없는 말로 물을 때. LLM 호출 한 번(약 2초)이 더 든다" />
             <Toggle v-model="v.rerank" :disabled="v.mode === 'compare'" label="재정렬" hint="검색이 가져온 후보(10~20개)를 LLM 이 질문에 맞는 순서로 다시 고른다. LLM 호출 한 번(약 3~5초)이 더 든다. 비교 모드에서는 쓰지 않는다" />
             <div class="w-[260px]"><SearchableSelect :model-value="docValue" :options="docOptions" placeholder="문서 고르기" @update:model-value="pickDoc" /></div>
           </div>

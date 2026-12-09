@@ -26,6 +26,8 @@ const timingText = computed(() => {
   const part = (label: string, ms?: number) => (ms == null ? null : `${label} ${(ms / 1000).toFixed(1)}초`)
   return [part('다듬기', t.rewrite_ms), part('검색', t.search_ms), part('재정렬', t.rerank_ms), part('답변', t.answer_ms)].filter(Boolean).join(' · ')
 })
+/** 다듬은 질문만 찾아낸 조각 수 — 질문 다듬기가 보탠 것 */
+const addedByRewrite = computed(() => (props.msg.chunks ?? []).filter((c) => c.found_by === 'rewritten').length)
 /** 재정렬이 순서를 바꾼 조각 수 — 검색 순위와 지금 자리가 다른 것 */
 const moved = computed(() => (props.msg.chunks ?? []).filter((c, i) => c.rank_before != null && c.rank_before !== i + 1).length)
 function readVar(name: string, fb: string) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb }
@@ -45,15 +47,13 @@ const vizDatasets = computed(() => {
   <div class="flex items-start gap-2.5 w-full min-w-0">
     <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5" style="background: var(--bg-surface); border: 1px solid var(--border-default); color: var(--accent-primary);"><Bot :size="15" :stroke-width="1.75" /></div>
     <div class="flex-1 min-w-0 flex flex-col gap-2.5">
-      <LoadingBlock v-if="msg.loading" compact :label="msg.loadingText || '검색 중…'" hint="임베딩 → 검색 → RAG 답변 (LLM 2~6초). 질문 다듬기 · 재정렬을 켜면 LLM 을 한 번씩 더 부른다" />
+      <LoadingBlock v-if="msg.loading" compact :label="msg.loadingText || '검색 중…'" hint="임베딩 → 검색 → RAG 답변 (LLM 2~6초). 질문 다듬기 · 재정렬은 LLM 을 한 번씩 더 부른다" />
       <template v-else>
-        <div v-if="msg.errorText" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);"><strong>오류:</strong> <span class="font-mono text-xs break-all">{{ msg.errorText }}</span></div>
-
         <!-- 검색 과정 — 질문 다듬기 · 문서 고르기 · 재정렬을 켰을 때만. 실패하면 무엇으로 넘어갔는지 적는다 -->
         <div v-if="!msg.errorText && (msg.rewrite || msg.rerank || msg.docName)" class="search-steps rounded-md px-3 py-2.5 flex flex-col gap-1.5 text-xs" style="background: var(--bg-surface); border: 1px solid var(--border-default); color: var(--text-secondary);">
           <div v-if="msg.rewrite" class="flex items-start gap-2">
             <Wand2 :size="14" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--accent-primary);" />
-            <div v-if="msg.rewrite.rewritten" class="min-w-0"><span class="font-semibold" style="color: var(--text-primary);">질문 다듬기</span> — 이 문장으로 찾았다: <span style="color: var(--text-primary);">「{{ msg.rewrite.rewritten }}」</span> <span style="color: var(--text-muted);">({{ fmtMs(msg.rewrite.elapsed_ms) }} · 답변은 원래 질문에 한다)</span></div>
+            <div v-if="msg.rewrite.rewritten" class="min-w-0"><span class="font-semibold" style="color: var(--text-primary);">질문 다듬기</span> — 원래 질문과 이 문장, 둘로 찾아 순위를 합쳤다: <span style="color: var(--text-primary);">「{{ msg.rewrite.rewritten }}」</span><template v-if="msg.chunks?.length"> · 다듬은 문장만 찾아낸 조각 {{ addedByRewrite }}개</template> <span style="color: var(--text-muted);">({{ fmtMs(msg.rewrite.elapsed_ms) }} · 답변은 원래 질문에 한다)</span></div>
             <div v-else class="min-w-0"><span class="font-semibold" style="color: var(--text-primary);">질문 다듬기 실패</span> — 원래 질문으로 찾았다. <span class="font-mono break-all" style="color: var(--text-muted);">{{ msg.rewrite.error }}</span></div>
           </div>
           <div v-if="msg.docName" class="flex items-start gap-2">
@@ -68,6 +68,7 @@ const vizDatasets = computed(() => {
         </div>
 
         <!-- 비교 모드 -->
+        <div v-if="msg.errorText" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);"><strong>오류:</strong> <span class="font-mono text-xs break-all">{{ msg.errorText }}</span></div>
         <CompareView v-else-if="msg.mode === 'compare'"
           :left="{ title: '키워드 검색 (CONTAINS)', rowCount: msg.keywordResults?.match_count ?? 0, elapsedMs: msg.keywordResults?.elapsed_ms }"
           :right="{ title: '의미 검색 (VECTOR_DISTANCE)', rowCount: msg.vectorResults?.match_count ?? 0, elapsedMs: msg.vectorResults?.elapsed_ms, badge: 'VECTOR' }">

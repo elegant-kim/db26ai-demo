@@ -446,6 +446,8 @@ class TestVectorIndexPaths:
         rw, rr = d["rewrite"], d["rerank"]
         assert rw["original"] and (rw["rewritten"] or rw.get("error"))
         assert d["query_used"] == (rw["rewritten"] or rw["original"])
+        if rw["rewritten"]:      # 원래 질문과 다듬은 질문 둘로 찾아 합친다 — 조각마다 어느 질문이 찾았는지
+            assert rw["merged"] is True and all(c["found_by"] in ("both", "original", "rewritten") for c in d["chunks"])
         assert rr["candidates"] >= 3 and len(d["chunks"]) == 3
         assert all(1 <= c["rank_before"] <= rr["candidates"] for c in d["chunks"])
         if not rr.get("error"):

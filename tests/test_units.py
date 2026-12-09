@@ -9,6 +9,7 @@ from app.vector_search import (
     _vec_to_str,
     chunk_text_python,
     clean_rewritten,
+    merge_ranked,
     parse_rerank,
     rag_context,
     rerank_candidates,
@@ -231,6 +232,21 @@ class TestSearchLlmSteps:
         self._patch(monkeypatch, "환매수수료가 부과되는가?")
         r = await rewrite_query("벌금이 있나요")
         assert r["rewritten"] == "환매수수료가 부과되는가?" and "error" not in r
+
+    def test_원래_질문과_다듬은_질문의_결과를_순위로_합친다(self):
+        c = self._chunks(8)
+        orig, rw = [c[0], c[1], c[2], c[3]], [c[4], c[1], c[5], c[0]]
+        m = merge_ranked(orig, rw, 5)
+        # 둘 다 찾은 것(2번 · 1번)이 위로, 그다음은 한쪽 1위끼리 — 점수가 같으면 원래 질문 쪽 먼저
+        assert [x["chunk_id"] for x in m] == [2, 1, 5, 3, 6]
+        assert [x["found_by"] for x in m] == ["both", "both", "rewritten", "original", "rewritten"]
+        assert "found_by" not in orig[0], "넘겨받은 조각을 고치지 않는다"
+
+    def test_합칠_때_한쪽이_비어도_된다(self):
+        c = self._chunks(3)
+        assert [x["chunk_id"] for x in merge_ranked(c, [], 2)] == [1, 2]
+        assert [x["found_by"] for x in merge_ranked([], c, 5)] == ["rewritten"] * 3
+        assert merge_ranked([], [], 5) == []
 
     def test_답변_프롬프트의_조각마다_출처가_붙는다(self):
         ctx = rag_context([{"chunk_text": "환매대금은 …", "source_file": "투자설명서.pdf", "page_num": 12},

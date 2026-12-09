@@ -1266,6 +1266,31 @@ async def rewrite_query(query: str, provider: str = None) -> dict:
     return out
 
 
+MERGE_RRF_K = 60
+
+
+def merge_ranked(original: list, rewritten: list, keep: int) -> list:
+    """원래 질문의 결과와 다듬은 질문의 결과를 순위 융합(RRF, 1 ÷ (60 + 순위)의 합)으로 합친다.
+
+    다듬은 질문만으로 찾으면 LLM 이 문장을 어떻게 바꾸느냐에 따라 원래 질문이 찾던 것을 잃는다
+    (2026-12-09 실측, 19문항 3위 안: 같은 프롬프트의 두 답으로 12 · 15 — 합치면 15 · 14).
+    조각마다 found_by(both · original · rewritten)를 남긴다. 점수가 같으면 원래 질문의 순위가 앞선 것 먼저.
+    """
+    def key(c):
+        return c.get("chunk_id") if c.get("chunk_id") is not None else (c.get("source_file"), c.get("page_num"), (c.get("chunk_text") or "")[:80])
+
+    score, first_rank, by, found = {}, {}, {}, {}
+    for name, chunks in (("original", original), ("rewritten", rewritten)):
+        for rank, c in enumerate(chunks or [], 1):
+            k = key(c)
+            score[k] = score.get(k, 0.0) + 1.0 / (MERGE_RRF_K + rank)
+            first_rank.setdefault(k, (0 if name == "original" else 1, rank))
+            by.setdefault(k, c)
+            found[k] = "both" if k in found and found[k] != name else name
+    order = sorted(score, key=lambda k: (-score[k], first_rank[k]))[:keep]
+    return [{**by[k], "found_by": found[k]} for k in order]
+
+
 def rerank_candidates(top_k: int) -> int:
     """재정렬을 켰을 때 검색이 가져올 후보 수 — 보여 줄 개수의 두 배, 10~20."""
     return min(RERANK_MAX_CANDIDATES, max(RERANK_MIN_CANDIDATES, top_k * 2))
@@ -1362,7 +1387,7 @@ async def generate_rag_answer(query: str, chunks: list, provider: str = None) ->
 {query}
 
 반드시 참고 문서에 있는 내용만을 근거로 답변하세요.
-답의 근거로 쓴 조각의 출처를 해당 문장 끝에 (문서 이름 p.쪽) 으로 밝히세요. 참고 문서에 답이 없으면 없다고 답하세요."""
+답의 근거로 쓴 조각의 출처를 해당 문장 끝에 (문서 이름 p.쪽) 으로 밝히세요. 참고 문서에 답이 없으면 없다고만 답하고 출처는 적지 마세요."""
 
     try:
         return await call_llm(prompt, provider=provider, system_prompt=system_prompt)

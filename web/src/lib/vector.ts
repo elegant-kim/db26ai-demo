@@ -26,10 +26,10 @@ export const EXAMPLE_QUESTIONS = [
   '인덱스를 효율적으로 사용하려면 SQL 을 어떻게 작성해야 하나요?',
 ]
 
-/** rank_before = 재정렬 전에 검색이 매긴 순위(재정렬을 켰을 때만) */
-export interface Chunk { chunk_id?: number; chunk_text: string; source_file: string; page_num: number; similarity: number | null; keyword_score?: number; hybrid_score?: number; rank_before?: number }
-/** 질문 다듬기 — rewritten 이 없으면 실패해서 원래 질문으로 찾은 것(error 에 까닭) */
-export interface RewriteInfo { original: string; rewritten: string | null; elapsed_ms: number; error?: string }
+/** rank_before = 재정렬 전에 검색이 매긴 순위(재정렬을 켰을 때만) · found_by = 질문 다듬기를 켰을 때 어느 질문이 찾았나 */
+export interface Chunk { chunk_id?: number; chunk_text: string; source_file: string; page_num: number; similarity: number | null; keyword_score?: number; hybrid_score?: number; rank_before?: number; found_by?: 'both' | 'original' | 'rewritten' }
+/** 질문 다듬기 — rewritten 이 없으면 실패해서 원래 질문으로 찾은 것(error 에 까닭). merged = 원래 질문과 다듬은 질문으로 한 번씩 찾아 순위를 합쳤다 */
+export interface RewriteInfo { original: string; rewritten: string | null; elapsed_ms: number; error?: string; merged?: boolean }
 /** 재정렬 — 후보 candidates 개 중 LLM 이 고른 번호 picked, 덜 골라 검색 순서로 채운 수 filled. error 면 검색 순서 그대로 */
 export interface RerankInfo { candidates: number; picked: number[]; filled: number; elapsed_ms: number; error?: string }
 export interface SearchTiming { rewrite_ms?: number; search_ms?: number; rerank_ms?: number; answer_ms?: number }

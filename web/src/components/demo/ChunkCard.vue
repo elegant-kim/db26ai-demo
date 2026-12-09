@@ -17,6 +17,7 @@ const long = computed(() => (props.chunk.chunk_text || '').length > 260)
       <span v-if="rank" class="text-[11px] font-semibold w-5 h-5 rounded-full inline-flex items-center justify-center" style="background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border-default);">{{ rank }}</span>
       <Badge tone="code">{{ chunk.source_file }} p.{{ chunk.page_num }}</Badge>
       <Badge v-if="chunk.rank_before != null && rank" :tone="chunk.rank_before !== rank ? 'warm' : 'default'" :title="`재정렬 전 검색 순위 ${chunk.rank_before}위`">검색 {{ chunk.rank_before }}위{{ chunk.rank_before !== rank ? ` → ${rank}위` : '' }}</Badge>
+      <Badge v-if="chunk.found_by === 'rewritten'" tone="primary" title="원래 질문의 결과에는 없고 다듬은 질문이 찾아낸 조각">다듬은 질문이 찾음</Badge>
       <template v-if="mode === 'hybrid'">
         <Badge tone="primary">hybrid {{ chunk.hybrid_score }}</Badge>
         <Badge v-if="sim !== null" :tone="tone(sim)">vector {{ sim }}</Badge>

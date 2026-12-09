@@ -37,6 +37,7 @@ from app.vector_search import (
     list_documents,
     load_onnx_model,
     load_onnx_model_cloud,
+    merge_ranked,
     query_explain_plan,
     query_recent_sql,
     query_table_data,
@@ -164,8 +165,17 @@ async def vector_search_endpoint(req: VectorSearchRequest):
                 query_used = rewrite_info["rewritten"]
 
         t_search = time.time()
+        merge = query_used != req.query      # 다듬은 질문이 있으면 원래 질문으로도 찾아 순위를 합친다
         if req.mode == "compare":
-            result = await compare_search(pool, query_used, top_k, req.doc_id)
+            if merge:
+                orig, result = await asyncio.gather(compare_search(pool, req.query, top_k, req.doc_id),
+                                                    compare_search(pool, query_used, top_k, req.doc_id))
+                for side in ("keyword_results", "vector_results"):
+                    result[side]["chunks"] = merge_ranked(orig[side]["chunks"], result[side]["chunks"], top_k)
+                    result[side]["match_count"] = len(result[side]["chunks"])
+                rewrite_info["merged"] = True
+            else:
+                result = await compare_search(pool, query_used, top_k, req.doc_id)
             elapsed_ms = int((time.time() - start) * 1000)
             out = {
                 "success": True,
@@ -183,14 +193,26 @@ async def vector_search_endpoint(req: VectorSearchRequest):
         # 2) 검색 — 재정렬을 켜면 후보를 넉넉히 가져온다
         use_rerank = req.rerank
         n_fetch = rerank_candidates(top_k) if use_rerank else top_k
-        if req.mode == "hybrid":
-            search_result = await hybrid_search(pool, query_used, n_fetch, doc_id=req.doc_id)
-        elif req.mode == "hvi":
-            search_result = await hybrid_index_search(pool, query_used, n_fetch, doc_id=req.doc_id)
-        elif req.mode == "keyword":
-            search_result = await keyword_search(pool, query_used, n_fetch, req.doc_id)
+
+        async def run_search(q: str) -> dict:
+            if req.mode == "hybrid":
+                return await hybrid_search(pool, q, n_fetch, doc_id=req.doc_id)
+            if req.mode == "hvi":
+                return await hybrid_index_search(pool, q, n_fetch, doc_id=req.doc_id)
+            if req.mode == "keyword":
+                return await keyword_search(pool, q, n_fetch, req.doc_id)
+            return await vector_search(pool, q, n_fetch, req.doc_id)
+
+        if merge:
+            # 다듬은 질문만 쓰면 원래 질문이 찾던 것을 잃는 일이 있다 — 둘로 찾아 순위를 합친다(RRF)
+            orig_result, search_result = await asyncio.gather(run_search(req.query), run_search(query_used))
+            search_result["chunks"] = merge_ranked(orig_result["chunks"], search_result["chunks"], n_fetch)
+            search_result["sql_executed"] = (
+                "-- 질문 다듬기: 원래 질문과 다듬은 질문으로 한 번씩 찾아 순위를 합쳤다(앱 · RRF). 아래는 다듬은 질문의 SQL\n"
+                + (search_result.get("sql_executed") or ""))
+            rewrite_info["merged"] = True
         else:
-            search_result = await vector_search(pool, query_used, n_fetch, req.doc_id)
+            search_result = await run_search(query_used)
         timing["search_ms"] = int((time.time() - t_search) * 1000)
         chunks = search_result["chunks"]
 
