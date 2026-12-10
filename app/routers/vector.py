@@ -156,7 +156,7 @@ async def vector_upload(file: UploadFile = File(...), chunker: str = Form("pytho
 
 @router.post("/search")
 async def vector_search_endpoint(req: VectorSearchRequest):
-    """의미 · 키워드 · 수동 하이브리드 · 하이브리드 인덱스 · 비교 검색 + RAG 답변. 선택: 질문 다듬기(rewrite) · 재정렬(rerank) · 문서 고르기(doc_id)"""
+    """의미 · 키워드 · 수동 하이브리드 · 하이브리드 인덱스 · 비교 검색 + RAG 답변(답이 적은 근거 번호 cited). 선택: 질문 다듬기(rewrite) · 재정렬(rerank) · 문서 고르기(doc_id)"""
     pool = await get_pool()
     if pool is None:
         return JSONResponse(

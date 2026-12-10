@@ -48,6 +48,7 @@ const tabs = computed(() => [
 ])
 const asMsg = (m: unknown) => m as VectorMessage
 const readonly = computed(() => v.activeSession !== -1)
+const hasCards = computed(() => !readonly.value && v.cards.some((c) => c.available))
 </script>
 
 <template>
@@ -63,10 +64,11 @@ const readonly = computed(() => v.activeSession !== -1)
         <Button v-if="!readonly && v.messages.length" variant="ghost" size="sm" title="대화 비우기" @click="v.clearCurrent()"><Eraser :size="14" :stroke-width="1.75" /></Button>
       </div>
 
-      <ChatThread :messages="v.visibleMessages" max-height="calc(100vh - 440px)" min-height="160px">
+      <!-- 대화가 없고 시연 카드가 있으면 빈 자리를 두지 않는다 — 카드가 곧 첫 화면이다 -->
+      <ChatThread v-if="v.visibleMessages.length || !hasCards" :messages="v.visibleMessages" max-height="calc(100vh - 440px)" min-height="160px">
         <template #assistant="{ msg }"><VectorAnswer :msg="asMsg(msg)" :readonly="readonly" /></template>
       </ChatThread>
-      <EmptyState v-if="!v.visibleMessages.length" :icon="Search" title="문서에 대해 자연어로 물어보세요" desc="의미 검색은 단어가 달라도 뜻으로 찾고, 하이브리드(26ai)는 키워드 점수까지 한 SQL 에서 합칩니다. 비교 모드로 둘을 나란히 보세요." compact />
+      <EmptyState v-if="!v.visibleMessages.length && !hasCards" :icon="Search" title="문서에 대해 자연어로 물어보세요" desc="의미 검색은 단어가 달라도 뜻으로 찾고, 하이브리드(26ai)는 키워드 점수까지 한 SQL 에서 합칩니다. 비교 모드로 둘을 나란히 보세요." compact />
 
       <div v-if="!readonly" class="mt-4 pt-4 flex flex-col gap-3" style="border-top: 1px solid var(--border-default);">
         <VectorCards />
