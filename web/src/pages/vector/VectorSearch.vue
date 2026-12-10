@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { Search, Eraser, Save } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
@@ -12,14 +12,16 @@ import Toggle from '@/components/ui/Toggle.vue'
 import SessionTabs from '@/components/demo/SessionTabs.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import VectorAnswer from './VectorAnswer.vue'
-import { EXAMPLE_QUESTIONS, SEARCH_MODES, type SearchMode } from '@/lib/vector'
+import VectorCards from './VectorCards.vue'
+import { SEARCH_MODES, type SearchMode } from '@/lib/vector'
 import { useSystemStore } from '@/stores/system'
 import { useVectorStore, type VectorMessage } from '@/stores/vector'
 
 const v = useVectorStore()
 const system = useSystemStore()
 const route = useRoute()
-// `?mode=hybrid&q=…&run=1` — 딥링크·캡처·시연용. `&rewrite=1` `&rerank=1` 은 질문 다듬기 · 재정렬, `&doc=<doc_id>` 는 문서 고르기
+// `?mode=hybrid&q=…&run=1` — 딥링크·캡처·시연용. `&rewrite=1` `&rerank=1` 은 질문 다듬기 · 재정렬, `&doc=<doc_id>` 는 문서 고르기.
+// `&card=<카드 id>` 는 그 시연 카드를 바로 돌린다(카드의 설정이 위의 것들을 덮는다)
 onMounted(() => {
   const m = route.query.mode
   if (typeof m === 'string' && SEARCH_MODES.some((x) => x.value === m)) v.mode = m as SearchMode
@@ -27,20 +29,19 @@ onMounted(() => {
   if (route.query.rerank !== undefined) v.rerank = route.query.rerank !== '0'
   const d = Number(route.query.doc)
   if (route.query.doc !== undefined && Number.isInteger(d)) v.docId = d
-  void Promise.all([v.loadConfig(), v.docsLoaded ? Promise.resolve() : v.loadDocs()]).then(() => {
+  void Promise.all([v.loadConfig(), v.docsLoaded ? Promise.resolve() : v.loadDocs(), v.loadCards()]).then(() => {
     const q = route.query.q
-    if (typeof q === 'string' && q && route.query.run !== undefined && !v.messages.length) void v.send(q)
+    const card = v.cards.find((c) => String(c.id) === route.query.card && c.available)
+    if (card && !v.messages.length) void v.useCard(card)
+    else if (typeof q === 'string' && q && route.query.run !== undefined && !v.messages.length) void v.send(q)
   })
 })
 const modeOptions = SEARCH_MODES.map((m) => ({ value: m.value, label: m.label, hint: m.hint }))
 const providerOptions = computed(() => [{ value: '', label: '서버 기본', sub: system.llmModel }, ...system.providers.map((p) => ({ value: p.id as string, label: p.name as string, sub: p.model as string }))])
-const exampleOptions = EXAMPLE_QUESTIONS.map((q) => ({ value: q, label: q }))
 // 문서 고르기 — '' = 전체 문서. SearchableSelect 는 문자열 값이라 doc_id 를 글자로 오간다
 const docOptions = computed(() => [{ value: '', label: '전체 문서', sub: `${v.docs.length}개` }, ...v.docs.map((d) => ({ value: String(d.doc_id), label: d.filename, sub: `${d.chunks_count}청크` }))])
 const docValue = computed(() => (v.docId === null ? '' : String(v.docId)))
 function pickDoc(x: string) { v.docId = x === '' ? null : Number(x) }
-const example = ref('')
-function pickExample(q: string) { example.value = ''; v.input = q }
 const tabs = computed(() => [
   { id: 'current', label: '현재', sub: v.sourceLabel, time: v.model, closable: false },
   ...v.sessions.map((s) => ({ id: s.id, label: s.label, sub: s.source === 'database' ? 'ONNX' : 'API', time: s.timestamp, closable: true })),
@@ -68,6 +69,7 @@ const readonly = computed(() => v.activeSession !== -1)
       <EmptyState v-if="!v.visibleMessages.length" :icon="Search" title="문서에 대해 자연어로 물어보세요" desc="의미 검색은 단어가 달라도 뜻으로 찾고, 하이브리드(26ai)는 키워드 점수까지 한 SQL 에서 합칩니다. 비교 모드로 둘을 나란히 보세요." compact />
 
       <div v-if="!readonly" class="mt-4 pt-4 flex flex-col gap-3" style="border-top: 1px solid var(--border-default);">
+        <VectorCards />
         <ChatComposer v-model="v.input" :busy="v.searching" placeholder="문서에 대해 자연어로 질문하세요…" send-label="검색" @send="v.send(v.input)">
           <div class="flex flex-wrap items-center gap-2">
             <Segmented :model-value="v.mode" :options="modeOptions" size="sm" @update:model-value="(m: string) => (v.mode = m as SearchMode)" />
@@ -75,7 +77,6 @@ const readonly = computed(() => v.activeSession !== -1)
               <input v-model.number="v.topK" type="number" min="1" max="20" class="w-14 rounded-md px-2 py-1 text-xs" style="background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--text-primary);" />
             </label>
             <div class="w-[190px]"><SearchableSelect v-model="v.provider" :options="providerOptions" placeholder="LLM" :searchable="false" /></div>
-            <div class="flex-1 min-w-[220px]"><SearchableSelect :model-value="example" :options="exampleOptions" placeholder="예시 질문 고르기…" @update:model-value="pickExample" /></div>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2">
             <Toggle v-model="v.rewrite" label="질문 다듬기" hint="LLM 이 질문을 문서 말투로 한 번 바꿔 쓰고, 원래 질문과 바꾼 문장 둘로 찾아 순위를 합친다 — 「벌금」 처럼 문서에 없는 말로 물을 때. LLM 호출 한 번(약 2초)이 더 든다" />

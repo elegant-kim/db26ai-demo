@@ -1,7 +1,7 @@
 <script setup lang="ts">
-/** Vector 검색 어시스턴트 메시지 — 답변 · 청크 카드 · SQL · 후속(임베딩 과정/키워드 비교/인덱스/시각화) · 비교 모드는 CompareView */
-import { computed } from 'vue'
-import { Bot, FileText, Wand2, ArrowDownUp, Filter } from 'lucide-vue-next'
+/** Vector 검색 어시스턴트 메시지 — 답변(근거 번호 단추) · 청크 카드 · SQL · 후속(임베딩 과정/키워드 비교/인덱스/시각화) · 비교 모드는 CompareView */
+import { computed, nextTick, ref } from 'vue'
+import { Bot, FileText, Wand2, ArrowDownUp, Filter, Presentation } from 'lucide-vue-next'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -11,6 +11,7 @@ import CompareView from '@/components/demo/CompareView.vue'
 import ChunkCard from '@/components/demo/ChunkCard.vue'
 import KvGrid from '@/components/demo/KvGrid.vue'
 import { renderMarkdown } from '@/lib/markdown'
+import { linkCitations } from '@/lib/cite'
 import { fmtMs, fmtNum } from '@/lib/format'
 import { useVectorStore, type VectorMessage } from '@/stores/vector'
 
@@ -30,6 +31,18 @@ const timingText = computed(() => {
 const addedByRewrite = computed(() => (props.msg.chunks ?? []).filter((c) => c.found_by === 'rewritten').length)
 /** 재정렬이 순서를 바꾼 조각 수 — 검색 순위와 지금 자리가 다른 것 */
 const moved = computed(() => (props.msg.chunks ?? []).filter((c, i) => c.rank_before != null && c.rank_before !== i + 1).length)
+/** 근거 따라가기 — 답의 [1] 을 단추로 바꾸고, 누르면 아래의 그 조각으로 가서 펼치고 잠깐 강조한다 */
+const answerHtml = computed(() => linkCitations(renderMarkdown(props.msg.answer), props.msg.chunks ?? []))
+const cited = computed(() => new Set(props.msg.cited ?? []))
+const root = ref<HTMLElement | null>(null)
+const flash = ref<Record<number, number>>({})
+function onCite(e: MouseEvent) {
+  const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-cite]')
+  const k = Number(el?.dataset.cite)
+  if (!el || !k) return
+  flash.value = { ...flash.value, [k]: (flash.value[k] ?? 0) + 1 }
+  void nextTick(() => root.value?.querySelector(`[data-chunk="${k}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+}
 function readVar(name: string, fb: string) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb }
 const vizDatasets = computed(() => {
   const z = props.msg.viz; if (!z) return []
@@ -44,11 +57,16 @@ const vizDatasets = computed(() => {
 </script>
 
 <template>
-  <div class="flex items-start gap-2.5 w-full min-w-0">
+  <div ref="root" class="flex items-start gap-2.5 w-full min-w-0">
     <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5" style="background: var(--bg-surface); border: 1px solid var(--border-default); color: var(--accent-primary);"><Bot :size="15" :stroke-width="1.75" /></div>
     <div class="flex-1 min-w-0 flex flex-col gap-2.5">
       <LoadingBlock v-if="msg.loading" compact :label="msg.loadingText || '검색 중…'" hint="임베딩 → 검색 → RAG 답변 (LLM 2~6초). 질문 다듬기 · 재정렬은 LLM 을 한 번씩 더 부른다" />
       <template v-else>
+        <!-- 시연 카드로 돌린 검색 — 무엇을 보여 주려는 질문인지 · 어디를 볼지 -->
+        <div v-if="msg.card" class="demo-card-note rounded-md px-3 py-2 flex items-start gap-2 text-xs" style="background: var(--accent-info-soft); color: var(--text-secondary);">
+          <Presentation :size="14" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--accent-info);" />
+          <div class="min-w-0"><span class="font-semibold" style="color: var(--text-primary);">{{ msg.card.title }}</span><template v-if="msg.card.note"> — {{ msg.card.note }}</template></div>
+        </div>
         <!-- 검색 과정 — 질문 다듬기 · 문서 고르기 · 재정렬을 켰을 때만. 실패하면 무엇으로 넘어갔는지 적는다 -->
         <div v-if="!msg.errorText && (msg.rewrite || msg.rerank || msg.docName)" class="search-steps rounded-md px-3 py-2.5 flex flex-col gap-1.5 text-xs" style="background: var(--bg-surface); border: 1px solid var(--border-default); color: var(--text-secondary);">
           <div v-if="msg.rewrite" class="flex items-start gap-2">
@@ -85,11 +103,15 @@ const vizDatasets = computed(() => {
         </CompareView>
 
         <template v-else>
-          <div v-if="msg.answer" class="md-body text-sm rounded-md px-3.5 py-3" style="background: var(--bg-surface); color: var(--text-primary);" v-html="renderMarkdown(msg.answer)" />
+          <div v-if="msg.answer" class="md-body answer-body text-sm rounded-md px-3.5 py-3" style="background: var(--bg-surface); color: var(--text-primary);" @click="onCite" v-html="answerHtml" />
+          <div v-if="msg.answer && msg.chunks?.length" class="text-[11px] -mt-1" style="color: var(--text-muted);">
+            <template v-if="cited.size">답이 근거로 적은 조각 {{ cited.size }}개 — 답 속의 번호를 누르면 아래의 그 조각으로 간다.</template>
+            <template v-else>답이 근거 번호를 적지 않았다 — 아래 조각에서 답을 찾지 못했거나 LLM 이 번호를 빠뜨렸다.</template>
+          </div>
           <div v-if="msg.hybridNote" class="px-3 py-2 rounded-md text-xs" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">⚠ {{ msg.hybridNote }}</div>
           <div v-if="msg.chunks?.length" class="flex flex-col gap-2">
             <div class="flex items-center gap-1.5 text-xs font-medium" style="color: var(--text-secondary);"><FileText :size="14" :stroke-width="1.75" /> 참조 문서 청크 ({{ msg.rerank && !msg.rerank.error ? 'LLM 이 고른 순' : msg.mode === 'hybrid' || msg.mode === 'hvi' ? '융합 점수 순' : msg.mode === 'keyword' ? 'Oracle Text 점수 순' : '유사도 순' }} · {{ msg.chunks.length }}건)<span v-if="msg.mode === 'hybrid'" class="ml-1" style="color: var(--text-muted);">hybrid = {{ msg.vectorWeight }} × vector + {{ msg.keywordWeight }} × keyword/100 (앱이 계산)</span><span v-else-if="msg.mode === 'hvi'" class="ml-1" style="color: var(--text-muted);">DBMS_HYBRID_VECTOR.SEARCH · fusion {{ msg.fusion }} · scorer {{ msg.scorer }} · 텍스트 조건 '{{ msg.containsQuery }}' (DB 가 계산)</span></div>
-            <ChunkCard v-for="(c, i) in msg.chunks" :key="i" :chunk="c" :mode="chunkMode" :rank="i + 1" />
+            <ChunkCard v-for="(c, i) in msg.chunks" :key="i" :chunk="c" :mode="chunkMode" :rank="i + 1" :cited="cited.has(i + 1)" :flash="flash[i + 1] ?? 0" :data-chunk="i + 1" />
           </div>
           <p v-else-if="!msg.errorText" class="text-sm m-0" style="color: var(--text-muted);">매칭된 청크가 없습니다 — 문서를 올렸는지, 검색 모드가 맞는지 확인하세요.</p>
           <SqlBlock v-if="msg.sql" :code="msg.sql" label="실행된 SQL" max-height="260px" :badge="msg.mode === 'hvi' ? 'DBMS_HYBRID_VECTOR.SEARCH' : msg.mode === 'hybrid' ? 'CONTAINS + VECTOR_DISTANCE' : msg.mode === 'keyword' ? 'CONTAINS' : 'VECTOR_DISTANCE'" />
@@ -122,3 +144,13 @@ const vizDatasets = computed(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 답 속의 근거 번호 단추 — v-html 로 들어온 요소라 :deep */
+.answer-body :deep(.cite-chip) {
+  display: inline-flex; align-items: center; margin: 0 2px; padding: 0 7px; height: 19px; border-radius: 999px; vertical-align: baseline;
+  font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
+  background: var(--accent-primary-soft); color: var(--accent-primary); border: 1px solid transparent;
+}
+.answer-body :deep(.cite-chip:hover), .answer-body :deep(.cite-chip:focus-visible) { border-color: var(--accent-primary); outline: none; }
+</style>

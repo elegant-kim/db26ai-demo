@@ -4,10 +4,10 @@ import { computed, ref } from 'vue'
 import { errorMessage } from '@/lib/api'
 import { postSse } from '@/composables/useSse'
 import {
-  loadingSteps, createTables, deleteDocument, deleteOnnx, dropTables, explainPlan, getEmbeddingConfig, getEmbeddingInfo, getIndexInfo,
-  getOnnxModels, getVisualization, listDocuments, loadOnnxCloud, search, setEmbeddingConfig, tableData, tableDefinition, tableIndexes,
-  testOnnx, uploadOnnxLocal,
-  type Chunk, type Chunker, type DocItem, type EmbeddingInfo, type ExplainPlan, type IndexInfo, type OnnxModel, type OnnxTest, type PipelineStep,
+  loadingSteps, createCard, createTables, deleteCard, deleteDocument, deleteOnnx, dropTables, explainPlan, getEmbeddingConfig, getEmbeddingInfo, getIndexInfo,
+  getOnnxModels, getVisualization, listCards, listDocuments, loadOnnxCloud, search, setEmbeddingConfig, tableData, tableDefinition, tableIndexes,
+  testOnnx, updateCard, uploadOnnxLocal,
+  type Chunk, type Chunker, type DemoCard, type DemoCardInput, type DocItem, type EmbeddingInfo, type ExplainPlan, type IndexInfo, type OnnxModel, type OnnxTest, type PipelineStep,
   type RerankInfo, type RewriteInfo, type SearchMode, type SearchTiming, type SideResult, type TableAction, type UploadDone, type UploadProgress, type VizData,
 } from '@/lib/vector'
 import type { Rows } from '@/lib/normalize'
@@ -36,6 +36,10 @@ export interface VectorMessage extends ChatMessage {
   timing?: SearchTiming | null
   docId?: number | null
   docName?: string | null
+  /** 답이 근거로 적은 조각 번호(1부터) */
+  cited?: number[] | null
+  /** 시연 카드로 돌린 검색이면 그 카드의 「보여 줄 것」 · 볼 곳 */
+  card?: { title: string; note: string | null } | null
   keywordResults?: SideResult | null
   vectorResults?: SideResult | null
   embeddingInfo?: EmbeddingInfo | null
@@ -112,7 +116,8 @@ export const useVectorStore = defineStore('vector', () => {
   // ── 문서 · 업로드 ──
   const docs = ref<DocItem[]>([])
   const docsLoaded = ref(false)
-  async function loadDocs() { try { docs.value = await listDocuments(); docsLoaded.value = true } catch (e) { configError.value = errorMessage(e) } }
+  // 문서가 바뀌면 카드도 다시 읽는다 — 카드는 올라와 있는 문서에 맞을 때만 보인다
+  async function loadDocs() { try { docs.value = await listDocuments(); docsLoaded.value = true; if (cardsLoaded.value) void loadCards() } catch (e) { configError.value = errorMessage(e) } }
   async function removeDoc(id: number) {
     try { const r = await deleteDocument(id); if (r.success) { system.toast('문서를 삭제했습니다.', 'success'); await Promise.all([loadDocs(), loadConfig(true)]) } else system.toast(r.error || '삭제 실패', 'error') }
     catch (e) { system.toast(errorMessage(e), 'error') }
@@ -229,7 +234,7 @@ export const useVectorStore = defineStore('vector', () => {
     messages.value.push({ id: ++seq, timestamp: now(), ...m })
     return messages.value[messages.value.length - 1]
   }
-  async function send(text: string) {
+  async function send(text: string, card: DemoCard | null = null) {
     const q = text.trim()
     if (!q || searching.value) return
     if (activeSession.value !== -1) activeSession.value = -1
@@ -240,7 +245,7 @@ export const useVectorStore = defineStore('vector', () => {
     const steps = loadingSteps(opts.rewrite, opts.rerank)
     push({ role: 'user', content: q })
     input.value = ''
-    const msg = push({ role: 'assistant', content: '', mode: m, query: q, loading: true, loadingText: steps[0], extraBusy: '', docId: docId.value,
+    const msg = push({ role: 'assistant', content: '', mode: m, query: q, loading: true, loadingText: steps[0], extraBusy: '', docId: docId.value, card: card ? { title: card.title, note: card.note } : null,
       docName: docId.value === null ? null : docs.value.find((d) => d.doc_id === docId.value)?.filename ?? null })
     searching.value = true
     let i = 0
@@ -252,7 +257,7 @@ export const useVectorStore = defineStore('vector', () => {
       if (!r.success) { msg.errorText = r.error || '검색에 실패했습니다.' }
       else if (m === 'compare') { msg.keywordResults = r.keyword_results ?? null; msg.vectorResults = r.vector_results ?? null; msg.elapsedMs = r.elapsed_ms ?? null }
       else {
-        msg.answer = r.answer ?? null; msg.chunks = r.chunks ?? []; msg.sql = r.sql_executed ?? null; msg.elapsedMs = r.elapsed_ms ?? null
+        msg.answer = r.answer ?? null; msg.chunks = r.chunks ?? []; msg.cited = r.cited ?? []; msg.sql = r.sql_executed ?? null; msg.elapsedMs = r.elapsed_ms ?? null
         if (m === 'hybrid') { msg.vectorWeight = r.vector_weight ?? null; msg.keywordWeight = r.keyword_weight ?? null; msg.hybridNote = r.hybrid_fallback ? (r.hybrid_note || '') : null }
         if (m === 'hvi') { msg.fusion = r.fusion ?? null; msg.scorer = r.scorer ?? null; msg.containsQuery = r.contains_query ?? null }
       }
@@ -273,6 +278,42 @@ export const useVectorStore = defineStore('vector', () => {
       else { const ids = (msg.chunks ?? []).map((c) => c.chunk_id).filter((x): x is number => typeof x === 'number'); const r = await getVisualization(used, ids); if (r.success) msg.viz = r; else system.toast(r.error || '시각화 실패', 'error') }
     } catch (e) { system.toast(errorMessage(e), 'error') } finally { msg.extraBusy = '' }
   }
+  // ── 시연 카드 ── 문서에 딸린 예시 질문. 누르면 그 카드의 설정(방식 · 스위치 · 문서)으로 맞추고 돌린다
+  const cards = ref<DemoCard[]>([])
+  const cardsLoaded = ref(false)
+  const cardsNote = ref<string | null>(null)
+  const cardBusy = ref(false)
+  async function loadCards() {
+    try { const r = await listCards(); cards.value = r.cards ?? []; cardsNote.value = r.ready === false ? (r.reason ?? null) : null; cardsLoaded.value = true }
+    catch (e) { cardsNote.value = errorMessage(e); cardsLoaded.value = true }
+  }
+  /** 카드의 설정을 화면에 맞춘다 — 문서를 고정하지 않는 카드는 전체 문서로 되돌린다(같은 카드는 늘 같은 조건으로 돈다) */
+  function applyCard(c: DemoCard) {
+    mode.value = c.mode; rewrite.value = c.rewrite; rerank.value = c.rerank && c.mode !== 'compare'
+    docId.value = c.pin_doc && c.doc_id !== null ? c.doc_id : null
+  }
+  /** run = 바로 돌린다 / 아니면 질문만 입력줄에 넣는다(고쳐서 묻고 싶을 때) */
+  async function useCard(c: DemoCard, run = true) {
+    if (searching.value) return
+    applyCard(c)
+    if (run) await send(c.question, c); else input.value = c.question
+  }
+  /** 돌려주는 것 = 오류 목록(빈 목록이면 저장됨) */
+  async function saveCard(body: DemoCardInput, id?: number): Promise<string[]> {
+    cardBusy.value = true
+    try {
+      const r = id ? await updateCard(id, body) : await createCard(body)
+      if (!r.success) return r.errors?.length ? r.errors : [r.error || '저장하지 못했습니다.']
+      system.toast(id ? '카드를 고쳤습니다.' : '카드를 더했습니다.', 'success'); await loadCards(); return []
+    } catch (e) { return [errorMessage(e)] } finally { cardBusy.value = false }
+  }
+  async function removeCard(id: number): Promise<boolean> {
+    cardBusy.value = true
+    try { const r = await deleteCard(id); if (!r.success) { system.toast(r.error || '지우지 못했습니다.', 'error'); return false }
+      system.toast('카드를 지웠습니다.', 'success'); await loadCards(); return true }
+    catch (e) { system.toast(errorMessage(e), 'error'); return false } finally { cardBusy.value = false }
+  }
+
   function saveSession() {
     if (!messages.value.length) return
     sessions.value.push({ id: ++seq, label: `${sourceLabel.value}/${model.value}`, source: source.value, model: model.value, timestamp: now(), messages: [...messages.value] })
@@ -316,7 +357,8 @@ export const useVectorStore = defineStore('vector', () => {
     source, model, apiUrl, apiKeySet, onnxModels, indexInfo, configLoaded, configError, loadConfig, dimensionWarning, applySource, applyModel,
     docs, docsLoaded, loadDocs, removeDoc, uploading, pipeline, progress, chunker, uploadResult, uploadError, uploadElapsedSec, currentStep, ringPercent, upload,
     tableAction, tableBusy, manageTables, resetStore, inspectTarget, inspect, inspectBusy, runInspect, plan, planBusy, loadPlan,
-    mode, topK, provider, rewrite, rerank, docId, input, searching, messages, sessions, activeSession, visibleMessages, sourceLabel, send, toggleExtra, saveSession, switchSession, removeSession, clearCurrent,
+    mode, topK, provider, rewrite, rerank, docId, input, searching, messages, sessions, activeSession, visibleMessages, sourceLabel, send, toggleExtra,
+    cards, cardsLoaded, cardsNote, cardBusy, loadCards, useCard, saveCard, removeCard, saveSession, switchSession, removeSession, clearCurrent,
     onnxTest, onnxBusy, onnxLocalResult, onnxCloudResult, refreshOnnx, testModel, deleteModel, uploadLocal, loadCloud,
     hvi, hviBusy, hviResult, loadHvi, createHvi,
     envEmbedText, envEmbed, envEmbedBusy, testEmbed,

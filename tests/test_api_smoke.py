@@ -460,6 +460,43 @@ class TestVectorIndexPaths:
         d = client.post("/api/vector/search", json={"query": "인덱스 사용 지침", "mode": "vector", "top_k": 3}, timeout=180).json()
         assert d.get("success") and "rewrite" not in d and "rerank" not in d and d["query_used"] == "인덱스 사용 지침"
         assert all("rank_before" not in c for c in d["chunks"])
+        # 근거 따라가기 — 답이 적은 조각 번호는 chunks 안의 번호뿐이다(답이 번호를 안 적었으면 빈 목록)
+        assert isinstance(d["cited"], list) and all(1 <= k <= len(d["chunks"]) for k in d["cited"])
+        assert all(f"[{k}]" in d["answer"] or str(k) in d["answer"] for k in d["cited"])
+
+    def test_시연_카드는_만들고_고치고_지운다(self, client):
+        """시연 카드(2026-12-10) — 테스트는 제 카드(PYTEST_)만 만들고 지운다. 시연용 카드는 건드리지 않는다."""
+        before = client.get("/api/vector/cards").json()
+        assert before.get("success") and before.get("ready"), before
+        docs = client.get("/api/vector/documents").json()["documents"]
+        bad = client.post("/api/vector/cards", json={"title": "", "question": "", "mode": "x"})
+        assert bad.status_code == 400 and len(bad.json()["errors"]) == 3
+        made = []
+        try:
+            # 맞는 문서가 없는 패턴 → 목록에는 있지만 돌릴 수 없다
+            r = client.post("/api/vector/cards", json={"title": "PYTEST_없는 문서", "question": "질문", "doc_pattern": "%PYTEST_없는_문서_이름%"}).json()
+            made.append(r["id"])
+            # 올라와 있는 문서 이름 그대로 → 그 문서로 풀린다
+            if docs:
+                r2 = client.post("/api/vector/cards", json={"title": "PYTEST_있는 문서", "question": "질문", "mode": "compare", "rerank": True,
+                                                            "doc_pattern": docs[0]["filename"], "pin_doc": True}).json()
+                made.append(r2["id"])
+            cards = {c["id"]: c for c in client.get("/api/vector/cards").json()["cards"]}
+            assert cards[made[0]]["available"] is False and cards[made[0]]["doc_id"] is None
+            if docs:
+                c = cards[made[1]]
+                assert c["available"] and c["doc_name"] == docs[0]["filename"] and c["pin_doc"] and c["rerank"] is False   # 비교 방식에는 재정렬을 끈다
+            up = client.put(f"/api/vector/cards/{made[0]}", json={"title": "PYTEST_고침", "question": "바꾼 질문", "note": "볼 곳", "mode": "hvi", "rewrite": True})
+            assert up.status_code == 200
+            c = {c["id"]: c for c in client.get("/api/vector/cards").json()["cards"]}[made[0]]
+            assert (c["title"], c["question"], c["note"], c["mode"], c["rewrite"], c["doc_pattern"], c["available"]) == ("PYTEST_고침", "바꾼 질문", "볼 곳", "hvi", True, None, True)
+            assert client.put("/api/vector/cards/999999999", json={"title": "x", "question": "y"}).status_code == 404
+        finally:
+            for cid in made:
+                assert client.delete(f"/api/vector/cards/{cid}").status_code == 200
+        assert client.delete(f"/api/vector/cards/{made[0]}").status_code == 404
+        after = client.get("/api/vector/cards").json()["cards"]
+        assert [c["id"] for c in after] == [c["id"] for c in before["cards"]]
 
     def test_의미_검색_SQL_은_근사_검색이다(self, client):
         d = client.post("/api/vector/search", json={"query": "보험금 청구 절차", "mode": "vector", "top_k": 3}).json()

@@ -8,6 +8,7 @@ from app.vector_search import (
     _ctx_stem,
     _vec_to_str,
     chunk_text_python,
+    cited_numbers,
     clean_rewritten,
     merge_ranked,
     parse_rerank,
@@ -252,7 +253,45 @@ class TestSearchLlmSteps:
         ctx = rag_context([{"chunk_text": "환매대금은 …", "source_file": "투자설명서.pdf", "page_num": 12},
                            {"chunk_text": "", "source_file": "빈.pdf", "page_num": 1},
                            {"chunk_text": "제5조 …", "source_file": "기준.pdf", "page_num": 3}])
-        assert ctx == "[투자설명서.pdf p.12]\n환매대금은 …\n\n[기준.pdf p.3]\n제5조 …"
+        # 번호는 응답의 chunks 순서와 같다 — 글이 빈 2번은 건너뛰어도 3번은 3번이다(화면이 번호로 조각을 찾는다)
+        assert ctx == "[1] 투자설명서.pdf p.12\n환매대금은 …\n\n[3] 기준.pdf p.3\n제5조 …"
+
+    def test_답이_적은_근거_번호를_읽는다(self):
+        assert cited_numbers("환매는 5영업일에 지급한다 [2]. 수수료는 없다 [1][2].", 5) == [2, 1]
+        assert cited_numbers("둘 다 해당한다 [1, 3] · 또는 [4·5]", 5) == [1, 3, 4, 5]
+        # 조각 수를 넘는 번호 · 연도 · 조문 번호는 근거가 아니다
+        assert cited_numbers("[7] 과 [2024] 와 제[3]조", 3) == [3]
+        assert cited_numbers("참고 문서에 답이 없습니다.", 5) == []
+        assert cited_numbers("", 5) == [] and cited_numbers(None, 5) == []
+
+
+class TestDemoCards:
+    """시연 카드(2026-12-10) — 검사와 저장할 값. DB 없이 돈다."""
+
+    OK = {"title": "낱말이 달라도 찾는다", "question": "카드를 잃어버리면?", "mode": "vector"}
+
+    def test_검사는_틀린_것을_한_번에_전부(self):
+        from app.vector_cards import validate
+        assert validate(self.OK) == []
+        errs = validate({"title": " ", "question": "", "mode": "semantic", "note": "가" * 401, "pin_doc": True})
+        assert len(errs) == 5, errs
+        for want in ("보여 줄 것", "질문이 비었", "볼 곳", "모르는 검색 방식", "문서를 고정하려면"):
+            assert any(want in e for e in errs), want
+
+    def test_비교_방식에는_재정렬을_끄고_빈_값은_NULL_로(self):
+        from app.vector_cards import clean
+        c = clean({**self.OK, "mode": "compare", "rerank": True, "rewrite": True, "doc_pattern": "  ", "note": ""})
+        assert (c["m"], c["rr"], c["rw"], c["pat"], c["note"]) == ("compare", 0, 1, None, None)
+        assert clean({**self.OK, "rerank": True})["rr"] == 1
+
+    def test_패턴이_없거나_맞는_문서가_있어야_돌릴_수_있다(self):
+        from app.vector_cards import to_card
+        row = (7, "%SQL%", "제목", "질문", None, "hvi", 1, 0, 1, 10, None, None)
+        assert to_card(row)["available"] is False
+        assert to_card(row[:10] + (3, "SQL가이드.pdf"))["available"] is True and to_card(row[:10] + (3, "x"))["doc_id"] == 3
+        assert to_card((8, None) + row[2:])["available"] is True
+        c = to_card(row)
+        assert (c["mode"], c["rewrite"], c["rerank"], c["pin_doc"]) == ("hvi", True, False, True)
 
 
 class TestSlidesCatalog:

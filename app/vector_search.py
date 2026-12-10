@@ -1353,16 +1353,32 @@ async def rerank_chunks(query: str, chunks: list, keep: int, provider: str = Non
 # === RAG Answer Generation ===
 
 def rag_context(chunks: list) -> str:
-    """답변 프롬프트의 참고 문서 — 조각마다 출처(문서 이름 · 쪽)를 머리에 단다.
+    """답변 프롬프트의 참고 문서 — 조각마다 번호와 출처(문서 이름 · 쪽)를 머리에 단다.
 
+    번호는 응답의 `chunks` 순서(1부터)와 같다 — 글이 빈 조각은 건너뛰지만 번호는 그대로 둔다.
+    답이 문장 끝에 그 번호를 적으면([1]) 화면이 그 조각으로 이어 준다(2026-12-10, 근거 따라가기).
     2026-12-09 까지는 조각 글만 이어 붙여, 답이 어느 문서 몇 쪽에서 왔는지 LLM 이 알 길이 없었다.
     """
     parts = []
-    for c in chunks:
+    for i, c in enumerate(chunks, 1):
         text = c.get("chunk_text")
         if text:
-            parts.append(f"[{c.get('source_file') or '문서'} p.{c.get('page_num') or '?'}]\n{text}")
+            parts.append(f"[{i}] {c.get('source_file') or '문서'} p.{c.get('page_num') or '?'}\n{text}")
     return "\n\n".join(parts)
+
+
+_CITE_RE = re.compile(r"\[(\d{1,2}(?:\s*[,·]\s*\d{1,2})*)\]")
+
+
+def cited_numbers(answer: str, n_chunks: int) -> list[int]:
+    """답이 근거로 적은 조각 번호 — 나온 순서대로, 겹치지 않게. 조각 수를 넘는 번호는 버린다([2024] 같은 것)."""
+    out: list[int] = []
+    for m in _CITE_RE.finditer(answer or ""):
+        for part in re.split(r"[,·]", m.group(1)):
+            k = int(part)
+            if 1 <= k <= n_chunks and k not in out:
+                out.append(k)
+    return out
 
 
 async def generate_rag_answer(query: str, chunks: list, provider: str = None) -> str:
@@ -1378,7 +1394,7 @@ async def generate_rag_answer(query: str, chunks: list, provider: str = None) ->
     )
 
     prompt = f"""다음 문서 내용을 참고하여 질문에 한국어로 답변하세요.
-참고 문서는 조각마다 [문서 이름 p.쪽] 으로 시작합니다.
+참고 문서는 조각마다 [번호] 문서 이름 p.쪽 으로 시작합니다.
 
 [참고 문서]
 {context}
@@ -1387,7 +1403,8 @@ async def generate_rag_answer(query: str, chunks: list, provider: str = None) ->
 {query}
 
 반드시 참고 문서에 있는 내용만을 근거로 답변하세요.
-답의 근거로 쓴 조각의 출처를 해당 문장 끝에 (문서 이름 p.쪽) 으로 밝히세요. 참고 문서에 답이 없으면 없다고만 답하고 출처는 적지 마세요."""
+답의 근거로 쓴 조각의 번호를 해당 문장 끝에 [1] 처럼 적으세요(여럿이면 [1][3]). 문서 이름이나 쪽은 적지 않아도 됩니다.
+참고 문서에 답이 없으면 없다고만 답하고 번호는 적지 마세요."""
 
     try:
         return await call_llm(prompt, provider=provider, system_prompt=system_prompt)

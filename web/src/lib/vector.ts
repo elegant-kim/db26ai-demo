@@ -19,12 +19,18 @@ export const LOADING_STEPS = ['질문 임베딩 중…', '벡터 유사도 검�
 export const loadingSteps = (rewrite: boolean, rerank: boolean) => [
   ...(rewrite ? ['질문 다듬는 중… (LLM)'] : []), '질문 임베딩 중…', '검색 중…', ...(rerank ? ['후보를 다시 고르는 중… (LLM)'] : []), 'RAG 답변 생성 중…',
 ]
-export const EXAMPLE_QUESTIONS = [
-  '자동차 사고 시 보험금 청구 절차는 어떻게 되나요?', '음주운전 사고도 보험 보상이 되나요?', '피보험자에 보상하지 않는 경우는 어떤 경우인가?',
-  '카드 분실 시 부정사용 책임은 누구에게 있나요?', '카드 연회비 반환 조건은 무엇인가요?', '결제대금 이의제기 절차와 기한을 알려주세요',
-  '외래어 사용 기준은 무엇인가요?', '행정기관의 공문서 작성 원칙을 알려주세요', '쉬운 공공언어로 바꿔야 하는 어려운 용어 사례는?',
-  '인덱스를 효율적으로 사용하려면 SQL 을 어떻게 작성해야 하나요?',
-]
+/**
+ * 시연 카드(2026-12-10) — 옛 예시 질문(코드에 박힌 문장)을 대신한다. 카드는 DB(VEC_DEMO_CARD)에 있고 문서에 딸린다:
+ * doc_pattern(파일 이름 LIKE 패턴)이 올라와 있는 문서와 맞을 때만 available. 누르면 방식 · 스위치 · 문서를 맞추고 돌린다. 정본 app/vector_cards.py
+ */
+export interface DemoCard {
+  id: number; doc_pattern: string | null; title: string; question: string; note: string | null
+  mode: SearchMode; rewrite: boolean; rerank: boolean; pin_doc: boolean; sort_order: number
+  doc_id: number | null; doc_name: string | null; available: boolean
+}
+export interface DemoCardInput { title: string; question: string; note: string; mode: SearchMode; rewrite: boolean; rerank: boolean; doc_pattern: string; pin_doc: boolean; sort_order: number }
+export interface DemoCardList { success: boolean; cards: DemoCard[]; ready?: boolean; reason?: string; error?: string }
+export interface DemoCardSaved { success: boolean; id?: number; error?: string; errors?: string[] }
 
 /** rank_before = 재정렬 전에 검색이 매긴 순위(재정렬을 켰을 때만) · found_by = 질문 다듬기를 켰을 때 어느 질문이 찾았나 */
 export interface Chunk { chunk_id?: number; chunk_text: string; source_file: string; page_num: number; similarity: number | null; keyword_score?: number; hybrid_score?: number; rank_before?: number; found_by?: 'both' | 'original' | 'rewritten' }
@@ -42,6 +48,8 @@ export interface SearchResponse {
   fusion?: string; scorer?: string; contains_query?: string
   keyword_results?: SideResult; vector_results?: SideResult
   query_used?: string; doc_id?: number | null; rewrite?: RewriteInfo; rerank?: RerankInfo; timing?: SearchTiming
+  /** 답이 근거로 적은 조각 번호(1부터, chunks 순서) */
+  cited?: number[]
 }
 export interface EmbeddingInfo { success: boolean; input_text?: string; model?: string; source?: string; dimensions?: number; processing_ms?: number; vector_preview?: string; error?: string }
 export interface IndexInfo {
@@ -81,6 +89,12 @@ export const search = (query: string, mode: SearchMode, top_k: number, o: Search
 export const getEmbeddingInfo = (text: string) => api.post<EmbeddingInfo>('/api/vector/embedding-info', { text }).then((r) => r.data)
 export const getIndexInfo = () => api.get<IndexInfo>('/api/vector/index-info').then((r) => r.data)
 export const getVisualization = (query: string, matched_chunk_ids: number[]) => api.post<VizData>('/api/vector/visualize', { query, matched_chunk_ids }).then((r) => r.data)
+export const listCards = () => api.get<DemoCardList>('/api/vector/cards').then((r) => r.data)
+// 400(검사 실패) · 404 도 본문을 돌려준다 — 화면이 errors[] 를 한 번에 보인다
+const cardStatus = { validateStatus: (s: number) => s < 500 }
+export const createCard = (body: DemoCardInput) => api.post<DemoCardSaved>('/api/vector/cards', body, cardStatus).then((r) => r.data)
+export const updateCard = (id: number, body: DemoCardInput) => api.put<DemoCardSaved>(`/api/vector/cards/${id}`, body, cardStatus).then((r) => r.data)
+export const deleteCard = (id: number) => api.delete<DemoCardSaved>(`/api/vector/cards/${id}`, cardStatus).then((r) => r.data)
 export const listDocuments = () => api.get<{ success: boolean; documents: DocItem[] }>('/api/vector/documents').then((r) => r.data.documents ?? [])
 export const deleteDocument = (doc_id: number) => api.delete<{ success: boolean; error?: string }>(`/api/vector/documents/${doc_id}`).then((r) => r.data)
 export const dropTables = () => api.post<TableAction>('/api/vector/drop-tables').then((r) => r.data)

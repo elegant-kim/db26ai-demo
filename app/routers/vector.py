@@ -14,9 +14,11 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from app import vector_cards
 from app.database import get_pool
 from app.redact import redact
 from app.vector_search import (
+    cited_numbers,
     compare_search,
     create_hybrid_index,
     create_vector_tables_explicit,
@@ -67,6 +69,18 @@ class VectorSearchRequest(BaseModel):
     rewrite: bool = False          # 질문 다듬기 — LLM 이 질문을 문서 말투로 바꾼 뒤 찾는다
     rerank: bool = False           # 재정렬 — 후보(10~20개)를 LLM 이 top_k 개로 다시 고른다. compare 에서는 쓰지 않는다
     doc_id: int | None = None      # 문서 고르기 — 그 문서의 조각만
+
+
+class DemoCardRequest(BaseModel):
+    title: str                      # 무엇을 보여 주나
+    question: str
+    note: str = ""                  # 볼 곳 한 줄
+    mode: str = "vector"
+    rewrite: bool = False
+    rerank: bool = False
+    doc_pattern: str = ""           # 문서 파일 이름 LIKE 패턴. 비우면 어느 문서든
+    pin_doc: bool = False           # 켜면 패턴에 맞는 문서 하나로 좁혀 찾는다(문서 고르기)
+    sort_order: int = 100
 
 
 class EmbeddingInfoRequest(BaseModel):
@@ -243,6 +257,7 @@ async def vector_search_endpoint(req: VectorSearchRequest):
             "query_used": query_used,
             "doc_id": req.doc_id,
             "timing": timing,
+            "cited": cited_numbers(answer, len(chunks)),   # 답이 근거로 적은 조각 번호(1부터, chunks 순서)
         }
         if rewrite_info:
             result_data["rewrite"] = rewrite_info
@@ -803,3 +818,74 @@ async def vector_onnx_detail(model_name: str):
             status_code=500,
             content={"success": False, "error": str(e)},
         )
+
+
+# === 시연 카드 (2026-12-10) — 검색 · RAG 의 예시 질문을 문서에 딸린 카드로 ===
+
+def _cards_error(e: Exception):
+    """표가 없는 DB(막 만든 환경)에서는 빈 목록 — 화면은 카드 없이도 돈다. 그 밖의 오류는 그대로 알린다."""
+    if vector_cards.is_missing_table(e):
+        return {"success": True, "cards": [], "ready": False,
+                "reason": "시연 카드 표(VEC_DEMO_CARD)가 없습니다 — sql/setup/61_vector_demo_cards.sql 을 실행하세요."}
+    logger.warning("[vector cards] %s", (redact(str(e)).splitlines() or ["?"])[0][:200])
+    return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+
+
+@router.get("/cards")
+async def vector_cards_list():
+    """시연 카드 목록 — 카드마다 질문 · 보여 줄 것 · 설정(방식 · 질문 다듬기 · 재정렬 · 문서 고정) · 맞는 문서(doc_id · doc_name) · available"""
+    pool = await get_pool()
+    if pool is None:
+        return JSONResponse(status_code=503, content={"success": False, "error": "데이터베이스에 연결되지 않았습니다."})
+    try:
+        return {"success": True, "cards": await vector_cards.list_cards(pool), "ready": True}
+    except Exception as e:
+        return _cards_error(e)
+
+
+@router.post("/cards")
+async def vector_cards_create(req: DemoCardRequest):
+    """시연 카드 더하기 — 틀린 것은 400 {errors[]} 로 한 번에"""
+    pool = await get_pool()
+    if pool is None:
+        return JSONResponse(status_code=503, content={"success": False, "error": "데이터베이스에 연결되지 않았습니다."})
+    card = req.model_dump()
+    errors = vector_cards.validate(card)
+    if errors:
+        return JSONResponse(status_code=400, content={"success": False, "error": errors[0], "errors": errors})
+    try:
+        return {"success": True, "id": await vector_cards.create_card(pool, card)}
+    except Exception as e:
+        return _cards_error(e)
+
+
+@router.put("/cards/{card_id}")
+async def vector_cards_update(card_id: int, req: DemoCardRequest):
+    """시연 카드 고치기 — 없는 카드는 404"""
+    pool = await get_pool()
+    if pool is None:
+        return JSONResponse(status_code=503, content={"success": False, "error": "데이터베이스에 연결되지 않았습니다."})
+    card = req.model_dump()
+    errors = vector_cards.validate(card)
+    if errors:
+        return JSONResponse(status_code=400, content={"success": False, "error": errors[0], "errors": errors})
+    try:
+        if not await vector_cards.update_card(pool, card_id, card):
+            return JSONResponse(status_code=404, content={"success": False, "error": "그 카드가 없습니다."})
+        return {"success": True, "id": card_id}
+    except Exception as e:
+        return _cards_error(e)
+
+
+@router.delete("/cards/{card_id}")
+async def vector_cards_delete(card_id: int):
+    """시연 카드 지우기 — 없는 카드는 404"""
+    pool = await get_pool()
+    if pool is None:
+        return JSONResponse(status_code=503, content={"success": False, "error": "데이터베이스에 연결되지 않았습니다."})
+    try:
+        if not await vector_cards.delete_card(pool, card_id):
+            return JSONResponse(status_code=404, content={"success": False, "error": "그 카드가 없습니다."})
+        return {"success": True, "id": card_id}
+    except Exception as e:
+        return _cards_error(e)
