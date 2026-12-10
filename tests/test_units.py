@@ -261,6 +261,8 @@ class TestSearchLlmSteps:
         assert cited_numbers("둘 다 해당한다 [1, 3] · 또는 [4·5]", 5) == [1, 3, 4, 5]
         # 조각 수를 넘는 번호 · 연도 · 조문 번호는 근거가 아니다
         assert cited_numbers("[7] 과 [2024] 와 제[3]조", 3) == [3]
+        # gpt-oss-120b 는 [1] 처럼 적으라고 해도 【4】 로 적는다 — 줄 범위가 붙은 꼴도 읽는다
+        assert cited_numbers("책임은 회원에게 있다【4】. 채무 전액을 진다【2】【4†L1-L3】.", 5) == [4, 2]
         assert cited_numbers("참고 문서에 답이 없습니다.", 5) == []
         assert cited_numbers("", 5) == [] and cited_numbers(None, 5) == []
 

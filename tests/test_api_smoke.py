@@ -462,7 +462,7 @@ class TestVectorIndexPaths:
         assert all("rank_before" not in c for c in d["chunks"])
         # 근거 따라가기 — 답이 적은 조각 번호는 chunks 안의 번호뿐이다(답이 번호를 안 적었으면 빈 목록)
         assert isinstance(d["cited"], list) and all(1 <= k <= len(d["chunks"]) for k in d["cited"])
-        assert all(f"[{k}]" in d["answer"] or str(k) in d["answer"] for k in d["cited"])
+        assert all(str(k) in d["answer"] for k in d["cited"])
 
     def test_시연_카드는_만들고_고치고_지운다(self, client):
         """시연 카드(2026-12-10) — 테스트는 제 카드(PYTEST_)만 만들고 지운다. 시연용 카드는 건드리지 않는다."""

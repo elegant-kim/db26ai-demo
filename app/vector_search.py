@@ -1367,7 +1367,8 @@ def rag_context(chunks: list) -> str:
     return "\n\n".join(parts)
 
 
-_CITE_RE = re.compile(r"\[(\d{1,2}(?:\s*[,·]\s*\d{1,2})*)\]")
+# [1] · [1, 3] 과 【1】 · 【1†L3-L5】 — gpt-oss-120b 는 [1] 처럼 적으라고 해도 【1】 로 적는다(2026-12-10 실측). 둘 다 읽는다
+_CITE_RE = re.compile(r"[\[【](\d{1,2}(?:\s*[,·]\s*\d{1,2})*)(?:†[^\]】]*)?[\]】]")
 
 
 def cited_numbers(answer: str, n_chunks: int) -> list[int]:
@@ -1404,7 +1405,7 @@ async def generate_rag_answer(query: str, chunks: list, provider: str = None) ->
 
 반드시 참고 문서에 있는 내용만을 근거로 답변하세요.
 답의 근거로 쓴 조각의 번호를 해당 문장 끝에 [1] 처럼 적으세요(여럿이면 [1][3]). 문서 이름이나 쪽은 적지 않아도 됩니다.
-참고 문서에 답이 없으면 없다고만 답하고 번호는 적지 마세요."""
+참고 문서에서 답을 찾을 수 없으면 「참고 문서에서 답을 찾지 못했습니다.」 라고만 답하고 번호는 적지 마세요."""
 
     try:
         return await call_llm(prompt, provider=provider, system_prompt=system_prompt)
