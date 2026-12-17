@@ -1,6 +1,6 @@
 # 09. 라이브 데모(문서 영향분석)와 메뉴 재편 설계서
 
-> **상태: 초안 (2026-12-17). 사용자 확인 전이며 코드는 아직 바꾸지 않았다.**
+> **상태: 초안 (2026-12-17). 사용자 확인 전이며 코드는 아직 바꾸지 않았다.** 같은 날 저녁 DB 의 Java 를 켰고 SPARQL 이 도는 것을 확인했다(5.3절, 11절).
 > 범위: ① 새 메인 메뉴 「라이브 데모」와 그 안의 문서 영향분석 ② 메인 메뉴 「Property Graph」 를 「Graph」 로 바꾸고 서브 메뉴 「RDF」 추가
 > ③ Vector Search 와의 문서 연계 ④ NL2SQL 예시 질문을 프로필별 묶음으로 보이기.
 > 시연 가정: 자산운용 업종. 외부 규범 문서는 공개된 실제 문서, 내부 문서는 그 업종에 있을 법한 것을 지어 만든 가상 문서다.
@@ -158,21 +158,19 @@ CREATE TABLE live_demo (
 - **반영 = 다시 만들기.** 원본 그래프를 비우고 테이블에서 다시 넣은 뒤 추론 그래프를 다시 만든다. 조항 1,000개 규모에서 넣기 약 9초, 추론 하나에 약 18~24초였다(11절). 화면에는 진행을 SSE 로 보인다.
 - 테이블이 바뀌었는데 반영하지 않았으면 화면에 「반영 전 변경 n건」 을 보인다. Oracle 도 원본이 바뀌면 추론 그래프를 `INVALID` 로 표시한다(실측).
 
-### 5.3 읽는 길 — Java 가 없어도 도는 것을 기본으로
+### 5.3 읽는 길 — SPARQL 과 SQL 둘 다
 
-이 DB(Autonomous Database)에서 **SPARQL 조회(`SEM_MATCH`), SPARQL 갱신, SPARQL 을 SQL 로 바꾸기는 DB 의 Java 가 켜져 있어야 돈다**(실측 `ORA-29538`, Oracle 문서도 같다). 지금은 꺼져 있다. Java 는 관리자가 켜고 DB 를 다시 시작해야 하며, 한 번 켜면 끌 수 없다(Oracle 문서).
+이 DB(Autonomous Database)에서 SPARQL 조회(`SEM_MATCH`), SPARQL 갱신, SPARQL 을 SQL 로 바꾸기는 **DB 의 Java 가 켜져 있어야 돈다**. 처음 확인했을 때는 꺼져 있어 `ORA-29538` 이 났고, 2026-12-17 에 켰다(11절). Java 는 한 번 켜면 끌 수 없다(Oracle 문서).
 
-그래서 읽는 길을 둘로 나눈다.
-
-| 길 | 방법 | Java |
+| 길 | 방법 | 쓰는 곳 |
 |---|---|---|
-| 기본 | 네트워크의 뷰(원본 `…#RDFM_<그래프>`, 추론 `…#RDFI_<추론 그래프>`)를 값 테이블(`…#RDF_VALUE$`)과 조인해 SQL 로 읽는다. 여러 단계는 OWLPRIME 추론이 미리 풀어 둔 것을 한 번에 읽거나, 재귀 SQL 로 단계 수까지 센다 | 필요 없음 |
-| 선택 | `SEM_MATCH` 로 SPARQL 을 실행한다. 문장은 바인드 변수가 아니라 리터럴이어야 한다(실측 `ORA-20000`) | 필요 |
+| SPARQL | SQL 안에서 `SEM_MATCH` 로 실행한다. 추론은 규칙 이름(`SEM_RULEBASES('RDFS')`)을 주면 붙고, 여러 단계는 경로 표현(`:basedOn+`)으로 묻는다 | 영향 따라가기, 추론 전후 비교, Graph 의 SPARQL 화면. 화면에 보이는 문장이 이것이다 |
+| SQL | 네트워크의 뷰(원본 `…#RDFM_<그래프>`, 추론 `…#RDFI_<추론 그래프>`)를 값 테이블(`…#RDF_VALUE$`)과 조인해 읽는다 | 트리플 표(거르기, 쪽 나누기), 건수, 그래프의 이웃 읽기. 그리고 SPARQL 이 Java 오류로 실패했을 때의 대신 길 |
 
-- 라이브 데모의 영향 분석과 세 방식 비교는 **기본 길만** 쓴다. 시연이 되돌릴 수 없는 DB 설정에 기대지 않는다.
-- Graph, RDF 의 「SPARQL」 은 Java 가 켜져 있을 때만 보인다(꺼져 있으면 까닭 한 줄).
-- 모듈은 `app/rdf.py` 하나에 모은다: 네트워크 준비, 반영, 트리플 읽기, 추론 결과 읽기, 영향 따라가기, (선택) SPARQL.
-- 화면이 넘기는 값은 SQL 에 그대로 붙이지 않는다. IRI 는 서버가 테이블 ID 로 만든다.
+- `SEM_MATCH` 의 SPARQL 문장은 바인드 변수로 못 넘긴다(`ORA-20000 … compile-time constant`, Java 를 켠 뒤에도 같다). 서버가 문장을 리터럴로 조립한다. IRI 는 서버가 테이블 ID(숫자)로 만들고, 화면에서 받은 글은 작은따옴표를 이스케이프해 문자열 안에만 넣는다.
+- 새 문장의 첫 실행은 0.1~3.5초, 같은 문장의 다음 실행은 7~8ms 였다(실측). 시연 전에 예시 문장을 한 번씩 돌려 둔다.
+- Java 패치가 도는 정기 점검 시간에는 SPARQL 이 `ORA-29548` 로 실패한다(Oracle 문서). 영향 따라가기는 그때 SQL 길로 넘어가고 화면에 그렇게 적는다.
+- 모듈은 `app/rdf.py` 하나에 모은다: 네트워크 준비, 반영, 트리플 읽기, 추론 결과 읽기, 영향 따라가기(SPARQL, 실패하면 SQL), SPARQL 실행.
 
 ### 5.4 추론이 하는 일
 
@@ -194,7 +192,7 @@ CREATE TABLE live_demo (
 | 트리플 | 주어, 술어, 목적어 표. 종류(계층, 문서, 조항, 관계)와 찾는 말로 거르기. 추론으로 생긴 것 표시 |
 | 추론 | 같은 질문을 「추론 없이」 와 「추론 포함」 으로 나란히 실행(예시 3~4개). 실행한 SQL 을 같이 보인다 |
 | 그래프 | 2D. 노드를 누르면 이웃이 펼쳐지고 추론으로 생긴 선은 점선. 일정이 밀리면 가장 먼저 뒤로 미룬다 |
-| SPARQL | Java 가 켜져 있을 때만. 예시 질의와 직접 입력(SELECT 만) |
+| SPARQL | 예시 질의와 직접 입력(SELECT 만). 규칙(없음, RDFS, OWLPRIME)을 골라 실행하고, 그 SPARQL 이 바뀐 SQL(`SPARQL_TO_SQL`)을 펼쳐 볼 수 있다 |
 
 빼는 것: 3D, 자연어 질문(Select AI 가 RDF 질의를 만드는지 확인하지 못했다).
 
@@ -265,7 +263,7 @@ CREATE TABLE live_demo (
 | 분류 | `GET /api/di/kinds`, `GET /api/di/topics` |
 | 영향 분석 | `GET /api/di/diff?old=&new=`, `POST /api/di/impact`(SSE), `GET /api/di/runs/{id}`, `POST /api/di/guide`(한 조항) |
 | 세 방식 비교 | `POST /api/di/compare`(SSE) |
-| RDF | `GET /api/rdf/meta`, `GET /api/rdf/triples`, `GET /api/rdf/infer/queries`, `POST /api/rdf/infer/compare`, `POST /api/rdf/neighbors`, `POST /api/rdf/sync`(SSE), `POST /api/rdf/sample/create`, `POST /api/rdf/sample/drop`, `POST /api/rdf/sparql`(Java 가 있을 때만) |
+| RDF | `GET /api/rdf/meta`, `GET /api/rdf/triples`, `GET /api/rdf/infer/queries`, `POST /api/rdf/infer/compare`, `POST /api/rdf/neighbors`, `POST /api/rdf/sync`(SSE), `POST /api/rdf/sample/create`, `POST /api/rdf/sample/drop`, `POST /api/rdf/sparql` |
 
 모듈: `app/rdf.py`, `app/docimpact.py`, `app/doc_clauses.py`, `app/routers/live.py`, `app/routers/rdf.py`. 프런트는 `pages/Live.vue`, `pages/live/`, `pages/graph/rdf/`, `stores/live.ts`, `stores/rdf.ts`, `lib/live.ts`, `lib/rdf.ts`.
 
@@ -280,20 +278,22 @@ CREATE TABLE live_demo (
 | 네트워크 만들기 | 됨. 테이블스페이스 `DATA`, 약 18초. 부속 오브젝트 약 140개가 `<네트워크>#…` 이름으로 생긴다 |
 | 그래프 만들기 | 됨. 약 2초 |
 | 트리플 넣기 | 뷰(`…#RDFT_<그래프>`)에 `SDO_RDF_TRIPLE_S` 로 INSERT. 3,499건에 8.7초. 한글 라벨 저장과 읽기 됨 |
-| SPARQL 로 넣기 | **안 됨**. `ORA-29538: Java not installed` |
+| SPARQL 로 넣기 | Java 를 켜기 전에는 `ORA-29538: Java not installed`. 켠 뒤 됨(한 건 250ms) |
 | 추론 | RDFS, OWLPRIME, OWL2RL 모두 됨. 트리플 36건에서 13~22초, 3,535건에서 RDFS 18초(추론 2,601건), OWLPRIME 24초(추론 2,000건). 크기보다 고정 시간이 크다 |
 | 원본이 바뀐 뒤 | 추론 그래프와 컬렉션이 `INVALID` 가 된다. 같은 이름으로 다시 만들면 된다(24초) |
 | 컬렉션 만들기 | 됨 |
-| SPARQL 조회(`SEM_MATCH`) | **안 됨**. Java 필요. 문장은 리터럴이어야 한다 |
-| SPARQL 을 SQL 로 | **안 됨**. Java 필요 |
+| SPARQL 조회(`SEM_MATCH`) | Java 를 켜기 전에는 안 됨. 켠 뒤 됨: 추론 없이, RDFS, OWLPRIME, 경로 표현(`+`), 한글 라벨 FILTER. 새 문장의 첫 실행 0.1~3.5초, 다음부터 7~8ms. 문장은 리터럴이어야 한다(바인드는 켠 뒤에도 `ORA-20000`) |
+| SPARQL 을 SQL 로 | Java 를 켠 뒤 됨 |
+| **Java 켜기** | 앱 계정으로 `DBMS_CLOUD_ADMIN.ENABLE_FEATURE(feature_name => 'JAVAVM')` 실행(바로 끝남) → 콘솔에서 DB 다시 시작 → 다시 뜬 뒤 `DBA_REGISTRY` 의 JAVAVM 이 LOADING 이다가 약 2분 30초 뒤 VALID. 그 직후 40초쯤은 SPARQL 이 `ORA-29540`(RDF 의 Java 클래스가 아직 없음)이었고 그 뒤 돌았다 |
+| 켠 뒤의 앱 | Mac 과 운영 화면 모두 DB 에 다시 붙었다. 벡터 검색, Select AI 가 돈다(다시 시작 뒤 첫 벡터 검색은 모델을 다시 올리느라 15초) |
 | SQL 로 읽기 | 됨. 원본과 추론 뷰를 값 테이블과 조인. 영향 조항 한 번 읽기 38ms, 재귀 SQL(단계 수 포함) 31~53ms |
 | 지우기 | `DROP_RDF_NETWORK(cascade)` 약 5초 |
 
-확인하지 못한 것: Select AI 가 RDF 질의를 만드는지, Agent 의 사용자 함수 툴이 이 DB 에서 도는지(주 경로가 아니라 뒤로 미뤘다), Java 를 켰을 때의 SPARQL 동작과 속도.
+확인하지 못한 것: Select AI 가 RDF 질의를 만드는지, Agent 의 사용자 함수 툴이 이 DB 에서 도는지(주 경로가 아니라 뒤로 미뤘다), 조항 1,000개 규모에서의 SPARQL 속도(SQL 길은 그 규모에서 쟀다).
 
 ## 12. 미정
 
-1. **DB 의 Java 를 켤지.** 켜면 SPARQL 화면이 생긴다. 관리자 작업과 DB 다시 시작이 필요하고 되돌릴 수 없다. 켜지 않아도 라이브 데모와 Graph, RDF 의 나머지는 돈다.
+1. ~~DB 의 Java 를 켤지~~ 2026-12-17 에 켰다(사용자 결정).
 2. 「자연어 처리만」 의 정의(1절의 해석이 맞는지).
 3. 시나리오와 문서: 어느 외부 문서의 어떤 개정인지, 가상 내부 문서의 목록과 규모(어림: 외부 10건 안팎, 내부 20건 안팎, 조항 1,000개 수준).
 4. 맞는 프로필이 없는 예시 질문 묶음(SSB 10건)을 지울지.
@@ -313,7 +313,7 @@ CREATE TABLE live_demo (
 |---|---|---|---|
 | 0 | 12/17 | 기술 확인, 설계서 초안 | 이 문서 |
 | 1 | ~12/19 | 메뉴 뼈대: Graph 재편, 라이브 데모 목록, AI Agent 이동, 옛 주소 넘기기 | 기존 화면이 새 자리에서 그대로 돈다. 테스트 통과 |
-| 2 | ~12/23 | `app/rdf.py`, 표본 그래프, Graph, RDF 의 정의, 트리플, 추론 | 문서 없이 RDF 를 소개할 수 있다 |
+| 2 | ~12/23 | `app/rdf.py`, 표본 그래프, Graph, RDF 의 정의, 트리플, 추론, SPARQL | 문서 없이 RDF 를 소개할 수 있다 |
 | 3 | ~12/27 | 테이블, 올리기와 조항 나누기, 주제와 관계 뽑기, RDF 반영, 문서 화면 | 문서를 올리면 조항과 관계가 보이고 Vector Search 와 Graph 에서도 보인다 |
 | 4 | ~12/31 | 영향 분석, 개정 안내, 세 방식 비교 | 시나리오 하나가 끝까지 돈다 |
 | 5 | ~1/3 | 가상 내부 문서 전부 적재, 정답표로 측정, 다른 문서로 시험, NL2SQL 묶음, 2D 그래프 | 시연 대본의 링크가 다 돈다 |
@@ -330,4 +330,5 @@ CREATE TABLE live_demo (
 | 응답이 느리다 | 개정 안내는 미리 만들어 저장, 즉석 실행은 한 조항만, RDF 읽기는 수십 ms |
 | 반영에 30초 넘게 걸린다 | 올릴 때 한 번, 진행 표시. 시연 중에는 미리 반영된 상태로 시작 |
 | Mac 과 운영이 같은 DB | 테스트는 따로 이름 붙인 묶음과 표본 그래프만 만들고 지운다. 시연용 네트워크와 문서는 테스트가 건드리지 않는다 |
-| 일정 | 2D 그래프, NL2SQL 묶음, SPARQL 순으로 뒤로 미룬다 |
+| Java 패치 시간에 SPARQL 이 실패한다 | 영향 따라가기는 SQL 길로 넘어간다. 시연 시각이 정기 점검 시간과 겹치는지 미리 본다 |
+| 일정 | 2D 그래프, NL2SQL 묶음 순으로 뒤로 미룬다 |
