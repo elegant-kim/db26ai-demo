@@ -338,7 +338,9 @@ class TestFeatureRegistry:
         d = client.get("/api/guide/features").json()
         assert d["success"] is True
         assert d["total"] >= 30
-        assert len(d["groups"]) == 7   # 6탭 + ⑦ Select AI Agent (2026-09-30)
+        assert len(d["groups"]) == 7   # 6탭 + ⑦ 라이브 데모(옛 Select AI Agent, 2026-12-17)
+        assert [g["tab"] for g in d["groups"]][3] == "graph" and d["groups"][3]["tab_label"] == "Graph"
+        assert d["groups"][-1]["tab"] == "live"
         for g in d["groups"]:
             assert g["items"], f"{g['tab_label']} 에 기능이 하나도 없다"
 
@@ -942,6 +944,28 @@ class TestAgent:
         h = client.get("/api/agent/history", params={"team": self.DEMO_TEAM, "size": 1}).json()
         assert h["success"] and h["total"] >= demo_before["runs"], (h.get("total"), demo_before)
 
+
+
+class TestLiveDemos:
+    """⑦ 라이브 데모 — 메뉴에서 고르는 데모 목록(LIVE_DEMO, 2026-12-17). 이름은 DB 의 것이라 검사하지 않는다."""
+
+    def test_목록에_문서영향분석과_agent_가_있다(self, client):
+        d = client.get("/api/live/demos").json()
+        assert d["success"] is True and isinstance(d["ready"], bool)
+        kinds = {x["key"]: x["kind"] for x in d["demos"]}
+        assert kinds.get("docimpact") == "docimpact" and kinds.get("agent") == "agent", kinds
+        for x in d["demos"]:
+            assert x["label"] and x["kind"] in ("docimpact", "agent")
+            assert x["key"].isascii() and " " not in x["key"]        # 주소에 그대로 실린다
+        orders = [x["sort_order"] for x in d["demos"]]
+        assert orders == sorted(orders)
+
+    def test_기능_지도의_주소가_새_자리를_가리킨다(self, client):
+        feats = [f for g in client.get("/api/guide/features").json()["groups"] for f in g["items"]]
+        paths = [f["path"] for f in feats]
+        assert not [p for p in paths if p.startswith("/agent")], "옛 /agent 주소가 남았다"
+        assert not [p for p in paths if p.startswith("/graph") and "sub=pg" not in p and "sub=rdf" not in p], "Graph 의 주소에 sub=pg|rdf 가 없다"
+        assert "/live?demo=agent&sub=run" in paths
 
 
 class TestPerfBundle:

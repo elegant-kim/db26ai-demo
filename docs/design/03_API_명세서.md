@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **123개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **124개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -179,7 +179,13 @@
 | `GET` | `/api/perf/meta` | — | 자료 올리기가 켜져 있는지 · 한도 · 읽기가 기준으로 삼은 버전과 검증 상태(자료 종류별). | `app/routers/perf.py:85` |
 | `POST` | `/api/perf/report` | raw JSON | 3.보고서 — 본문 {sample: 표본 종류} 또는 {view: 화면 정의} + a? · b? · decisions · manual · exachk · options → 보고서 초안(Markdown · HTML · 차트 SVG, `?format=zip` 이면 묶어서). 넣은 자료(view)는 올리기가 켜진 서버에서만. | `app/routers/perf.py:251` |
 
-## ⑦ Select AI Agent
+## ⑦ 라이브 데모 — 데모 목록
+
+| Method | 경로 | 요청 | 설명 | 구현 |
+|---|---|---|---|---|
+| `GET` | `/api/live/demos` | — | 라이브 데모 목록 — {demos[{key, label, kind: docimpact 또는 agent, space, note, sort_order}], ready, reason?}. 표가 없거나 DB 에 닿지 않으면 기본 목록(ready: false) | `app/routers/live.py:17` |
+
+## ⑦ 라이브 데모 › AI Agent (Select AI Agent)
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|

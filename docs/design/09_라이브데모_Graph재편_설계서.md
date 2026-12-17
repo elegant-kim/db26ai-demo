@@ -1,6 +1,6 @@
 # 09. 라이브 데모(문서 영향분석)와 메뉴 재편 설계서
 
-> **상태: 초안 (2026-12-17). 사용자 확인 전이며 코드는 아직 바꾸지 않았다.** 같은 날 저녁 DB 의 Java 를 켰고 SPARQL 이 도는 것을 확인했다(5.3절, 11절).
+> **상태: 구현 중 (2026-12-17 시작). 1단계(메뉴 뼈대 — Graph 재편 · 라이브 데모 목록 · AI Agent 이동 · 옛 주소 넘기기)를 넣었다.** 같은 날 DB 의 Java 를 켰고 SPARQL 이 도는 것을 확인했다(5.3절, 11절).
 > 범위: ① 새 메인 메뉴 「라이브 데모」와 그 안의 문서 영향분석 ② 메인 메뉴 「Property Graph」 를 「Graph」 로 바꾸고 서브 메뉴 「RDF」 추가
 > ③ Vector Search 와의 문서 연계 ④ NL2SQL 예시 질문을 프로필별 묶음으로 보이기.
 > 시연 가정: 자산운용 업종. 외부 규범 문서는 공개된 실제 문서, 내부 문서는 그 업종에 있을 법한 것을 지어 만든 가상 문서다.
@@ -50,7 +50,7 @@
 | 화면 | 새 주소 | 옛 주소(넘긴다) |
 |---|---|---|
 | Graph, Property Graph | `/graph?sub=pg&part=explore\|ask\|pgq` (`&view=`, `&source=`, `&focus=` 는 그대로) | `/graph?sub=explore\|ask\|pgq`, 더 옛 `manage\|compare\|pattern\|viz` |
-| Graph, RDF | `/graph?sub=rdf&part=define\|triples\|infer\|map` | 없음 |
+| Graph, RDF | `/graph?sub=rdf&part=define\|triples\|infer\|map\|sparql` | 없음 |
 | 라이브 데모, 고객 데모 | `/live?demo=<키>&sub=impact\|compare\|docs` | 없음 |
 | 라이브 데모, AI Agent | `/live?demo=agent&sub=define\|run\|history` | `/agent?sub=define\|run\|history` |
 
@@ -312,7 +312,7 @@ CREATE TABLE live_demo (
 | 단계 | 기간(안) | 할 일 | 끝난 모습 |
 |---|---|---|---|
 | 0 | 12/17 | 기술 확인, 설계서 초안 | 이 문서 |
-| 1 | ~12/19 | 메뉴 뼈대: Graph 재편, 라이브 데모 목록, AI Agent 이동, 옛 주소 넘기기 | 기존 화면이 새 자리에서 그대로 돈다. 테스트 통과 |
+| 1 | ~12/19 | 메뉴 뼈대: Graph 재편, 라이브 데모 목록, AI Agent 이동, 옛 주소 넘기기 | 기존 화면이 새 자리에서 그대로 돈다. 테스트 통과 — **12/17 넣음** |
 | 2 | ~12/23 | `app/rdf.py`, 표본 그래프, Graph, RDF 의 정의, 트리플, 추론, SPARQL | 문서 없이 RDF 를 소개할 수 있다 |
 | 3 | ~12/27 | 테이블, 올리기와 조항 나누기, 주제와 관계 뽑기, RDF 반영, 문서 화면 | 문서를 올리면 조항과 관계가 보이고 Vector Search 와 Graph 에서도 보인다 |
 | 4 | ~12/31 | 영향 분석, 개정 안내, 세 방식 비교 | 시나리오 하나가 끝까지 돈다 |

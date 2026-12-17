@@ -542,14 +542,51 @@ class TestOciMonitorMove:
         from urllib.parse import parse_qs, urlparse
 
         from app.feature_registry import FEATURES
-        subs = {"/graph": {"explore", "ask", "pgq"}, "/productivity": {"lockfree", "priority", "oci"}}
+        # 2026-12-17: /graph 는 [Property Graph | RDF] 가 서브탭이고 옛 서브탭은 그 안쪽 나눔(part)이다. 라이브 데모는 데모마다 서브탭이 다르다
+        subs = {"/graph": {"pg", "rdf"}, "/productivity": {"lockfree", "priority", "oci"}}
+        graph_parts = {"explore", "ask", "pgq"}
+        live_subs = {"agent": {"define", "run", "history"}, "docimpact": {"impact", "compare", "docs"}}
         parts = {"status", "resources", "history", "ask"}
         for f in FEATURES:
             url = urlparse(f["path"])
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path in subs and "sub" in q:
                 assert q["sub"] in subs[url.path], f"{f['name']} → {f['path']}: 없는 서브탭"
+            if url.path == "/graph" and q.get("sub") == "pg" and "part" in q:
+                assert q["part"] in graph_parts, f"{f['name']} → {f['path']}: 없는 안쪽 나눔"
+            if url.path == "/live" and "sub" in q:
+                assert q["sub"] in live_subs.get(q.get("demo", ""), set()), f"{f['name']} → {f['path']}: 그 데모에 없는 서브탭"
             if q.get("sub") == "oci":
                 assert q.get("part") in parts, f"{f['name']} → {f['path']}: 안쪽 나눔(part)이 없거나 틀렸다"
         oci = [f for f in FEATURES if "sub=oci" in f["path"]]
         assert {parse_qs(urlparse(f["path"]).query)["part"][0] for f in oci} == parts, "모니터링 네 나눔이 다 기능 지도에 있어야 한다"
+
+
+class TestLiveDemoList:
+    """⑦ 라이브 데모 — 목록의 기본값과 줄 모양(app/live.py). 공개 저장소라 기본 목록에는 중립 이름만 둔다."""
+
+    def test_기본_목록은_두_줄이고_키가_주소에_쓸_수_있다(self):
+        from app import live
+        assert [d["key"] for d in live.DEFAULT_DEMOS] == ["docimpact", "agent"]
+        for d in live.DEFAULT_DEMOS:
+            assert d["kind"] in live.KINDS and d["key"].isascii() and d["label"]
+
+    def test_줄을_화면_모양으로_바꾼다(self):
+        from app import live
+        assert live.to_demo(("k1", "이름", "agent", None, None, None)) == {"key": "k1", "label": "이름", "kind": "agent", "space": None, "note": None, "sort_order": 0}
+
+    def test_표가_없는_오류를_알아본다(self):
+        from app import live
+        assert live.is_missing_table(Exception("ORA-00942: table or view does not exist"))
+        assert not live.is_missing_table(Exception("ORA-01017: invalid credential"))
+
+    def test_시드와_프론트의_기본_목록이_서버와_같은_키를_쓴다(self):
+        import pathlib
+
+        from app import live
+        root = pathlib.Path(__file__).resolve().parent.parent
+        seed = (root / "sql" / "setup" / "62_live_demo.sql").read_text(encoding="utf-8")
+        front = (root / "web" / "src" / "lib" / "live.ts").read_text(encoding="utf-8")
+        for d in live.DEFAULT_DEMOS:
+            assert f"'{d['key']}', '{d['label']}', '{d['kind']}'" in seed
+            assert f"key: '{d['key']}', label: '{d['label']}', kind: '{d['kind']}'" in front

@@ -25,7 +25,8 @@ const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
 const LEGACY: Record<string, TabId> = { docs: 'load', store: 'internals', embedding: 'internals' }
 const { sub, set } = useSubTab<TabId>(['env', 'load', 'search', 'internals'], 'env')
 const route = useRoute()
-watch(() => route.query.sub, (q) => { const m = LEGACY[String(q ?? '')]; if (m) set(m) }, { immediate: true })
+// 이 경로에서만 — 페이지가 KeepAlive 로 남아 있어, 안 가리면 다른 메뉴의 `sub=docs`(라이브 데모 › 문서)를 여기 것으로 알고 주소를 바꾼다(2026-12-17)
+watch(() => [route.path, route.query.sub] as const, ([p, q]) => { if (p !== '/vector') return; const m = LEGACY[String(q ?? '')]; if (m) set(m) }, { immediate: true })
 </script>
 
 <template>

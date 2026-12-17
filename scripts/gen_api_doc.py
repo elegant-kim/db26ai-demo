@@ -24,7 +24,8 @@ GROUPS = [
     ("⑤ 개발생산성 향상", ["/productivity/"]),
     ("⑥ DB성능관리 › 1.분석 — LLM 리포트 분석(시연용)", ["/awr/"]),
     ("⑥ DB성능관리 › 1.분석 자료 넣기 · 참고-KMS", ["/perf/"]),
-    ("⑦ Select AI Agent", ["/agent/"]),
+    ("⑦ 라이브 데모 — 데모 목록", ["/live/"]),
+    ("⑦ 라이브 데모 › AI Agent (Select AI Agent)", ["/agent/"]),
     ("매뉴얼", ["/guide/"]),
 ]
 

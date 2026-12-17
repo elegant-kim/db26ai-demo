@@ -22,10 +22,10 @@ TAB_LABELS = {
     "nl2sql": "NL2SQL(Select AI)",
     "vector": "AI Vector Search",
     "duality": "JSON Relational Duality",
-    "graph": "Property Graph",
+    "graph": "Graph",
     "productivity": "개발생산성 향상",
     "perf": "DB성능관리",
-    "agent": "Select AI Agent",
+    "live": "라이브 데모",
 }
 
 # (tab, name, desc, how, path, keyword[, slides])
@@ -156,22 +156,22 @@ _F = [
   "JSON 조회가 실제로 어떤 SQL 로 도는지 보여줄 때.",
   "/duality?sub=views", "v$sql 실행 쿼리"),
 
- # ── ④ Property Graph — 예: OCI 인프라 관계 (2026-11-28 개편, 11-30 현황·변경 이력은 ⑤ 로) ──
- ("graph", "그래프 탐색 (3D · 2D)", "예: OCI 인프라 — 리소스가 점, '쓴다·안에 있다' 가 선. 3D 는 돌려 보다 노드를 누르면 이웃이 펼쳐지고, 2D 구성도는 포함을 상자로 그린다 — 누를 때마다 SQL/PGQ 한 문장",
+ # ── ④ Graph = Property Graph(예: OCI 인프라 관계) + RDF (2026-11-28 개편, 11-30 현황·변경 이력은 ⑤ 로, 12-17 메뉴 이름 Graph · 주소 ?sub=pg&part=…) ──
+ ("graph", "Property Graph › 그래프 탐색 (3D · 2D)", "예: OCI 인프라 — 리소스가 점, '쓴다·안에 있다' 가 선. 3D 는 돌려 보다 노드를 누르면 이웃이 펼쳐지고, 2D 구성도는 포함을 상자로 그린다 — 누를 때마다 SQL/PGQ 한 문장",
   "이 탭의 주인공. 프로젝트 → 리소스 → 관계 순으로 펼치고, [영향 범위 보기] 로 여러 단계 떨어진 리소스까지 강조한다. 오른쪽에 방금 실행한 MATCH 문.",
-  "/graph?sub=explore&run=1", "3d 2d 구성도 상자 입체 그래프 탐색 시각화 노드 펼치기 영향 범위 match oci 인프라"),
- ("graph", "질문 (Select AI → SQL/PGQ)", "관계를 자연어로 물으면 Select AI 가 그래프 질의(GRAPH_TABLE … MATCH)를 만들고 앱이 실행 — 결과는 가림",
+  "/graph?sub=pg&part=explore&run=1", "3d 2d 구성도 상자 입체 그래프 탐색 시각화 노드 펼치기 영향 범위 match oci 인프라"),
+ ("graph", "Property Graph › 질문 (Select AI → SQL/PGQ)", "관계를 자연어로 물으면 Select AI 가 그래프 질의(GRAPH_TABLE … MATCH)를 만들고 앱이 실행 — 결과는 가림",
   "\"이걸 쓰는 리소스는?\" \"지우면 무엇이 영향받나?\" — 안내문을 끄면 틀리는 것까지 보여 주면 LLM 에게 무엇이 필요한지가 전해진다.",
-  "/graph?sub=ask&run=1", "자연어 질문 select ai sql/pgq 그래프 질의 프로필 안내문"),
- ("graph", "JOIN vs SQL/PGQ 비교", "같은 질문 3개를 기존 JOIN 과 그래프 질의로 각각 실행 — 그래프 정의(DDL)·생성/삭제도 여기",
+  "/graph?sub=pg&part=ask&run=1", "자연어 질문 select ai sql/pgq 그래프 질의 프로필 안내문"),
+ ("graph", "Property Graph › JOIN vs SQL/PGQ 비교", "같은 질문 3개를 기존 JOIN 과 그래프 질의로 각각 실행 — 그래프 정의(DDL)·생성/삭제도 여기",
   "Property Graph 가 무엇인지 소개할 때. 3번 「쓰는데 접속 허용이 없는 연결」 이 하이라이트 — 접속 장애의 원인을 질의로 찾는다.",
-  "/graph?sub=pgq&run=1", "compare join pgq 비교 graph_table ddl 그래프 생성"),
+  "/graph?sub=pg&part=pgq&run=1", "compare join pgq 비교 graph_table ddl 그래프 생성"),
  ("graph", "샘플 환경 ↔ 실제 환경 · 시연 모드", "같은 화면이 가상 회사 샘플(기본)과 수집된 실제 OCI 환경을 본다. 시연 모드는 OCID·IP·이메일을 가린다",
   "고객 시연은 샘플로. 실제 환경은 설정 ENV_SCHEMA 가 있어야 켜진다. 생산성 › OCI 환경 모니터링의 [그래프] 로 넘어오면 잠깐 그쪽 출처로 바뀐다(기본값은 그대로).",
-  "/graph?sub=explore", "샘플 실제 ocienv 가림 시연 모드 mask"),
+  "/graph?sub=pg&part=explore", "샘플 실제 ocienv 가림 시연 모드 mask"),
  ("graph", "실행 쿼리 확인", "V$SQL 에서 ENV_GRAPH 관련 최근 쿼리 조회 — 페이지 우상단 버튼",
   "그래프 질의가 실제로 어떤 SQL 인지 보여줄 때.",
-  "/graph?sub=pgq", "v$sql 실행 쿼리 graph_table"),
+  "/graph?sub=pg&part=pgq", "v$sql 실행 쿼리 graph_table"),
 
  # ── ⑤ 개발생산성 향상 (+ OCI 환경 모니터링, 2026-11-30) ─────────────
  ("productivity", "Lock-Free Reservations", "동시 차감 시뮬레이션 — 잠금 경합 없이 잔액을 예약",
@@ -264,16 +264,19 @@ _F = [
   "AI 분석의 근거를 원문에서 확인할 때.",
   "/perf?sub=analyze&input=html", "source 원본 html"),
 
- # ── ⑦ Select AI Agent (Phase 4, 2026-09-30) ──────────────────
- ("agent", "정의 — 팀 · 에이전트 · 태스크 · 툴", "DBMS_CLOUD_AI_AGENT 로 만든 객체 4종의 목록과 속성 JSON. 「샘플 팀 만들기」가 SQL 툴 → 에이전트 → 태스크 → 팀(sequential)을 PL/SQL 4개로 만든다(고른 OCI 프로필 그대로)",
+ # ── ⑦ 라이브 데모 (2026-12-17) — 고르는 데모: 문서 영향분석(구축 중) · AI Agent(Select AI Agent, Phase 4 2026-09-30) ──
+ ("live", "데모 고르기", "상단 「라이브 데모」 를 누르면 데모 목록이 펼쳐진다 — 고른 데모에 따라 화면이 바뀐다. 페이지 머리의 「데모」 로도 바꾼다",
+  "목록은 DB 의 LIVE_DEMO 표에서 읽는다(이름은 거기서만 고친다, 주소에는 중립 키만). 마지막에 고른 데모를 브라우저가 기억한다.",
+  "/live", "라이브 데모 live demo 고르기 목록 문서 영향분석 agent"),
+ ("live", "AI Agent › 정의 — 팀 · 에이전트 · 태스크 · 툴", "DBMS_CLOUD_AI_AGENT 로 만든 객체 4종의 목록과 속성 JSON. 「샘플 팀 만들기」가 SQL 툴 → 에이전트 → 태스크 → 팀(sequential)을 PL/SQL 4개로 만든다(고른 OCI 프로필 그대로)",
   "\"에이전트가 DB 안에 객체로 있다\" 를 보여줄 때. USER_AI_AGENT_TEAMS/AGENTS/TASKS/TOOLS(+_ATTRIBUTES) 뷰가 정본. OCI 프로필(OCI_SH_PROFILE)로 RUN_TEAM 이 된다(2026-11-28 실측 11초). OpenAI 호환 프로필은 마지막 호출이 HTTP 400(2026-09-30).",
-  "/agent?sub=define", "agent team task tool 에이전트 팀 정의 DBMS_CLOUD_AI_AGENT create_team"),
- ("agent", "실행 — RUN_TEAM 대화", "팀을 골라 자연어로 묻는다. 답 아래 「Thinking」(툴 호출 입력→출력) · 「단계별 시간」(태스크·툴 단위 ms, 이 대화 누적) · 메타(conv_id·elapsed·team·multi turn) · 👍/👎",
+  "/live?demo=agent&sub=define", "agent team task tool 에이전트 팀 정의 DBMS_CLOUD_AI_AGENT create_team"),
+ ("live", "AI Agent › 실행 — RUN_TEAM 대화", "팀을 골라 자연어로 묻는다. 답 아래 「Thinking」(툴 호출 입력→출력) · 「단계별 시간」(태스크·툴 단위 ms, 이 대화 누적) · 메타(conv_id·elapsed·team·multi turn) · 👍/👎",
   "\"에이전트가 도구를 골라 쓰고 답을 만든다\" 를 보여줄 때. 멀티턴(\"그중 …\")은 conversation_id 로 이어진다. 1턴 15~20초.",
-  "/agent?sub=run", "run_team 실행 에이전트 대화 thinking 단계 시간"),
- ("agent", "Agent History", "USER_AI_AGENT_TEAM_HISTORY 기반 표 — 시작시각 · Team · 질문 · 상태 · 소요 · 피드백 · conversation_id, 질문 LIKE·기간·팀·상태 필터. 행 클릭 → 단계·툴 호출·답·피드백 편집",
+  "/live?demo=agent&sub=run", "run_team 실행 에이전트 대화 thinking 단계 시간"),
+ ("live", "AI Agent › Agent History", "USER_AI_AGENT_TEAM_HISTORY 기반 표 — 시작시각 · Team · 질문 · 상태 · 소요 · 피드백 · conversation_id, 질문 LIKE·기간·팀·상태 필터. 행 클릭 → 단계·툴 호출·답·피드백 편집",
   "실행 이력을 되짚거나 피드백을 뒤늦게 붙일 때. 피드백은 팀의 NL2SQL 프로필에 FEEDBACK 으로 들어간다.",
-  "/agent?sub=history", "history 이력 agent 실행 기록 team_exec_id"),
+  "/live?demo=agent&sub=history", "history 이력 agent 실행 기록 team_exec_id"),
 
  # ── 공통 ──────────────────────────────────────────────────
  ("nl2sql", "시스템 상태", "DB 연결·임베딩 모델·LLM 모델 — 헤더 상태칩(전 화면 공통), 호버하면 상세",

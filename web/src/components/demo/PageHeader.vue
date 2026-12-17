@@ -2,10 +2,12 @@
 /** 페이지 h1 블록 — 아이콘 + 제목 + 괄호 부제 + 한 줄 설명 (06 문서 §4.1, investhub Invest.vue 패턴). */
 import { menuById, type MenuId } from '@/lib/menu'
 import { computed } from 'vue'
+import type { LucideIcon } from 'lucide-vue-next'
 import SlideAnchor from './SlideAnchor.vue'
 
-const props = defineProps<{ menu: MenuId; desc?: string }>()
-const m = computed(() => menuById(props.menu))
+// title · subtitle · icon 을 주면 메뉴의 것 대신 쓴다 — 한 메뉴 아래 화면이 갈리는 곳(Graph 의 Property Graph · RDF, 라이브 데모의 데모마다)
+const props = defineProps<{ menu: MenuId; desc?: string; title?: string; subtitle?: string; icon?: LucideIcon }>()
+const m = computed(() => { const d = menuById(props.menu); return { icon: props.icon ?? d.icon, title: props.title || d.title, subtitle: props.subtitle || d.subtitle } })
 </script>
 
 <template>

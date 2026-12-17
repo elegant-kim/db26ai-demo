@@ -25,7 +25,7 @@ const PARTS: { value: PartId; label: string; hint: string }[] = [
   { value: 'history', label: '변경 이력', hint: '수집 회차마다 생김 · 바뀜 · 지워짐' },
   { value: 'ask', label: '질문', hint: '자연어로 묻기 — Select AI 가 SQL 을 만든다' },
 ]
-const { sub: part, set } = useSubTab<PartId>(PARTS.map((p) => p.value), 'status', 'part')
+const { sub: part, set } = useSubTab<PartId>(PARTS.map((p) => p.value), 'status', 'part', '/productivity')
 const o = useOciMonStore()
 const router = useRouter()
 onMounted(() => { void o.init() })
@@ -34,7 +34,7 @@ const sourceOptions = computed(() => (o.meta?.sources ?? []).filter((s) => s.ava
 const realInfo = computed(() => o.meta?.sources.find((s) => s.id === 'real') ?? null)
 /** [그래프] — Property Graph 의 그래프 탐색으로, 같은 출처로 넘어가 그 리소스를 펼친다 */
 function explore(id: string) {
-  void router.push({ path: '/graph', query: { sub: 'explore', source: o.source, focus: id } })
+  void router.push({ path: '/graph', query: { sub: 'pg', part: 'explore', source: o.source, focus: id } })
 }
 </script>
 

@@ -13,6 +13,7 @@ from app.routers import agent as agent_router
 from app.routers import awr as awr_router
 from app.routers import duality as duality_router
 from app.routers import envgraph as envgraph_router
+from app.routers import live as live_router
 from app.routers import nl2sql as nl2sql_router
 from app.routers import perf as perf_router
 from app.routers import productivity as productivity_router
@@ -54,6 +55,7 @@ app.include_router(perf_router.router)      # ⑥ DB성능관리 › 시스템 �
 app.include_router(nl2sql_router.router)
 app.include_router(vector_router.router)
 app.include_router(agent_router.router)   # ⑦ Select AI Agent (Phase 4, 2026-09-30)
+app.include_router(live_router.router)    # ⑦ 라이브 데모 — 데모 목록 (2026-12-17)
 
 
 _background: set[asyncio.Task] = set()   # 실행 중인 백그라운드 태스크 — 참조를 쥐고 있어야 도중에 수거되지 않는다
