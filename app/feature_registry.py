@@ -172,6 +172,18 @@ _F = [
  ("graph", "실행 쿼리 확인", "V$SQL 에서 ENV_GRAPH 관련 최근 쿼리 조회 — 페이지 우상단 버튼",
   "그래프 질의가 실제로 어떤 SQL 인지 보여줄 때.",
   "/graph?sub=pg&part=pgq", "v$sql 실행 쿼리 graph_table"),
+ ("graph", "RDF › 정의 · 표본 그래프", "RDF 가 무엇인지(Property Graph 와 견줘) · 네트워크 → 그래프 → 추론 그래프를 만드는 문장 · 트리플 건수(원본 · 추론) · 표본 그래프 만들기 · 지우기",
+  "RDF 를 처음 소개할 때. 표본은 지어낸 규범 문서 다섯 건 — 만드는 데 40초쯤(추론 그래프 하나에 10~20초).",
+  "/graph?sub=rdf&part=define", "rdf 트리플 온톨로지 sem_apis 네트워크 추론 그래프 표본"),
+ ("graph", "RDF › 트리플", "주어 · 술어 · 목적어 표 — 원본과 추론(RDFS · OWLPRIME)으로 생긴 것을 따로, 술어 · 찾는 말로 거른다",
+  "\"적은 것\" 과 \"DB 가 만들어 낸 것\" 을 눈으로 가를 때. 표는 SPARQL 없이 SQL 로 읽는다(읽은 SQL 을 펼쳐 본다).",
+  "/graph?sub=rdf&part=triples", "rdf 트리플 주어 술어 목적어 추론 rdfs owlprime"),
+ ("graph", "RDF › 추론 전후 비교", "같은 SPARQL 을 추론 없이 · 추론과 함께 나란히 — 상위 종류 · 상위 관계 · 전이 · 정의역 네 가지 예시, 더 나온 줄에 표시",
+  "이 화면의 주인공. 「표준기준 제45조가 바뀌면 영향 받는 조항은?」 — 직접 인용한 조항 하나가 세 조항이 된다.",
+  "/graph?sub=rdf&part=infer&run=1", "rdf 추론 inference rdfs owl 전이 subclassof sem_rulebases 비교"),
+ ("graph", "RDF › SPARQL", "예시 또는 직접 쓴 질의(SELECT · ASK)를 SQL 안의 SEM_MATCH 로 실행 — 추론을 붙일지 고르고, DB 가 바꾼 SQL 도 펼쳐 본다",
+  "SPARQL 이 SQL 안에서 돈다는 것을 보일 때. 경로(:basedOn+) · FILTER · 주제의 위쪽(:broader*) 예시.",
+  "/graph?sub=rdf&part=sparql&run=1", "sparql sem_match rdf 질의 경로 filter sparql_to_sql"),
 
  # ── ⑤ 개발생산성 향상 (+ OCI 환경 모니터링, 2026-11-30) ─────────────
  ("productivity", "Lock-Free Reservations", "동시 차감 시뮬레이션 — 잠금 경합 없이 잔액을 예약",

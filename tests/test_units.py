@@ -545,6 +545,7 @@ class TestOciMonitorMove:
         # 2026-12-17: /graph 는 [Property Graph | RDF] 가 서브탭이고 옛 서브탭은 그 안쪽 나눔(part)이다. 라이브 데모는 데모마다 서브탭이 다르다
         subs = {"/graph": {"pg", "rdf"}, "/productivity": {"lockfree", "priority", "oci"}}
         graph_parts = {"explore", "ask", "pgq"}
+        rdf_parts = {"define", "triples", "infer", "sparql"}
         live_subs = {"agent": {"define", "run", "history"}, "docimpact": {"impact", "compare", "docs"}}
         parts = {"status", "resources", "history", "ask"}
         for f in FEATURES:
@@ -554,6 +555,8 @@ class TestOciMonitorMove:
                 assert q["sub"] in subs[url.path], f"{f['name']} → {f['path']}: 없는 서브탭"
             if url.path == "/graph" and q.get("sub") == "pg" and "part" in q:
                 assert q["part"] in graph_parts, f"{f['name']} → {f['path']}: 없는 안쪽 나눔"
+            if url.path == "/graph" and q.get("sub") == "rdf":
+                assert q.get("part") in rdf_parts, f"{f['name']} → {f['path']}: RDF 에 없는 안쪽 나눔"
             if url.path == "/live" and "sub" in q:
                 assert q["sub"] in live_subs.get(q.get("demo", ""), set()), f"{f['name']} → {f['path']}: 그 데모에 없는 서브탭"
             if q.get("sub") == "oci":
@@ -590,3 +593,66 @@ class TestLiveDemoList:
         for d in live.DEFAULT_DEMOS:
             assert f"'{d['key']}', '{d['label']}', '{d['kind']}'" in seed
             assert f"key: '{d['key']}', label: '{d['label']}', kind: '{d['kind']}'" in front
+
+
+class TestRdfModule:
+    """④ Graph › RDF — DB 없이 볼 수 있는 것(app/rdf.py): 문장 거르기 · 이름 줄이기 · SEM_MATCH 조립 · 표본의 모양."""
+
+    def test_SELECT_와_ASK_만_받는다(self):
+        from app import rdf
+        assert rdf.check_sparql("  SELECT ?s WHERE { ?s ?p ?o } ; ") == "SELECT ?s WHERE { ?s ?p ?o }"
+        assert rdf.check_sparql("PREFIX x: <http://e/#> ask { x:a x:b x:c }").lower().endswith("}")
+        for bad in ("", "INSERT DATA { :a :b :c }", "DELETE WHERE { ?s ?p ?o }", "SELECT ?s WHERE { ?s ?p ?o } ; DROP GRAPH <g>",
+                    "PREFIX : <http://e/#> CLEAR ALL", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }", "x" * (rdf.SPARQL_MAX + 1)):
+            with pytest.raises(rdf.RdfError):
+                rdf.check_sparql(bad)
+
+    def test_문자열과_IRI_와_변수_안의_낱말은_막지_않는다(self):
+        from app import rdf
+        for ok in ('SELECT ?x WHERE { ?x rdfs:label "DROP 금지" }', "SELECT ?x WHERE { ?x <http://e/#delete> ?y }", "SELECT ?add WHERE { ?add ?p ?o }"):
+            assert rdf.check_sparql(ok) == ok
+
+    def test_이름을_짧게_줄인다(self):
+        from app import rdf
+        assert rdf.short(rdf.NS + "intB_c12") == ":intB_c12"
+        assert rdf.short(rdf.RDFS_NS + "label") == "rdfs:label" and rdf.short(rdf.RDF_NS + "type") == "rdf:type"
+        assert rdf.short("http://other.example/x") == "http://other.example/x" and rdf.short(None) == ""
+
+    def test_SEM_MATCH_문장은_따옴표를_겹치고_이름은_상수만_쓴다(self):
+        from app import rdf
+        sql = rdf.match_sql("SELECT ?s WHERE { ?s ?p 'x' }", "RDF_SAMPLE", "RDFS", "OWNER1")
+        assert "?p ''x'' }'" in sql and "SEM_MODELS('RDF_SAMPLE')" in sql and "SEM_RULEBASES('RDFS')" in sql
+        assert f"'OWNER1', '{rdf.NET}'" in sql and sql.rstrip().endswith(f"FETCH FIRST {rdf.ROW_LIMIT} ROWS ONLY")
+        assert ", NULL, NULL, NULL, NULL, NULL, NULL, NULL,\n" in rdf.match_sql("ASK { ?s ?p ?o }", "G", "", "O")       # 규칙 없음 = NULL
+        assert rdf.with_prefix("SELECT ?s WHERE { ?s a :X }").startswith("PREFIX : <")
+        assert rdf.with_prefix("PREFIX a: <http://e/#> SELECT ?s WHERE { ?s ?p ?o }").startswith("PREFIX a:")
+
+    def test_모르는_묶음과_Java_오류의_안내(self):
+        from app import rdf
+        with pytest.raises(rdf.RdfError):
+            rdf.get_set("nope")
+        assert rdf.SETS["pytest"].test and not rdf.SETS["sample"].test and rdf.SETS["pytest"].graph != rdf.SETS["sample"].graph
+        assert rdf.SETS["sample"].inferred("RDFS") == "RDF_SAMPLE_RDFS" and rdf.SETS["sample"].inferred("OWLPRIME") == "RDF_SAMPLE_OWL"
+        assert "Java" in rdf.java_hint("ORA-29538: Java not installed") and rdf.java_hint("ORA-29548: x") and rdf.java_hint("ORA-00942") is None
+
+    def test_표본_트리플의_모양(self):
+        from app import rdf
+        assert len(rdf.SAMPLE_TRIPLES) == len(set(rdf.SAMPLE_TRIPLES)), "겹친 트리플이 있다"
+        for s, p, o in rdf.SAMPLE_TRIPLES:
+            assert s.startswith("<") and s.endswith(">") and p.startswith("<") and p.endswith(">")
+            assert (o.startswith("<") and o.endswith(">")) or o.endswith('"@ko'), o
+        # 추론 비교가 기대는 것 — 직접 인용은 한 건, 그 아래는 하위 관계로만 적혀 있다
+        based = [t for t in rdf.SAMPLE_TRIPLES if t[1] == f"<{rdf.NS}basedOn>" and t[2].startswith(f"<{rdf.NS}") and "Transitive" not in t[2]]
+        assert len(based) == 1
+        assert not [t for t in rdf.SAMPLE_TRIPLES if t[2] == f"<{rdf.NS}Clause>" and t[1].endswith("type>")], "조항이라고 직접 적으면 정의역 추론이 보이지 않는다"
+
+    def test_만드는_문장과_예시(self):
+        from app import rdf
+        st = rdf.define_statements(rdf.SETS["sample"], "OWNER1")
+        assert [s["key"] for s in st] == ["network", "graph", "insert", "rdfs", "owl"]
+        assert all("OWNER1" in s["sql"] and rdf.NET in s["sql"] for s in st)
+        ex = rdf.examples()
+        assert len(ex["infer"]) == len(rdf.INFER_QUERIES) and all(q["rulebase"] in rdf.RULEBASES for q in ex["infer"])
+        for q in [*rdf.INFER_QUERIES, *rdf.SPARQL_EXAMPLES]:
+            assert rdf.check_sparql(q["sparql"]) == q["sparql"]
+        assert all(q["inferred"] > q["plain"] for q in rdf.INFER_QUERIES), "예시마다 추론으로 더 나오는 것이 있어야 한다"

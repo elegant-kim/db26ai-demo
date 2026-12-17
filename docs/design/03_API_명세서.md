@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **124개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **131개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -118,7 +118,7 @@
 | `GET` | `/api/duality/recent-queries` | — | V$SQL 에서 Duality View 관련 최근 실행 쿼리를 조회한다. | `app/routers/duality.py:142` |
 | `GET` | `/api/duality/views` | — | 현재 존재하는 Duality View 목록을 조회한다. | `app/routers/duality.py:64` |
 
-## ④ Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)
+## ④ Graph › Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
@@ -139,6 +139,18 @@
 | `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:138` |
 | `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:168` |
 | `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:84` |
+
+## ④ Graph › RDF — 표본 그래프 · 트리플 · 추론 · SPARQL
+
+| Method | 경로 | 요청 | 설명 | 구현 |
+|---|---|---|---|---|
+| `GET` | `/api/rdf/examples` | — | 추론 전후 비교의 예시(infer[]) · SPARQL 예시(sparql[]) · 기본 이름 공간 선언 · 규칙 이름 · 줄 한도 | `app/routers/rdf.py:60` |
+| `POST` | `/api/rdf/infer/compare` | CompareRequest | 추론 전후 비교 — 같은 SPARQL 을 규칙 없이(plain)와 규칙과 함께(inferred) 실행, 더 나온 줄에 new 표시. 실행한 SQL(SEM_MATCH)을 같이 | `app/routers/rdf.py:72` |
+| `GET` | `/api/rdf/meta` | — | RDF 네트워크 · 그래프 · 추론 그래프(RDFS, OWLPRIME)의 상태와 건수, 만드는 문장, DB 의 Java 상태(sparql_ready) | `app/routers/rdf.py:54` |
+| `POST` | `/api/rdf/sample/create` | SetRequest | 표본 그래프 만들기 — SSE(event: step, done, error). 네트워크(없으면) → 그래프 → 트리플 → 추론 RDFS → OWLPRIME. 있으면 지우고 다시 | `app/routers/rdf.py:84` |
+| `POST` | `/api/rdf/sample/drop` | SetRequest | 표본 그래프 지우기 — 추론 그래프 둘과 그래프. 네트워크는 남긴다 | `app/routers/rdf.py:125` |
+| `POST` | `/api/rdf/sparql` | SparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200줄까지). rulebase 로 추론을 붙이고 translate 면 바뀐 SQL(SPARQL_TO_SQL)도. 고치는 문장은 400 | `app/routers/rdf.py:78` |
+| `GET` | `/api/rdf/triples` | — | 트리플 표(SQL 로 읽는다) — source: asserted(원본) 또는 RDFS, OWLPRIME(그 추론으로 생긴 것). q 찾는 말, pred 술어, vocab 어휘 줄 포함. 응답에 술어별 건수와 실행한 SQL | `app/routers/rdf.py:66` |
 
 ## ⑤ 개발생산성 향상
 
@@ -249,8 +261,8 @@
 ### `CompareRequest`
 
 ```python
-    question: str (필수)
-    profiles: list[str] (필수)
+    set: str = 'sample'
+    index: int = 0
 ```
 
 ### `ConversationRequest`
@@ -464,6 +476,21 @@
 
 ```python
     profile_name: str (필수)
+```
+
+### `SetRequest`
+
+```python
+    set: str = 'sample'
+```
+
+### `SparqlRequest`
+
+```python
+    set: str = 'sample'
+    query: str = ''
+    rulebase: str = ''
+    translate: bool = False
 ```
 
 ### `TableQueryRequest`

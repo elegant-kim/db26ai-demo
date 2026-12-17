@@ -2,7 +2,8 @@
 /**
  * ④ Graph = [Property Graph | RDF] (2026-12-17, 옛 「Property Graph」 — 설계 docs/design/09 2 · 6절).
  * 위 나눔은 `?sub=pg|rdf`, Property Graph 의 서브탭(그래프 탐색 · 질문 · SQL/PGQ)은 `&part=explore|ask|pgq` 가 됐다.
- * 옛 주소(`?sub=explore` …)는 라우터가 새 자리로 넘긴다. RDF 는 지금 자리만 있다(구축 2단계) — 들어올 내용은 RDF_PARTS.
+ * 옛 주소(`?sub=explore` …)는 라우터가 새 자리로 넘긴다. RDF 의 안쪽 나눔은 `&part=define|triples|infer|sparql`(GraphRdf) — 같은 `part` 를 쓰므로
+ * 위 나눔을 바꿀 때 그쪽에서 마지막에 보던 나눔을 주소에 같이 적는다.
  *
  * Property Graph — OCI 환경을 그래프로 (2026-11-28 개편).
  * 옛 화면(SH 표 위의 SALES_GRAPH — 그래프 관리·SQL vs SQL/PGQ·관계 탐색·시각화)을 대체한다.
@@ -12,9 +13,8 @@
  * 그쪽의 [그래프] 버튼은 `?sub=pg&part=explore&source=…&focus=<노드 id>` 로 들어온다 — 처리는 그래프 탐색(GraphExplore)이 한 곳에서 한다.
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { EyeOff, Network, Share2, Hammer } from 'lucide-vue-next'
-import Card from '@/components/ui/Card.vue'
-import Badge from '@/components/ui/Badge.vue'
+import { useRoute, useRouter } from 'vue-router'
+import { EyeOff, Network, Share2 } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
 import Segmented from '@/components/demo/Segmented.vue'
@@ -26,6 +26,8 @@ import type { EnvSource } from '@/lib/graph'
 import EnvAsk from '@/components/demo/EnvAsk.vue'
 import GraphExplore from './graph/GraphExplore.vue'
 import GraphPgq from './graph/GraphPgq.vue'
+import GraphRdf from './graph/GraphRdf.vue'
+import { RDF_PARTS, type RdfPartId } from '@/lib/rdf'
 
 // 위 나눔 — 그래프의 두 모델. 기본은 Property Graph(옛 화면)
 const KINDS = [
@@ -33,7 +35,7 @@ const KINDS = [
   { id: 'rdf', label: 'RDF', icon: Share2 },
 ] as const
 type KindId = (typeof KINDS)[number]['id']
-const { sub: kind, set: setKind } = useSubTab<KindId>(KINDS.map((k) => k.id), 'pg', 'sub', '/graph')
+const { sub: kind } = useSubTab<KindId>(KINDS.map((k) => k.id), 'pg', 'sub', '/graph')
 
 const TABS = [
   { id: 'explore', label: '그래프 탐색' },
@@ -43,14 +45,14 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id']
 const { sub, set } = useSubTab<TabId>(TABS.map((t) => t.id), 'explore', 'part', '/graph')
 
-// RDF 에 들어올 것(구축 2단계) — 데이터는 라이브 데모가 만든 문서 온톨로지와 작은 표본 그래프 중에서 고른다
-const RDF_PARTS = [
-  { name: '정의', desc: 'RDF 네트워크 · 그래프 · 추론 그래프를 만든 문장과 상태, 트리플 건수(원본 · 추론). 표본 그래프 만들기 · 지우기' },
-  { name: '트리플', desc: '주어 · 술어 · 목적어 표. 종류와 찾는 말로 거르고, 추론으로 생긴 것을 표시한다' },
-  { name: '추론', desc: '같은 질문을 「추론 없이」 와 「추론 포함」 으로 나란히 실행한다(상위 종류 · 상위 관계 · 전이). 실행한 문장을 같이 보인다' },
-  { name: '그래프', desc: '2D. 노드를 누르면 이웃이 펼쳐지고 추론으로 생긴 선은 점선' },
-  { name: 'SPARQL', desc: '예시 질의와 직접 입력(SELECT 만) — SQL 안에서 SEM_MATCH 로 실행한다. 그 SPARQL 이 바뀐 SQL 도 펼쳐 본다' },
-]
+// RDF 의 안쪽 나눔 — Property Graph 와 같은 `part` 를 쓴다(값이 겹치지 않아 서로의 것은 흘려보낸다)
+const { sub: rdfPart, set: setRdfPart } = useSubTab<RdfPartId>(RDF_PARTS.map((t) => t.id), 'define', 'part', '/graph')
+const route = useRoute()
+const router = useRouter()
+function setKind(v: KindId) {
+  kind.value = v
+  void router.replace({ query: { ...route.query, sub: v, part: v === 'pg' ? sub.value : rdfPart.value } })
+}
 
 const g = useGraphStore()
 onMounted(() => { void g.init() })
@@ -99,15 +101,6 @@ const realInfo = computed(() => g.meta?.sources.find((s) => s.id === 'real') ?? 
       </KeepAlive>
     </div>
 
-    <Card v-if="kind === 'rdf'" title="RDF — 준비 중" :icon="Hammer" subtitle="아직 자리만 있습니다. 아래가 여기에 들어올 내용입니다.">
-      <template #actions><Badge tone="info">구축 2단계</Badge></template>
-      <ul class="m-0 p-0 list-none flex flex-col">
-        <li v-for="(it, i) in RDF_PARTS" :key="it.name" class="py-2.5 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4"
-          :style="{ borderTop: i ? '1px solid var(--border-default)' : 'none' }">
-          <span class="text-sm font-medium shrink-0 sm:w-52" style="color: var(--text-primary);">{{ it.name }}</span>
-          <span class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">{{ it.desc }}</span>
-        </li>
-      </ul>
-    </Card>
+    <GraphRdf v-if="kind === 'rdf'" :part="rdfPart" @update:part="setRdfPart" />
   </div>
 </template>

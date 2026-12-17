@@ -1185,3 +1185,87 @@ class TestPerfKms:
         d = r.json()
         assert d["success"] and [b["status"] for b in d["blocks"]][1] == "skip"
         assert d["blocks"][0]["status"] == ("ok" if d["checked"] else "unchecked")
+
+
+class TestRdf:
+    """④ Graph › RDF (2026-12-17). 표본 그래프는 읽기만 한다 — 만들고 지우는 것은 테스트 전용 묶음(PYTEST_RDF)으로."""
+
+    @pytest.fixture(scope="class")
+    def meta(self, client):
+        d = client.get("/api/rdf/meta").json()
+        assert d["success"] is True
+        if not d["ready"]:
+            pytest.skip("표본 그래프가 없다 — Graph › RDF › 정의에서 만든다")
+        return d
+
+    def test_상태와_만드는_문장(self, meta):
+        assert meta["network"] and meta["graph"] and meta["triples"] == meta["sample_triples"]
+        assert [i["rulebase"] for i in meta["inferred"]] == ["RDFS", "OWLPRIME"]
+        assert all(i["exists"] and i["status"] == "VALID" and i["triples"] > 0 for i in meta["inferred"]), meta["inferred"]
+        assert [s["key"] for s in meta["statements"]] == ["network", "graph", "insert", "rdfs", "owl"]
+        assert all(s["key"] != "pytest" for s in meta["sets"]), "테스트 묶음은 화면에 내보내지 않는다"
+
+    def test_트리플_표는_원본과_추론을_따로_읽는다(self, client, meta):
+        a = client.get("/api/rdf/triples", params={"source": "asserted", "size": 200}).json()
+        assert a["success"] and a["total"] == meta["triples"] == len(a["rows"])
+        assert sum(p["n"] for p in a["predicates"]) == a["total"]
+        label = [r for r in a["rows"] if r["p"]["short"] == "rdfs:label"]
+        assert label and all(r["o"]["kind"] == "literal" and r["o"]["lang"] == "ko" for r in label)
+        r = client.get("/api/rdf/triples", params={"source": "RDFS", "size": 200}).json()
+        own = {(x["s"]["v"], x["p"]["v"], x["o"]["v"]) for x in a["rows"]}
+        assert r["total"] > 0 and not own & {(x["s"]["v"], x["p"]["v"], x["o"]["v"]) for x in r["rows"]}, "추론 그래프에는 새로 생긴 것만 있다"
+        assert client.get("/api/rdf/triples", params={"source": "RDFS", "vocab": True, "size": 1}).json()["total"] > r["total"]
+        q = client.get("/api/rdf/triples", params={"q": "정보교류", "size": 200}).json()
+        assert 0 < q["total"] < a["total"]
+        assert client.get("/api/rdf/triples", params={"source": "nope"}).status_code == 400
+        assert client.get("/api/rdf/triples", params={"set": "nope"}).status_code == 400
+
+    def test_추론_전후_비교의_건수가_예시와_같다(self, client, meta):
+        from app import rdf
+        for i, q in enumerate(rdf.INFER_QUERIES):
+            d = client.post("/api/rdf/infer/compare", json={"index": i}).json()
+            assert d["success"] and d["plain"]["ok"] and d["inferred"]["ok"], (i, d["plain"].get("error"), d["inferred"].get("error"))
+            assert (d["plain"]["count"], d["inferred"]["count"]) == (q["plain"], q["inferred"]), (i, q["title"])
+            assert d["added"] == q["inferred"] - q["plain"]
+            assert "SEM_MATCH" in d["plain"]["sql"] and f"SEM_RULEBASES('{q['rulebase']}')" in d["inferred"]["sql"]
+        assert client.post("/api/rdf/infer/compare", json={"index": 99}).status_code == 400
+
+    def test_SPARQL_실행과_거르기(self, client, meta):
+        d = client.post("/api/rdf/sparql", json={"query": "SELECT ?c WHERE { ?c :basedOn+ :extA_c45 }", "rulebase": "RDFS", "translate": True}).json()
+        assert d["ok"] and d["columns"] == ["c"] and sorted(r[0]["short"] for r in d["rows"]) == [":intB_c12", ":intC_c5", ":intD_c3"]
+        assert "translated_sql" in d and "SELECT" in d["translated_sql"].upper()
+        k = client.post("/api/rdf/sparql", json={"query": 'SELECT ?x ?l WHERE { ?x rdfs:label ?l FILTER(CONTAINS(STR(?l), "정보")) }'}).json()
+        assert k["ok"] and k["count"] >= 3 and all(r[1]["kind"] == "literal" for r in k["rows"])
+        assert client.post("/api/rdf/sparql", json={"query": "ASK { :intB_c12 :basedOn :extA_c45 }"}).json()["ok"]
+        for bad in ("INSERT DATA { :a :b :c }", "SELECT ?s WHERE { ?s ?p ?o } ; DROP GRAPH <x>", ""):
+            assert client.post("/api/rdf/sparql", json={"query": bad}).status_code == 400
+        assert client.post("/api/rdf/sparql", json={"query": "SELECT ?s WHERE { ?s ?p ?o }", "rulebase": "X"}).status_code == 400
+        broken = client.post("/api/rdf/sparql", json={"query": "SELECT ?s WHERE { ?s ?p 'x' } ') ) --"}).json()
+        assert broken["success"] and broken["ok"] is False and "ORA-" in broken["error"], "따옴표가 든 문장은 문자열 안에만 들어가야 한다"
+
+    def test_테스트_묶음을_만들고_지운다_표본은_그대로다(self, client, meta):
+        import json as _json
+        before = client.get("/api/rdf/meta").json()
+        with client.stream("POST", "/api/rdf/sample/create", json={"set": "pytest"}) as r:
+            assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+            events, ev = [], None
+            for line in r.iter_lines():
+                if line.startswith("event:"):
+                    ev = line[6:].strip()
+                elif line.startswith("data:"):
+                    events.append((ev, _json.loads(line[5:])))
+        try:
+            assert events[-1][0] == "done", events[-1]
+            done = events[-1][1]
+            assert done["graph"] and done["triples"] == before["sample_triples"] and all(i["status"] == "VALID" for i in done["inferred"])
+            keys = [d["key"] for e, d in events if e == "step" and d["status"] in ("done", "skipped")]
+            assert keys[0] == "network" and keys[-3:] == ["insert", "rdfs", "owl"], keys
+            assert client.get("/api/rdf/triples", params={"set": "pytest", "size": 1}).json()["total"] == before["sample_triples"]
+        finally:
+            d = client.post("/api/rdf/sample/drop", json={"set": "pytest"}).json()
+        assert d["success"] and len(d["dropped"]) == 3, d
+        assert client.get("/api/rdf/meta", params={"set": "pytest"}).json()["graph"] is False
+        after = client.get("/api/rdf/meta").json()
+        assert (after["triples"], [i["triples"] for i in after["inferred"]]) == (before["triples"], [i["triples"] for i in before["inferred"]])
+        assert client.post("/api/rdf/sample/drop", json={"set": "pytest"}).json()["dropped"] == []
+        assert client.post("/api/rdf/sample/create", json={"set": "nope"}).status_code == 400
