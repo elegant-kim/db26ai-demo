@@ -47,6 +47,7 @@ docs/
 │   ├── 06_디자인_시스템.md      토큰·타이포·레이아웃·컴포넌트 스펙 · 편차 분류 (Phase 4-2)
 │   ├── 07_DB성능관리_설계서.md  ⑥ 「DB성능관리」 — 서브탭 6개 · 원칙 · 저장소 밖 콘텐츠와의 경계 · 구축 순서 · 1.분석(AWR · sar.sh · EXAchk) · 참고-KMS (2026-12-03~05)
 │   ├── 08_벡터검색_개선_제안.md  ② AI Vector Search — 지금 로직 · 실측 결함 · 청킹/임베딩 모델 대안 · 할 순서 · 넣은 결과(11절) (2026-12-09, 1~3단계 넣음)
+│   ├── 09_라이브데모_Graph재편_설계서.md  「라이브 데모」(문서 영향분석 — 세 방식 비교) · 「Graph」 = Property Graph + RDF · Vector Search 연계 · RDF 기술 확인 결과(11절) (2026-12-17, 초안 — 코드는 아직)
 │   └── captures/               investhub 실제 화면 기준선 5장 + db26ai 현재 1장
 │
 ├── 🎞 slides/             장표(PPT/PDF) — README(준비 규칙)·src/sample.pdf 만 추적, 나머지 gitignore (2026-09-29)
