@@ -1197,7 +1197,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 
 **아직**: 2D 그래프(5단계) · 라이브 데모의 문서 온톨로지 고르기(3단계 뒤) · 운영 VM 배포(사용자와 시점을 정한다 — DB 의 표본 그래프는 이미 있으니 배포하면 바로 보인다). 다음은 3단계(DI 테이블 · 올리기 · 조항 · 관계) — **시나리오와 문서가 정해져야 한다.**
 
-**운영 배포**(2026-12-19, 사용자 지시 「지금 배포」): `/opt/db26ai/deploy.sh` exit 0 — VM HEAD 5c4dffa → 2aacdf9, health ok · DB 연결. VM 이 12-07 판이었으므로 4-64 · 4-65 의 ② Vector 변경(질문 다듬기 · 재정렬 · 문서 고르기 · 시연 카드 · 근거 따라가기)도 이때 같이 올라갔다. VM 안에서 확인: `/api/live/demos` ready · 두 줄(docimpact · agent), `/api/rdf/meta` ready · Java VALID · 원본 54 · RDFS 239 · OWLPRIME 26(모두 VALID), 추론 비교 네 예시 0→4 · 1→3 · 1→3 · 0→5, 고치는 SPARQL 400, 트리플 표 54건 62ms, 시연 카드 13장, 기능 지도에 `/live` · `sub=rdf` 가 있고 옛 `/agent?` 주소 없음, 화면 셸 `/live` · `/graph` 200, 바깥 HTTPS 401(basic_auth). 운영 화면을 브라우저로 열어 보지는 않았다(로그인 뒤라 사용자 몫).
+**운영 배포**(2026-12-19, 사용자 지시 「지금 배포」): `/opt/db26ai/deploy.sh` exit 0 — VM HEAD 5c4dffa → 2aacdf9, health ok · DB 연결. VM 이 12-07 판이었으므로 4-64 · 4-65 의 ② Vector 변경(질문 다듬기 · 재정렬 · 문서 고르기 · 시연 카드 · 근거 따라가기)도 이때 같이 올라갔다. VM 안에서 확인: `/api/live/demos` ready · 두 줄(docimpact · agent), `/api/rdf/meta` ready · Java VALID · 원본 54 · RDFS 239 · OWLPRIME 26(모두 VALID), 추론 비교 네 예시 0→4 · 1→3 · 1→3 · 0→5, 고치는 SPARQL 400, 트리플 표 54건 62ms, 시연 카드 13장, 기능 지도에 `/live` · `sub=rdf` 가 있고 옛 `/agent?` 주소 없음, 화면 셸 `/live` · `/graph` 200, 바깥 HTTPS 401(basic_auth). 이어서 사용자 요청으로 운영 화면을 브라우저(이미 로그인된 Chrome)로 열어 봤다: RDF 네 화면(정의 54 · 239 · 26, 트리플, 추론 `run=1` 0건 → 4건, SPARQL `run=1` 5줄), 「라이브 데모」 펼침 목록 두 줄, 문서 영향분석(자리만), 옛 주소 `/agent?sub=history` → `/live?demo=agent&sub=history` · `/graph?sub=explore` → `sub=pg&part=explore`, 검색 · RAG 의 시연 카드, 메뉴를 오간 뒤에도 Graph 가 보던 화면(RDF › 트리플)을 그대로 든다, 콘솔 오류 0.
 
 
 ## 5. 절대 지켜야 할 규칙 (발췌 — 정본은 `docs/개발노하우.md`)
