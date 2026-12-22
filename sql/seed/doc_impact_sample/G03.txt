@@ -1,0 +1,19 @@
++++
+code = "G03"
+title = "투자광고 심의 지침"
+kind = "InternalGuideline"
+owner = "U_comp"
+version = "2025-05-01"
+partial = true
++++
+제5조(심의 대상)
+@topic t_ad
+「내부통제기준」 {{cite R01.a31.p1 → delegatedBy}}에서 위임한 바에 따라 회사가 하는 {{term T_ad|투자광고}}는 이 지침에서 정한 심의를 거친다. 온라인 매체에 싣는 광고는 {{req ir_online Duty label "온라인 매체에 싣는 광고의 운영자 확인"|그 매체의 운영자가 광고의 내용을 바꾸지 못하게 되어 있는지 확인한다}}.
+
+// 협회 규정을 인용하지 않는다 — 협회의 통보 기한과 이 신청 기한이 맞물린다는 것은 읽어 내야 안다(LLM 층)
+제7조(심사 신청) ① 광고를 하려는 부서는 게시 예정일의 {{req ir_review LeadTime AtLeast 3 BusinessDay implements er_review label "게시 예정일 전 심사 신청 기한"|3영업일 전까지}} 준법감시팀에 심사를 신청한다.
+
+// 같은 두 조문 사이의 두 길: 보존 기간은 그 항을 인용했고 종류와 단위가 같아 규칙이 잇는다(rule), 전자 기록 쪽은 읽어 내야 한다
+제9조(광고물 보존) ① 「협회 표준기준(예시)」 {{cite XS.a12.p3 → basedOn}}에 따라 광고물은 {{req ir_keep Retention AtLeast 10 Year implements er_keep rule label "광고물 보존 기간(지침)"|10년간}} 보존하고, 전자적 방식으로 보존하는 기록은 {{req ir_keep_e Retention AtLeast 5 Year implements er_keep_e label "전자 기록의 보존 기간(지침)"|5년간}} 보존한다.
+
+제11조(긴급 광고의 특례) {{cite a7 → exceptionTo}}에도 불구하고 긴급한 광고는 준법감시인의 사전 확인으로 심사를 갈음할 수 있다.

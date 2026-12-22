@@ -1,0 +1,8 @@
++++
+code = "XR"
+title = "감독규정(예시)"
+kind = "SupervisoryRegulation"
+version = "2025-01-01"
+partial = true
++++
+제4-5조(임직원의 금융투자상품 매매) ① 「시행령(예시)」 {{cite XD.a10.p1 → delegatedBy}}에서 위임한 금융투자상품의 범위는 지분증권과 그 밖에 이 규정에서 정하는 증권으로 한다.

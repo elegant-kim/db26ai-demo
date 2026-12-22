@@ -1,0 +1,9 @@
++++
+code = "F04"
+title = "광고물 관리대장"
+kind = "InternalForm"
+owner = "U_mkt"
+version = "2025-09-01"
++++
+[서식 1] 광고물 관리대장
+이 서식은 「마케팅 업무 매뉴얼」 {{cite M02.n12-1 → formFor}}에 따른 광고 일정표와 함께 관리한다.

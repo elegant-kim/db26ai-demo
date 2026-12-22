@@ -1,0 +1,58 @@
+# 문서 변경 영향도 분석 — 표본 묶음의 설정. 전부 지어낸 것이다(app/di_sample.py 와 같은 내용을 원고로 적은 것).
+disjoint = [
+  ["sc_CIS", "sc_Dealing"], ["sc_CIS", "sc_Brokerage"], ["sc_CIS", "sc_Discretionary"],
+  ["sc_Dealing", "sc_Brokerage"], ["sc_Dealing", "sc_Discretionary"], ["sc_Brokerage", "sc_Discretionary"],
+  ["sc_PublicFund", "sc_PrivateFund"],
+]
+
+[company]
+key = "Company"
+label = "예시자산운용"
+licenses = ["sc_CIS", "sc_Discretionary"]          # 투자매매업 · 투자중개업은 하지 않는다 — 「해당 없음」 이 나올 자리
+
+[scope.sc_FinInvest]
+label = "금융투자업"
+[scope.sc_CIS]
+label = "집합투자업"
+broader = "sc_FinInvest"
+[scope.sc_Dealing]
+label = "투자매매업"
+broader = "sc_FinInvest"
+[scope.sc_Brokerage]
+label = "투자중개업"
+broader = "sc_FinInvest"
+[scope.sc_Discretionary]
+label = "투자일임업"
+broader = "sc_FinInvest"
+[scope.sc_PublicFund]
+label = "공모펀드"
+broader = "sc_CIS"
+[scope.sc_PrivateFund]
+label = "사모펀드"
+broader = "sc_CIS"
+
+[org.U_comp]
+label = "준법감시팀"
+[org.U_mkt]
+label = "마케팅팀"
+[org.U_alt]
+label = "대체투자팀"
+
+[role.CCO]
+label = "준법감시인"
+member_of = "U_comp"
+[role.MKT_mgr]
+label = "마케팅팀장"
+member_of = "U_mkt"
+
+[topic.t_sales]
+label = "영업행위"
+[topic.t_ad]
+label = "투자광고"
+broader = "t_sales"
+
+[approval]
+InternalRegulation = "BoardOfDirectors"
+InternalGuideline = "ChiefExecutive"
+InternalManual = "DepartmentHead"
+InternalForm = "DepartmentHead"

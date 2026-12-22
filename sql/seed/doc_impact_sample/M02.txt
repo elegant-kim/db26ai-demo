@@ -1,0 +1,29 @@
++++
+code = "M02"
+title = "마케팅 업무 매뉴얼"
+kind = "InternalManual"
+owner = "U_mkt"
+scope = ["sc_CIS"]
+numbering = "decimal"
+version = "2025-08-01"
+partial = true
++++
+12. [광고 일정 수립]
+@topic t_ad
+{{role MKT_mgr}}은 분기마다 광고 일정표를 만든다.
+12.1 광고 일정표에는 심의에 드는 기간을 {{req ir_sched LeadTime AtLeast 3 BusinessDay implements ir_review label "광고 일정표의 심의 기간"|3영업일 이상}} 둔다.
+@implements G03.a7.p1
+
+15. [온라인 매체]
+온라인 매체에 싣는 {{term T_ad|투자광고}}의 일정에 관하여는 {{cite n12 → appliesMutatis}}을 준용한다.
+
+// 문서의 범위는 넓고(집합투자업) 조문이 좁혔다 — 가까이 적힌 범위가 이긴다
+18. [사모펀드 판매자료]
+{{scope sc_PrivateFund|사모집합투자기구}}의 판매자료는 투자자에게 주기 전에 대체투자팀의 확인을 받는다.
+
+20. [광고물 보관]
+20.1 게시가 끝난 광고물은 {{req ir_keep2 Retention AtLeast 3 Year implements ir_keep label "광고물 보관 기간(매뉴얼)"|3년간}} 보관한다.
+
+// 「공모펀드와 사모펀드 모두」 — 둘 가운데 하나만 맞아도 범위 안이다
+25. [펀드 판매자료 공통 점검]
+{{scope sc_PublicFund|공모집합투자기구}}와 {{scope sc_PrivateFund|사모집합투자기구}}의 판매자료는 모두 배포 전에 점검표로 확인한다.

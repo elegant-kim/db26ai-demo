@@ -1,0 +1,13 @@
++++
+code = "G09"
+title = "사모펀드 운용 지침"
+kind = "InternalGuideline"
+owner = "U_alt"
+scope = ["sc_PrivateFund"]
+version = "2025-06-01"
+partial = true
++++
+// 문서 전체가 사모펀드에만 적용된다 — 공모펀드에만 적용되는 외부 조문과는 범위가 겹치지 않는다
+제14조(투자자 제공 자료)
+@topic t_ad
+사모집합투자기구의 투자자에게 제공하는 자료는 운용 담당자가 작성하고 준법감시팀의 확인을 거친다.
