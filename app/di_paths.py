@@ -139,33 +139,84 @@ def same_topic(added: Iterable[tuple], parts: Iterable[tuple[str, str]], topics:
     return sorted(out)
 
 
-def added_bases(added: Iterable[tuple[str, str, str]], basis: Iterable[tuple[str, str, str, str]],
+def same_article(added: Iterable[tuple], parts: Iterable[tuple[str, str]], leaf_edges: Iterable[tuple[str, str, str]]) -> list[tuple[str, str, str, str]]:
+    """둘 자리 후보(같은 조) — (변경, 신설 단위, 단위 X, X 가 기대던 단위 U): 신설 단위와 같은 조의 어느 부분에든 **스스로** 기대던 단위.
+
+    새 항이 생긴 조의 다른 항 · 호를 근거로 삼던 내부 조문은 그 조를 이미 다루고 있다 — 새 의무를 둘 자리의 첫 후보다. 물려받은 관계는 세지 않는다
+    (호마다 한 줄씩 늘어난다). 신설 단위 자신이 같은 조의 다른 부분을 가리킨 줄도 온다(변경 층의 관계) — 내부 것만 남길 때 빠진다.
+    한 문장의 질의로 묻지 않는 까닭은 `di_queries` 머리말에 있다(부분-전체의 경로 둘에 관계 아홉 갈래 — 실제 구조의 묶음에서 0.3초 아래와 17초를 오갔다).
+    added = `added` 질의의 줄(변경, 신설 단위[, 개정]), leaf_edges = `leaf_edges` 질의의 줄(단위, 관계, 대상).
+    """
+    pairs = list(parts)
+    own = {":" + r for r in O.LEAF_RELS} | set(O.LEAF_RELS)
+    by_target: dict[str, set[str]] = defaultdict(set)
+    for x, rel, u in leaf_edges:
+        if rel in own:
+            by_target[u].add(x)
+    out: set[tuple[str, str, str, str]] = set()
+    for row in added:
+        c, t = row[0], row[1]
+        top = top_of(t, pairs)
+        if top == t:
+            continue                    # 윗단위가 없는 새 단위(새 조) — 같은 조의 다른 부분이 없다
+        for u in (top, *descendants(top, pairs)):
+            out.update((c, t, x, u) for x in by_target.get(u, ()))
+    return sorted(out)
+
+
+def added_bases(added: Iterable[tuple[str, str, str]], basis: Iterable[tuple[str, str, str, str, str]],
                 parts: Iterable[tuple[str, str]]) -> list[tuple[str, str, str, str]]:
-    """신설 단위가 고친 것(설계 5.1 의 다섯째 규칙)의 재료 — (변경, 그 근거를 적은 신설 단위, 관계, 이미 있던 단위).
+    """개정으로 새로 적힌 관계가 가리킨 것(설계 5.1 의 다섯째 규칙)의 재료 — (변경, 그 관계를 적은 단위, 관계, 이미 있던 단위).
 
     새로 생긴 단위가 이미 있던 단위에 스스로 기대면(「제3항에 따라」 · 「제1항에도 불구하고」 · 준용 · 인용) 그 단위에 기대던 조문은 새 조문을
-    모르고 쓰인 것이다 — 새 조문과는 형제라 경로 질의에는 나오지 않는다. 여기서 나온 단위마다 `classify(…, include_below=True)` 나
-    `impact_of` · `below_of` 로 그것에 기대던 조문을 찾아, 경로로 찾은 영향과 따로 묶어 싣는다(어느 새 단위가 어떤 관계로 가리켰는지와 함께).
-    윗단위도 **같은 개정에서** 새로 생겼으면 그 윗단위가 적은 근거를 물려받는다(새 항 아래의 새 호 · 목). 윗단위가 이미 있던 단위면 물려받지
-    않는다 — 그 윗단위에 기대던 것은 경로 질의가 준다. 근거가 같은 개정에서 생긴 단위이면 뺀다(그것에 기대던 조문은 없다).
-    added = `added` 질의의 줄(변경, 신설 단위, 개정), basis = `added_basis` 질의의 줄(변경, 신설 단위, 관계, 근거).
+    모르고 쓰인 것이다 — 새 조문과는 형제라 경로 질의에는 나오지 않는다. 있던 단위가 개정으로 그런 관계를 **새로** 적은 경우도 같다
+    (제3항을 고치며 「제1항에도 불구하고」 를 넣었다 — 제1항에만 기대던 조문). 여기서 나온 단위마다 `classify(…, include_below=True)` 나
+    `impact_of` · `below_of` 로 그것에 기대던 조문을 찾아, 경로로 찾은 영향과 따로 묶어 싣는다(어느 단위가 어떤 관계로 가리켰는지와 함께 —
+    그 관계가 대상에 하는 일은 `basis_kind`).
+    신설 단위는 윗단위도 **같은 개정에서** 새로 생겼으면 그 윗단위가 적은 것을 물려받는다(새 항 아래의 새 호 · 목). 윗단위가 이미 있던 단위면
+    물려받지 않는다 — 그 윗단위에 기대던 것은 경로 질의가 준다. 가리킨 것이 같은 개정에서 생긴 단위이면 뺀다(그것에 기대던 조문은 없다).
+    added = `added` 질의의 줄(변경, 신설 단위, 개정), basis = `added_basis` 질의의 줄(변경, 단위, 관계, 가리킨 단위, 개정) — 변경마다 그 변경이
+    적은 관계만 온다(변경 사건의 `newlyRefersTo`).
     """
     up = dict(parts)
     rows = list(added)
     new_in: dict[str, set[str]] = defaultdict(set)
     for _, t, rev in rows:
         new_in[rev].add(t)
-    own: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for _, t, rel, y in basis:
-        own[t].append((rel, y))
+    own: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)      # (개정, 신설 단위) → 그 단위가 적은 관계
     out: set[tuple[str, str, str, str]] = set()
+    for c, t, rel, y, rev in basis:
+        if t in new_in[rev]:
+            own[(rev, t)].append((rel, y))
+        elif y not in new_in[rev]:
+            out.add((c, t, rel, y))                 # 있던 단위에 개정으로 새로 적힌 관계 — 물려받기가 없다
     for c, t, rev in rows:
         n, seen = t, set()
         while n is not None and n in new_in[rev] and n not in seen:
             seen.add(n)
-            out.update((c, n, rel, y) for rel, y in own.get(n, ()) if y not in new_in[rev])
+            out.update((c, n, rel, y) for rel, y in own.get((rev, n), ()) if y not in new_in[rev])
             n = up.get(n)
     return sorted(out)
+
+
+BASIS_LIMITS = "제한"          # 「…에도 불구하고」 — 그 단위에 예외를 둔다
+BASIS_SUPPLEMENTS = "보충"     # 같은 문서 안에서 그 단위를 근거로 삼거나 그 단위의 서식을 새로 둔다 — 그 단위가 정한 것에 보탠다
+BASIS_MENTIONS = "가리킴"      # 그 밖 — 준용, 인용, 다른 문서의 단위를 근거로 삼은 것. 그 단위가 하는 일을 바꾸지는 않는다
+_SUPPLEMENTING = ("basedOn", "delegatedBy", "formFor")
+
+
+def basis_kind(rel: str, same_document: bool) -> str:
+    """새로 적힌 관계가 그 대상에 하는 일(설계 5.1) — 「제한」 과 「보충」 은 대상에 기대던 조문을 봐야 하고, 「가리킴」 은 함께 볼 것으로만 싣는다.
+
+    rel = 관계 이름(`exceptionTo` · `:exceptionTo`), same_document = 관계를 적은 단위와 대상이 같은 문서인가. 다른 문서의 단위를 근거로 삼은 새
+    조문은 그 단위를 따르는 것이지 고치는 것이 아니다(협회 규정의 새 조가 시행령의 조를 근거로 삼았다).
+    """
+    name = rel.lstrip(":")
+    if name == "exceptionTo":
+        return BASIS_LIMITS
+    if same_document and name in _SUPPLEMENTING:
+        return BASIS_SUPPLEMENTS
+    return BASIS_MENTIONS
 
 
 def descendants(node: str, parts: Iterable[tuple[str, str]]) -> list[str]:
@@ -204,6 +255,17 @@ def external_rows(rows: Iterable[tuple], internal: Iterable[str], at: int = 1) -
     """줄 가운데 `at` 번째 값이 내부 문서의 단위가 **아닌** 것만 — 요건을 외부 문서에 적힌 요건까지 따라간 줄을 고를 때(수치 정합 · 내부 불일치)."""
     drop = internal if isinstance(internal, (set, frozenset)) else set(internal)
     return [r for r in rows if r[at] not in drop]
+
+
+def without_self(rows: Iterable[tuple], target_of: dict[str, str], at: int = 1) -> list[tuple]:
+    """경로 질의의 줄(변경, 단위, …)에서 바뀐 단위 자신을 뺀다. target_of = 변경 → 바뀐 단위.
+
+    서로 인용하는 조문은 고리를 이룬다(서식이 매뉴얼의 절을 근거로 삼고, 그 절이 서식을 가리킨다). 고리 위의 단위는 「기대는」 걸음과 「내려가는」 걸음만으로
+    제 자신에게 돌아오므로 경로 질의가 그 단위 자신도 돌려준다 — 영향 받는 조문이 아니라 바뀐 조문 자신이다(`classify` 는 싣지 않는다).
+    바뀐 단위가 외부 문서의 것이면 내부 것만 남길 때 함께 빠진다. 내부 문서의 단위가 바뀐 경우에는 여기서 빼야 `classify` 와 같아진다
+    (`impact_of` 로 표적 하나를 준 답에서는 부르는 쪽이 표적을 뺀다).
+    """
+    return [r for r in rows if target_of.get(r[0]) != r[at]]
 
 
 def below_rows(rows: Iterable[tuple], target_of: dict[str, str], parts: Iterable[tuple[str, str]], at: int = 1) -> list[tuple]:

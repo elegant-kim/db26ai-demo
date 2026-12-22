@@ -56,7 +56,9 @@
 판과 정체성(설계 4.3): 조문의 정체성은 번호가 아니다. 첫 판의 자리가 이름이 되고, 뒤 판에서 번호가 밀린 단위는 `@was` 로 앞 판의 자리를 적는다
 (그 아랫단위는 따라간다). 밀려난 자리에 새로 들어온 단위는 이름 끝에 `v2` 가 붙는다. 앞뒤 판을 견주면 변경 사건이 나온다(`Corpus.changes`) —
 신설 · 삭제 · 번호 이동은 저절로, 개정의 성격은 표시에서 읽히는 것(값 · 용어의 이름 · 범위)은 저절로, 나머지는 `@aspect` 로 적는다
-(`@aspect` 를 적으면 그것이 전부다 — 표시에서 읽힌 성격이 빠지면 경고한다). 제목이 같은 조가 앞 판의 다른 번호에 있으면 `@was` 를 빠뜨린 것 같다고 경고한다.
+(`@aspect` 를 적으면 그것이 전부다 — 표시에서 읽힌 성격이 빠지면 경고한다). 개정으로 새로 생긴 것은 모두 변경 층에 적힌다: 새 단위의 구조와
+표시 전부, 있던 단위에 새로 적힌 요건 · 용어 · 범위, 그리고 있던 단위에 **새로 적힌 관계**(고친 글에 「제1항에도 불구하고」 가 들어왔다).
+새로 적힌 관계의 대상은 그 변경에도 실린다(`Change.refers` — 어느 변경이 적었는지가 남는다). 제목이 같은 조가 앞 판의 다른 번호에 있으면 `@was` 를 빠뜨린 것 같다고 경고한다.
 대상의 자리는 **그 글을 쓴 때의 번호**로 적는다: 가리키는 문서의 판 가운데 이 원고의 `version` 보다 늦지 않은 마지막 판의 번호다.
 """
 from __future__ import annotations
@@ -230,15 +232,35 @@ class Change:
     new_label: str | None = None
     effective: str | None = None
     effective_for: str | None = None
+    refers: tuple[str, ...] = ()                # 이 변경이 새로 적은 관계의 대상(단위) — 신설 단위가 적은 것, 있던 단위에 새로 적힌 것
 
     def signature(self) -> tuple:
         """변경의 이름(key)을 뺀 내용 — 두 길로 만든 변경을 견줄 때 쓴다."""
         return (self.revision, self.unit, self.change_type, tuple(sorted(self.aspects)), self.requirement, self.term, self.old_value,
-                self.new_value, self.old_label, self.new_label, self.effective, self.effective_for)
+                self.new_value, self.old_label, self.new_label, self.effective, self.effective_for, tuple(sorted(self.refers)))
+
+
+def _new_cites(old: Unit | None, u: Unit) -> list[tuple[str, str, str]]:
+    """개정으로 새로 적힌 관계 — (관계, 문서 코드, 정체성). 새 단위(`old` 없음)는 적은 것 전부, 있던 단위는 앞 판에 없던 것만. 문서 인용은 뺀다."""
+    had = {(m.rel, code, tkey) for m in old.marks if m.kind == "cite" for code, tkey in m.targets} if old is not None else set()
+    return list(dict.fromkeys((m.rel, code, tkey) for m in u.marks if m.kind == "cite" for code, tkey in m.targets
+                              if tkey and (m.rel, code, tkey) not in had))
+
+
+def _refers(cites: list[tuple[str, str, str]]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(f"{code}_{tkey}" for _, code, tkey in cites))
 
 
 # ── 원고 읽기 ────────────────────────────────────────────────────────────────
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f-\x9f]")      # 줄바꿈(\n · \r)과 탭을 뺀 제어 문자
+
+
 def _split_front(text: str, path: str) -> tuple[dict, list[tuple[int, str]]]:
+    # 제어 문자는 받은 글의 깨진 글자다(공개 화면의 본문에서 가운뎃점 자리에 U+009E 가 온 일이 있다). 보이지 않는데 PDF 로 찍으면
+    # 뽑은 글에서 다른 자리로 밀려 그 줄이 통째로 어긋난다 — 그리고 몇몇은 `splitlines` 가 줄을 가르는 글자다. 읽기 전에 막는다
+    bad = [(text.count("\n", 0, m.start()) + 1, ord(m.group())) for m in _CONTROL.finditer(text)]
+    if bad:
+        raise ManuscriptError([f"{path}:{n} 제어 문자가 있습니다(U+{code:04X}) — 보이지 않는 깨진 글자입니다. 지우거나 맞는 글자로 바꿔 주세요" for n, code in bad])
     lines = text.splitlines()
     if not lines or lines[0].strip() != "+++":
         raise ManuscriptError([f"{path}:1 원고는 `+++` 로 시작하는 머리말이 있어야 합니다"])
@@ -1240,6 +1262,7 @@ class Corpus:
         except ManuscriptError as e:
             errors += e.errors
             return
+        amended = {c.unit for c in changes if c.change_type == "Amended"}
         for u in new.units:
             key = f"{new.code}_{u.key}"
             old = prev.by_key.get(u.key)
@@ -1252,9 +1275,13 @@ class Corpus:
                      or (m.kind == "scope" and m.name not in had)}
             if fresh:                           # 있던 단위에 새로 적힌 요건 · 용어 · 범위(바뀐 뒤의 범위로 「해당 없음」 을 가린다)
                 self._mark_facts(f, new, u, key, base, True, errors, only=fresh)
+            if key in amended:                  # 있던 단위에 개정으로 **새로 적힌 관계** — 그 대상에 기대던 조문을 함께 보게 한다(설계 5.1 의 다섯째)
+                for rel, code, tkey in _new_cites(old, u):
+                    f.rel(key, rel, f"{code}_{tkey}", layer="CHG")
         for c in changes:
             f.change(c.key, c.unit, c.change_type, c.revision, c.aspects, requirement=c.requirement, term=c.term, old_value=c.old_value,
-                     new_value=c.new_value, old_label=c.old_label, new_label=c.new_label, effective=c.effective, effective_for=c.effective_for)
+                     new_value=c.new_value, old_label=c.old_label, new_label=c.new_label, effective=c.effective, effective_for=c.effective_for,
+                     refers=c.refers)
 
     # ── 변경: 앞뒤 판을 견준다 ──
     def changes(self, code: str, version: str) -> list[Change]:
@@ -1286,13 +1313,16 @@ class Corpus:
                 derived = (*(("DutyAdded",) if reqs else ()), *(("TermAdded",) if defs else ()))
                 first = next(iter(reqs), None)
                 fresh = {"new_value": reqs[first].value} if first and reqs[first].value is not None else {}    # 새 요건의 값 — 받는 내부 요건과 견준다
-                emit(u, "Added", explicit or derived, requirement=first, term=next(iter(defs), None), **fresh, **eff)
+                emit(u, "Added", explicit or derived, requirement=first, term=next(iter(defs), None), refers=_refers(_new_cites(None, u)),
+                     **fresh, **eff)
                 continue
             if cite_label(old) != cite_label(u):
                 emit(u, "Renumbered", old_label=cite_label(old), new_label=cite_label(u))
             if _norm(old.text) == _norm(u.text) and old.title == u.title:
                 if explicit or eff:
                     errors.append(f"{new.where(u.line)} 글이 바뀌지 않은 단위에 @aspect · @effective 가 있습니다: {cite_label(u)}")
+                if _new_cites(old, u):          # 글은 그대로인데 정답만 달라졌다 — 변경이 없으니 변경 층에도 적지 않는다
+                    self.warnings.append(f"{new.where(u.line)} 글이 바뀌지 않은 단위에 앞 판에 없던 관계 표시가 있습니다(적지 않았습니다): {cite_label(u)}")
                 continue
             oreqs = {m.name: m for m in old.marks if m.kind == "req"}
             odefs = {m.name: m for m in old.marks if m.kind == "def"}
@@ -1327,7 +1357,7 @@ class Corpus:
                 kw["term"] = term
                 if term in renamed and "TermRenamed" in aspects:
                     kw["old_label"], kw["new_label"] = odefs[term].shown, defs[term].shown
-            emit(u, "Amended", aspects, **kw)
+            emit(u, "Amended", aspects, refers=_refers(_new_cites(old, u)), **kw)
             if "ValueChanged" in aspects:
                 for extra in valued[1:]:        # 한 단위에서 값이 둘 바뀌었으면 요건마다 변경을 하나씩
                     emit(u, "Amended", ("ValueChanged",), requirement=extra, old_value=oreqs[extra].value, new_value=reqs[extra].value, **eff)

@@ -251,6 +251,15 @@ class TestParse:
         for want in ("어느 단위의 글인지", "항이 붙을 조가 없습니다", "`대상 → 관계` 꼴", "모르는 표시", "모르는 머리 표시", "차례대로가 아닙니다"):
             assert want in text, want
 
+    def test_control_characters_are_refused(self):
+        """받은 글의 깨진 글자(제어 문자)는 보이지 않는데 PDF 에서 뽑은 글과 어긋나게 만든다 — 줄 번호와 함께 한 번에 알린다."""
+        with pytest.raises(M.ManuscriptError) as e:
+            M.parse(ms("G1", "제1조(목적) 점검\x9e평가를 한다.\n제2조(둘) 글\x0b이다.\n"), "g1.txt")
+        assert len(e.value.errors) == 2 and all("제어 문자가 있습니다" in x for x in e.value.errors)
+        assert "U+009E" in e.value.errors[0] and "U+000B" in e.value.errors[1]
+        assert e.value.errors[0].startswith("g1.txt:11 ") and e.value.errors[1].startswith("g1.txt:12 ")      # 머리말 열 줄 뒤의 첫 줄과 둘째 줄
+        M.parse(ms("G1", "제1조(목적) 탭\t과 줄바꿈은 된다.\r\n"))
+
     def test_front_matter_is_checked(self):
         with pytest.raises(M.ManuscriptError) as e:
             M.parse('+++\ncode = "g1"\ntitle = "x"\nkind = "Nope"\nversion = "1"\nwhat = 1\n+++\n제1조(목적) 글.\n')
@@ -483,6 +492,55 @@ class TestVersions:
         assert ("d:q_new", ":statedIn", "d:X1_a2_p2") in short(f, f.layers()["CHG"])
         assert not any(s == "d:q_new" for s, _, _ in short(f, f.layers()["REL"]))
         assert (ch[0].old_value, ch[0].new_value) == (None, 5)          # 새 요건의 값이 변경의 새 값이다 — 받는 내부 요건과 견줄 때 쓴다
+
+    def test_new_relation_in_an_amended_unit_goes_to_the_change_layer(self):
+        """있던 단위를 고치며 새로 적은 관계는 변경 층에 가고, 그 대상이 변경에 실린다 — 그 대상에 기대던 조문을 함께 보게 하는 재료다."""
+        old = ms("X1", "제1조(하나) 하나.\n제2조(둘) ① 둘의 첫 항.\n② {{cite a1 → cites}}를 따른다.\n제3조(셋) 셋.\n", kind="SROStandard")
+        new = v2("제1조(하나) 하나.\n제2조(둘) ① 둘의 첫 항.\n② {{cite a1 → cites}}를 따르되 {{cite a3 → exceptionTo}}에도 불구하고 달리 정할 수 있다.\n"
+                 "@aspect DutyStrengthened\n제3조(셋) 셋.\n제4조(넷) {{cite a2.p2 → basedOn}}에 따른 새 조다.\n@aspect DutyAdded\n")
+        c = corpus(old, new)
+        got = {x.unit: (x.change_type, x.refers) for x in c.changes("X1", "2026-01-01")}
+        assert got == {"X1_a2_p2": ("Amended", ("X1_a3",)), "X1_a4": ("Added", ("X1_a2_p2",))}      # 그대로인 인용(제1조)은 새로 적힌 것이 아니다
+        f = c.facts("t")
+        chg, rel = short(f, f.layers()["CHG"]), short(f, f.layers()["REL"])
+        assert ("d:X1_a2_p2", ":exceptionTo", "d:X1_a3") in chg and ("d:X1_a2_p2", ":cites", "d:X1_a1") not in chg
+        assert ("d:X1_a2_p2", ":cites", "d:X1_a1") in rel and not [t for t in rel if t[1] == ":exceptionTo"]
+        assert ("d:X1_a4", ":basedOn", "d:X1_a2_p2") in chg and c.warnings == []
+        refers = {(s, o) for s, p, o in chg if p == ":newlyRefersTo"}
+        assert {o for _, o in refers} == {"d:X1_a3", "d:X1_a2_p2"} and len(refers) == 2          # 변경마다 그 변경이 적은 것만
+        # 글만 바뀌고 인용은 그대로면 새로 적힌 관계가 없다
+        same = corpus(old, v2("제1조(하나) 하나.\n제2조(둘) ① 둘의 첫 항.\n② {{cite a1 → cites}}를 반드시 따른다.\n@aspect WordingOnly\n제3조(셋) 셋.\n"))
+        fs = same.facts("t")
+        assert [x.refers for x in same.changes("X1", "2026-01-01")] == [()]
+        assert not [t for t in short(fs, fs.layers()["CHG"]) if t[1] in (":cites", ":newlyRefersTo")]
+
+    def test_a_relation_belongs_to_the_change_that_wrote_it(self):
+        """한 묶음에 개정이 둘 — 앞 개정에서 새로 생기며 관계를 적은 단위를 뒤 개정이 다시 고쳐도, 관계마다 그것을 적은 변경에만 실린다.
+
+        관계는 단위에 붙어 변경 층에 있다. 단위에 붙은 사실만으로 물으면 두 관계가 두 변경 모두에 실린다(넷) — 변경이 직접 가리켜서 둘이다.
+        """
+        old = ms("X1", "제1조(하나) 하나.\n제2조(둘) 둘.\n", kind="SROStandard")
+        r1 = v2("제1조(하나) 하나.\n제2조(둘) 둘.\n제3조(셋) {{cite a1 → basedOn}}에 따른 새 조다.\n@aspect DutyAdded\n")
+        r2 = v2("제1조(하나) 하나.\n제2조(둘) 둘.\n제3조(셋) {{cite a1 → basedOn}}에 따른 새 조이며 {{cite a2 → exceptionTo}}에도 불구하고 적용한다.\n"
+                "@aspect DutyStrengthened\n", version="2027-01-01", key="r2")
+        c = corpus(old, r1, r2)
+        assert [(x.unit, x.change_type, x.refers) for x in c.changes("X1", "2026-01-01")] == [("X1_a3", "Added", ("X1_a1",))]
+        assert [(x.unit, x.change_type, x.refers) for x in c.changes("X1", "2027-01-01")] == [("X1_a3", "Amended", ("X1_a2",))]
+        f = c.facts("t")
+        chg = short(f, f.layers()["CHG"])
+        written = {(p, o) for s, p, o in chg if s == "d:X1_a3" and p in (":basedOn", ":exceptionTo")}
+        assert written == {(":basedOn", "d:X1_a1"), (":exceptionTo", "d:X1_a2")}                  # 두 관계 모두 그 단위에 붙어 있다
+        events = {s for s, p, o in chg if p == ":changes" and o == "d:X1_a3"}
+        assert events == {"d:r1_c1", "d:r2_c1"} and len(events) * len(written) == 4               # 단위로만 이으면 넷
+        assert {(s, o) for s, p, o in chg if p == ":newlyRefersTo"} == {("d:r1_c1", "d:X1_a1"), ("d:r2_c1", "d:X1_a2")}
+
+    def test_hidden_relation_added_without_a_text_change_is_reported(self):
+        """글은 그대로인데 숨은 관계 표시만 늘었다 — 변경이 아니므로 적지 않고 알린다."""
+        old = ms("X1", "제1조(하나) 하나.\n제2조(둘) 둘.\n", kind="SROStandard")
+        c = corpus(old, v2("제1조(하나) 하나.\n제2조(둘) 둘.\n@rel exceptionTo a1\n"))
+        f = c.facts("t")
+        assert c.changes("X1", "2026-01-01") == [] and not [t for t in short(f, f.layers()["CHG"]) if t[1] == ":exceptionTo"]
+        assert len(c.warnings) == 1 and "앞 판에 없던 관계 표시" in c.warnings[0]
 
     def test_new_unit_with_a_valued_requirement_carries_the_new_value(self):
         c = corpus(V1, v2("제1조(하나) 하나.\n제2조(둘) ① 둘의 첫 항.\n② 둘의 둘째 항.\n③ 새 항은 {{req q_n Frequency AtLeast 2 PerYear|연 2회 이상}} 한다.\n"

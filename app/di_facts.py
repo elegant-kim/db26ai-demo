@@ -126,8 +126,12 @@ class Facts:
     def change(self, key: str, target: str, change_type: str, revision: str, aspects: tuple[str, ...] = (), *,
                requirement: str | None = None, term: str | None = None, old_value: int | float | None = None,
                new_value: int | float | None = None, old_label: str | None = None, new_label: str | None = None,
-               effective: str | None = None, effective_for: str | None = None) -> None:
-        """변경 하나 = 글이 실제로 바뀐 단위 하나. 번호도 옮겨지고 글도 바뀌었으면 변경을 둘 만든다(설계 4.10)."""
+               effective: str | None = None, effective_for: str | None = None, refers: tuple[str, ...] = ()) -> None:
+        """변경 하나 = 글이 실제로 바뀐 단위 하나. 번호도 옮겨지고 글도 바뀌었으면 변경을 둘 만든다(설계 4.10).
+
+        refers = 이 변경이 **새로 적은 관계**의 대상(단위) — 신설 단위가 적은 것, 있던 단위에 개정으로 새로 적힌 것. 관계 자체(`단위 관계 대상`)는
+        변경 층에 따로 적는다(`rel(…, layer="CHG")`). 한 층에 개정이 여럿 들어가도 어느 변경이 적었는지가 여기 남는다.
+        """
         if change_type not in {n for n, _ in O.ENUMS["changeType"]}:
             raise ValueError(f"모르는 변경 유형입니다: {change_type}")
         known = {n for n, _ in O.ENUMS["aspect"]}
@@ -157,3 +161,5 @@ class Facts:
             self.add("CHG", s, O.v("effectiveDate"), O.date(effective))
         if effective_for:
             self.add("CHG", s, O.v("effectiveFor"), self.d(effective_for))
+        for y in refers:
+            self.add("CHG", s, O.v("newlyRefersTo"), self.d(y))

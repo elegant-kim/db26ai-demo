@@ -232,9 +232,9 @@ def changes(f: Facts) -> None:
     f.rel("ir_online", "implementsRequirement", "er_online", layer="CHG")
     f.req("er_check", "XB_a2-8b2_p2", "Frequency", "AtLeast", "PerYear", 1, "온라인 투자광고 점검 주기", layer="CHG")
     # 변경
-    f.change("c1", "XS_a12_p4", "Added", "rev_xs_2", ("DutyAdded",), requirement="er_online")
+    f.change("c1", "XS_a12_p4", "Added", "rev_xs_2", ("DutyAdded",), requirement="er_online", refers=("XS_a12_p2",))
     f.change("c2", "XS_a30_i4", "Renumbered", "rev_xs_2", old_label="제30조제4호", new_label="제30조제5호")
-    f.change("c3", "XS_a30_i4v2", "Added", "rev_xs_2", ("DutyAdded",))
+    f.change("c3", "XS_a30_i4v2", "Added", "rev_xs_2", ("DutyAdded",), refers=("XS_a20_p2",))
     f.change("c4", "XS_a2_i7", "Added", "rev_xs_2", ("TermAdded",), term="T_online")
     f.change("c5", "XB_a2-10_p1", "Amended", "rev_xb_1", ("ValueChanged",), requirement="er_review", old_value=3, new_value=7)
     f.change("c6", "XB_a2-8b2_p2", "Added", "rev_xb_1", ("DutyAdded",), requirement="er_check", new_value=1,

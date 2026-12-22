@@ -157,6 +157,8 @@ PROPS: tuple[Prop, ...] = (
     Prop("inRevision", "개정에 속한다", "CHG"), Prop("revisionOf", "개정 대상", "CHG"),
     Prop("effectiveDate", "시행일", "CHG"), Prop("effectiveFor", "시행 대상", "CHG"),
     Prop("affectsRequirement", "요건을 바꾼다", "CHG"), Prop("affectsTerm", "용어를 바꾼다", "CHG"),
+    Prop("newlyRefersTo", "새로 가리킨다", "CHG",
+         note="그 변경이 새로 적은 관계의 대상 — 신설 단위가 적은 것과, 있던 단위에 개정으로 새로 적힌 것. 관계의 이름은 그 단위의 변경 층 사실에 있다"),
     Prop("oldValue", "옛 값", "CHG"), Prop("newValue", "새 값", "CHG"), Prop("oldLabel", "옛 번호", "CHG"), Prop("newLabel", "새 번호", "CHG"),
     # 속성
     Prop("inChapter", "장 · 절", "ATT"), Prop("number", "번호", "ATT"),

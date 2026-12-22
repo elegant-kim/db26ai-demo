@@ -18,10 +18,15 @@
     `di_paths.path_depth` 가 한 단계 관계에서 잰다 — `path="all"` 은 관계 전부로, `"content"` 는 내용 · 정의 관계만으로(관계를 줄이면 가장 짧은
     길이 더 길어질 수 있어 따로 잰다). 재지 못했으면 깊이를 주지 않는다(한도 없음). 요건 · 용어 · 부분-전체만의 경로는 그래프가 작아 그대로 묻는다.
 6번(소관과 승인)의 집계, 8번의 「같은 외부 단위에 기대는 수」, 9번(고치는 순서)은 질의가 아니다 — 풀어낸 경로와 한 단계 관계, `owners` · `approvals` 로
-앱이 만든다(`di_paths`). 4번의 둘 자리 후보 가운데 「주제가 같은 단위」 도 질의가 아니다 — `topics` 와 부분-전체로 앱이 맞춘다(`di_paths.same_topic`).
-한 문장으로 물었을 때(경로에 주제 조인 둘) 같은 문장이 실행마다 0.04초와 3.4초를 오갔다. 「신설 단위가 고친 것」 은 `added_basis` 가 신설 단위가
-스스로 기대는 단위만 주고(그 관계는 변경 층에 있어 추론이 `directlyDependsOn` 으로 올리지 않는다 — 잎 관계로 묻는다), 그 단위에 기대던 조문은
-`impact_of` · `below_of` 나 앱의 경로 풀기가 잇는다(`di_paths.added_bases`).
+앱이 만든다(`di_paths`). 4번의 둘 자리 후보도 질의가 아니다 — 「주제가 같은 단위」 는 `topics` 와 부분-전체로(`di_paths.same_topic`), 「같은 조의 다른
+부분에 기대던 단위」 는 한 단계 관계(`leaf_edges`)와 부분-전체로(`di_paths.same_article`) 앱이 맞춘다. 한 문장으로 물었을 때 앞의 것(경로에 주제 조인
+둘)은 같은 문장이 실행마다 0.04초와 3.4초를 오갔고, 뒤의 것(부분-전체의 경로 둘에 관계 아홉 갈래)은 실제 구조의 묶음(단위 1,300개)에서 0.3초 아래와
+17초를 오갔다(깊이 4 를 주자 세 번 실행이 10분 안에 끝나지 않아 멈췄다). 앱이 맞춘 답은 질의의 답과 같다(표본 7줄, 그 묶음 56줄).
+조문 사이의 경로 질의는 **서로 인용하는 고리 위의 단위에는 그 단위 자신도** 돌려준다(「기대는」 걸음과 「내려가는」 걸음만으로 제 자신에게 돌아온다) —
+바뀐 조문 자신이지 영향 받는 조문이 아니다. 앱이 뺀다(`di_paths.without_self`, `impact_of` 의 답에서는 표적을). 「개정으로 새로 적힌 관계」(신설 단위가 적은 것과,
+있던 단위에 개정으로 새로 적힌 것)는 `added_basis` 가 **변경 층에만** 물어 준다 — 그 관계는 추론 밖이라 `directlyDependsOn` 으로 올라가지 않고
+(잎 관계로 묻는다), 어느 변경이 적었는지는 변경 사건의 `newlyRefersTo` 가 가리킨다(단위에 붙은 사실만으로는 한 층에 개정이 여럿일 때 모른다).
+그 대상에 기대던 조문은 `impact_of` · `below_of` 나 앱의 경로 풀기가 잇는다(`di_paths.added_bases` · `basis_kind`).
 """
 from __future__ import annotations
 
@@ -49,8 +54,10 @@ def _each(rels: tuple[str, ...], s: str, o: str, var: str = "?p") -> str:
 
 
 _OWN = _any(O.LEAF_RELS)                  # 단위가 스스로 기대는 관계(윗단위에서 물려받은 것은 뺀다)
-# 신설 단위가 글에 적어 맺는 관계 — 변경 층에 있어 추론이 올리지 않는다(사슬로 만드는 `fulfills` · `dependsOnDefinition` 도 생기지 않는다)
+# 개정으로 새로 적힌 관계(신설 단위가 적은 것 · 있던 단위에 새로 적힌 것)의 이름 — 변경 층에 있어 추론이 올리지 않는다
+# (사슬로 만드는 `fulfills` · `dependsOnDefinition` 도 생기지 않는다)
 ADDED_RELS = (*O.CITED_RELS, "implements")
+CHANGE_ONLY = ("CHG",)                   # 변경 층에 적힌 사실만 묻는다 — 있던 단위가 앞 판부터 갖고 있던 관계(관계 층)는 답에 들지 않는다
 _VERDICT = ('IF(?iu != ?eu, "단위가 달라 사람 확인", IF((?dir = :AtLeast && ?iv < {ev}) || (?dir = :AtMost && ?iv > {ev}) || (?dir = :Exactly && ?iv != {ev}), '
             '"고쳐야 함", IF(?iv = {ev}, "맞음", "더 엄격(유지 가능)")))')
 
@@ -72,8 +79,9 @@ _Q = [
           f"SELECT DISTINCT ?c ?x WHERE {{ ?c :changes ?t . ?x {PATH_CONTENT} ?t }}", path="content"),
     Query("impact_below", "1", "본문이 바뀐 단위의 아랫단위에 기대는 것",
           f"SELECT DISTINCT ?c ?x WHERE {{ ?c :changes ?t . ?u :partOf+ ?t . ?x {PATH_ALL} ?u }}", path="all"),
-    Query("added_basis", "1", "신설 단위가 고친 것 — 새로 생긴 단위가 스스로 기대는(보충 · 제한 · 준용 · 인용한) 단위. 그 단위에 기대던 조문은 앱이 잇는다",
-          "SELECT ?c ?t ?p ?y WHERE { ?c :changes ?t ; :changeType :Added . " + _each(ADDED_RELS, "?t", "?y") + " }"),
+    Query("added_basis", "1", "개정으로 새로 적힌 관계 — 신설 단위나 고쳐진 단위가 새로 기대게 된(보충 · 제한 · 준용 · 인용한) 단위. 변경 층에만 묻는다. "
+                              "그 단위에 기대던 조문은 앱이 잇는다",
+          "SELECT ?c ?t ?p ?y ?r WHERE { ?c :changes ?t ; :inRevision ?r ; :newlyRefersTo ?y . " + _each(ADDED_RELS, "?t", "?y") + " }", CHANGE_ONLY),
     Query("direct", "1", "한 칸만 — 바뀐 단위나 그 윗단위에 바로 기대는 것(자구 변경)",
           f"SELECT DISTINCT ?c ?x ?u WHERE {{ ?c :changes ?t . ?t :partOf* ?u . ?x {_OWN} ?u }}"),
     Query("term_users", "2", "정의 의존 — 바뀐 용어를(또는 그 용어를 따르는 내부 용어를) 글에 쓴 단위",
@@ -99,8 +107,6 @@ _Q = [
           "SELECT ?c ?er ?t WHERE { ?c :changes ?t ; :affectsRequirement ?er FILTER NOT EXISTS { ?ir (:implementsRequirement|:defersTo) ?er } }"),
     Query("covered", "4", "이미 받고 있다 — 바뀌거나 새로 생긴 요건을 받는 내부 요건과 그것이 적힌 단위(공백의 반대쪽)",
           "SELECT ?c ?ir ?x ?er WHERE { ?c :affectsRequirement ?er . ?ir :implementsRequirement+ ?er . ?ir :statedIn ?x }"),
-    Query("place_same_article", "4", "둘 자리 후보 — 신설 단위와 같은 조의 다른 부분에 기대던 단위(주제가 같은 단위는 앱이 — 머리말)",
-          f"SELECT DISTINCT ?c ?t ?x ?u WHERE {{ ?c :changes ?t ; :changeType :Added . ?t :partOf+ ?anc . ?u :partOf* ?anc . ?x {_OWN} ?u }}"),
     Query("scope_stated", "5", "범위로 거르기 — 문서와 단위가 스스로 적은 적용 범위(따르는 범위와 판정은 app/di_scope.py)",
           "SELECT ?x ?sc WHERE { ?x :appliesTo ?sc }", WRITTEN),
     Query("scope_pairs", "5", "범위의 계층과 서로소 — 좁은 범위는 넓은 범위의 서로소를 물려받는다(추론)",

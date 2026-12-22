@@ -18,7 +18,7 @@ from app.di_facts import Facts
 from app.di_scope import Scopes
 
 RDF_TYPE = f"<{O.RDF_NS}type>"
-VERIFIED_IN_DB = "e3c607a60d88"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
+VERIFIED_IN_DB = "ec1b2b62105e"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
 
 
 def _local(iri: str) -> str:
@@ -44,8 +44,8 @@ class TestOntology:
         for _, p, _ in O.tbox():
             kinds[_local(p)] = kinds.get(_local(p), 0) + 1
         assert kinds == {"subClassOf": 18, "subPropertyOf": 23, "type": 5, "inverseOf": 2, "propertyChainAxiom": 11,
-                         "first": 23, "rest": 23, "label": 133, "versionInfo": 1}
-        assert len(O.tbox()) == 239
+                         "first": 23, "rest": 23, "label": 134, "versionInfo": 1}
+        assert len(O.tbox()) == 240
 
     def test_parents_and_chains_use_known_properties(self):
         for p in O.PROPS:
@@ -237,7 +237,7 @@ class TestFacts:
 class TestSample:
     def test_shape(self):
         f = di_sample.build("pytest")
-        assert f.counts() == {"STR": 168, "REL": 161, "LLM": 15, "ATT": 116, "CHG": 139}
+        assert f.counts() == {"STR": 168, "REL": 161, "LLM": 15, "ATT": 116, "CHG": 141}
         assert G.overlaps(f.layers()) == []
 
     def test_this_version_was_checked_in_the_database(self):
@@ -378,24 +378,64 @@ class TestPaths:
         assert P.same_topic([("c", "K", "rev")], self.PARTS, topics) == [] and P.same_topic([], self.PARTS, topics) == []
         assert P.same_topic([("c", "A1")], self.PARTS, topics)[0] == ("c", "A1", "A")      # 줄에 개정이 없어도 된다
 
+    def test_same_article_candidates(self):
+        """둘 자리 후보(같은 조) — 신설 단위와 같은 조의 어느 부분에든 스스로 기대던 단위. 물려받은 관계는 세지 않는다."""
+        parts = [*self.PARTS, ("N", "A")]                                      # 조 A 아래에 새 항 N
+        leaf = [("R1", ":basedOn", "A"), ("R2", ":basedOn", "A2"), ("G1", ":delegatedBy", "R1"), ("K", ":cites", "A2i"),
+                ("R1i", ":inheritsContent", "A"),                              # 물려받은 것 — 스스로 기대는 것이 아니다
+                ("N", ":basedOn", "A2"), ("Z", ":cites", "B")]                 # 새 항 자신이 같은 조의 항을 가리켰다 · 다른 조에 기댄 것
+        got = P.same_article([("c", "N", "rev")], parts, leaf)
+        assert got == [("c", "N", "K", "A2i"), ("c", "N", "N", "A2"), ("c", "N", "R1", "A"), ("c", "N", "R2", "A2")]
+        assert P.same_article([("c", "B", "rev")], parts, leaf) == []          # 새 조에는 「같은 조의 다른 부분」 이 없다
+        assert P.same_article([("c", "A2i")], parts, leaf) == [("c", "A2i", "K", "A2i"), ("c", "A2i", "N", "A2"), ("c", "A2i", "R1", "A"),
+                                                               ("c", "A2i", "R2", "A2")]     # 호가 새로 생겨도 그 조 전체를 본다
+        assert P.same_article([], parts, leaf) == [] and P.same_article([("c", "N")], parts, []) == []
+
+    def test_the_changed_unit_on_a_cycle_is_not_its_own_impact(self):
+        """서로 인용하는 고리 — 서식이 매뉴얼의 절을 근거로 삼고 그 절의 아랫단위가 서식을 가리킨다. DB 의 경로 질의는 고리 위의 단위 자신도 돌려준다."""
+        parts = [("M1", "M")]
+        edges = [_e("F", "formFor", "M"), _e("M1", "cites", "F"), _e("X", "basedOn", "F")]
+        assert set(P.classify("F", edges, parts)) == {"M", "M1", "X"}           # F 자신은 없다(F → M ⊃ M1 → F 로 돌아오지만)
+        assert set(P.classify("M", edges, parts)) == {"F", "M1", "X"}           # M 도 고리 위에 있다. M1 은 아랫단위라서가 아니라 F 를 거쳐 M 에 기댄다
+        # DB 가 주는 줄 — 닿는 단위 넷 모두(표적 자신까지). 변경마다 제 표적만 뺀다
+        rows = [(c, x) for c in ("c1", "c2") for x in ("F", "M", "M1", "X")]
+        assert P.without_self(rows, {"c1": "F", "c2": "M"}) == [("c1", "M"), ("c1", "M1"), ("c1", "X"), ("c2", "F"), ("c2", "M1"), ("c2", "X")]
+        assert P.without_self(rows, {}) == rows and P.path_depth(edges, parts) == 3      # 고리가 있어도 깊이는 끝난다: X → F → M ⊃ M1
+
     def test_what_a_new_unit_rests_on(self):
-        """신설 단위가 고친 것의 재료 — 새 단위가 스스로 기대는, 이미 있던 단위. 같은 개정에서 생긴 윗단위의 근거는 물려받는다."""
+        """개정으로 새로 적힌 관계가 가리킨, 이미 있던 단위 — 신설 단위는 같은 개정에서 생긴 윗단위의 것을 물려받고, 있던 단위에 새로 적힌 것은 그대로."""
         #   조 A(있던 것) 아래 새 항 N, 그 아래 새 호 Ni · 새 조 B 와 그 항 B1(같은 개정 r1) · 다음 개정 r2 에서 N 아래에 생긴 호 O1
         parts = [*self.PARTS, ("N", "A"), ("Ni", "N"), ("B1", "B"), ("O1", "N")]
         added = [("c1", "N", "r1"), ("c2", "Ni", "r1"), ("c3", "B", "r1"), ("c4", "B1", "r1"), ("c5", "O1", "r2")]
-        basis = [("c1", "N", ":basedOn", "A2"), ("c2", "Ni", ":cites", "A1"), ("c3", "B", ":exceptionTo", "A"), ("c4", "B1", ":cites", "N"),
-                 ("c5", "O1", ":cites", "A1")]
+        basis = [("c1", "N", ":basedOn", "A2", "r1"), ("c2", "Ni", ":cites", "A1", "r1"), ("c3", "B", ":exceptionTo", "A", "r1"),
+                 ("c4", "B1", ":cites", "N", "r1"), ("c5", "O1", ":cites", "A1", "r2"),
+                 ("c6", "A1", ":exceptionTo", "A2", "r1"),          # 있던 항 A1 을 고치며 「A2 에도 불구하고」 를 새로 적었다
+                 ("c6", "A1", ":cites", "B", "r1"),                 # 같은 개정에서 생긴 조를 가리켰다 — 그것에 기대던 조문은 없다
+                 ("c7", "A1", ":cites", "N", "r2")]                 # 다음 개정에서는 N 이 이미 있던 단위다
         assert P.added_bases(added, basis, parts) == [
             ("c1", "N", ":basedOn", "A2"),
             ("c2", "N", ":basedOn", "A2"), ("c2", "Ni", ":cites", "A1"),      # 새 호는 새 항이 적은 근거를 물려받는다
             ("c3", "B", ":exceptionTo", "A"),
             ("c4", "B", ":exceptionTo", "A"),                                 # 같은 개정의 새 단위(N)를 가리킨 인용은 뺀다 — 그것에 기대던 조문은 없다
-            ("c5", "O1", ":cites", "A1")]                                     # 다음 개정의 호 — 그 개정에서는 N 이 이미 있던 단위라 물려받지 않는다
-        assert P.added_bases(added, [], parts) == [] and P.added_bases([], basis, parts) == []
+            ("c5", "O1", ":cites", "A1"),                                     # 다음 개정의 호 — 그 개정에서는 N 이 이미 있던 단위라 물려받지 않는다
+            ("c6", "A1", ":exceptionTo", "A2"),                               # 있던 단위에 새로 적힌 관계 — 신설 단위의 것과 같은 길로 나온다
+            ("c7", "A1", ":cites", "N")]
+        assert P.added_bases(added, [], parts) == []
+        assert P.added_bases([], basis[5:6], parts) == [("c6", "A1", ":exceptionTo", "A2")]      # 신설 단위가 하나도 없는 개정에서도
         # 그 단위에 기대던 조문은 경로 풀기가 잇는다 — 새 항 N 과 형제인 A2 에만 기대던 R2 가 나온다(N 의 경로 영향에는 없다)
         via_new = set(P.classify("N", self.EDGES, parts)) - {"A"}
         via_basis = set(P.classify("A2", self.EDGES, parts, include_below=True)) - {"A"}
         assert via_new == {"R1", "R", "G1", "G", "M", "F"} and {"R2", "C", "K"} <= via_basis - via_new
+
+    def test_what_a_new_relation_does_to_its_target(self):
+        """새로 적힌 관계가 대상에 하는 일 — 「제한」 과 「보충」 은 대상에 기대던 조문을 봐야 하고, 「가리킴」 은 함께 볼 것일 뿐이다."""
+        assert P.basis_kind("exceptionTo", True) == P.basis_kind(":exceptionTo", False) == P.BASIS_LIMITS
+        assert P.basis_kind(":basedOn", True) == P.basis_kind("delegatedBy", True) == P.basis_kind("formFor", True) == P.BASIS_SUPPLEMENTS
+        assert P.basis_kind(":basedOn", False) == P.BASIS_MENTIONS             # 다른 문서의 단위를 근거로 삼은 것은 그 단위를 따르는 것이다
+        for rel in ("cites", "appliesMutatis", "implements"):
+            assert P.basis_kind(rel, True) == P.basis_kind(rel, False) == P.BASIS_MENTIONS
+        assert {r for r in Q.ADDED_RELS if P.basis_kind(r, True) != P.BASIS_MENTIONS} == {"exceptionTo", "basedOn", "delegatedBy", "formFor"}
+        assert {r for r in Q.ADDED_RELS if P.basis_kind(r, False) != P.BASIS_MENTIONS} == {"exceptionTo"}
 
     def test_tree_helpers(self):
         assert P.descendants("A", self.PARTS) == ["A1", "A2", "A2i"] and P.descendants("A1", self.PARTS) == []
@@ -512,17 +552,16 @@ class TestQueries:
         inferred = {p.name for p in O.PROPS if p.layer == "INF"}
         for q in Q.QUERIES.values():
             if q.layers:
-                assert "ONTO" in q.layers and "ATT" not in q.layers
+                assert q.layers in (Q.WRITTEN, Q.CHANGE_ONLY)                # 적힌 사실 전부(값이 든 속성 층은 빼고) 또는 변경 층만
                 used = set(re.findall(r":([A-Za-z][A-Za-z0-9]*)", q.sparql))
                 assert not (used & inferred), f"{q.key}: {used & inferred}"
                 assert "Norm" not in q.sparql                                # 문서의 윗종류는 추론이 붙인다 — 적힌 사실만으로는 못 묻는다
 
     def test_own_relations_and_inherited_ones_are_asked_apart(self):
         """「바로 기대는 것」 · 「둘 자리」 · 「번호 이동」 은 단위가 스스로 기대는 관계만 본다 — 물려받은 것까지 세면 호마다 한 줄씩 늘어난다."""
-        for key in ("direct", "place_same_article", "renumbered_cited"):
+        for key in ("direct", "renumbered_cited"):
             assert "inherits" not in Q.QUERIES[key].sparql and "DependsOn " not in Q.QUERIES[key].sparql, key
-        for key in ("direct", "place_same_article"):
-            assert Q._OWN in Q.QUERIES[key].sparql and all(f":{r}" in Q._OWN for r in O.LEAF_RELS)
+        assert Q._OWN in Q.QUERIES["direct"].sparql and all(f":{r}" in Q._OWN for r in O.LEAF_RELS)
         assert all(f":{r} " in Q.QUERIES["leaf_edges"].sparql for r in O.EDGE_RELS)
         assert ":directlyDependsOn" in Q.PATH_ALL and ":definitionDependsOn" in Q.PATH_CONTENT
 
@@ -535,7 +574,10 @@ class TestQueries:
         규모(트리플 2만 7천 건)에서 20ms 짜리 질의가 10초가 됐다(설계 3.4). 요건 · 용어끼리의 경로는 그래프가 작아 그대로 둔다.
         """
         with_path = [q for q in Q.QUERIES.values() if any(p in q.sparql for p in self.PROVISION_PATHS)]
-        assert {q.key for q in with_path} == {"impact", "impact_content", "impact_below", "direct", "place_same_article"}
+        assert {q.key for q in with_path} == {"impact", "impact_content", "impact_below", "direct"}
+        for q in with_path:                                                    # 경로는 질의 하나에 둘까지, 그리고 부분-전체의 경로끼리 잇지 않는다
+            assert sum(q.sparql.count(p) for p in (":partOf+", ":partOf*")) <= 1, q.key
+        assert "place_same_article" not in Q.QUERIES                           # 부분-전체의 경로 둘을 이은 질의는 0.3초와 17초를 오갔다 — 앱이 맞춘다
         for q in with_path:
             for banned in (":inDocument", "rdf:type", ":ownerUnit", ":approvalBody", "FILTER", "OPTIONAL", "GROUP BY"):
                 assert banned not in q.sparql, f"{q.key}: {banned}"
@@ -579,11 +621,17 @@ class TestQueries:
             assert q.sparql.count(":hasTopic") <= 1, q.key
 
     def test_new_unit_relations_are_asked_by_their_written_names(self):
-        """신설 단위가 적은 관계는 변경 층에 있다 — 추론이 `directlyDependsOn` 으로 올리지 않으므로 글에 적는 관계의 이름으로 묻는다."""
+        """개정으로 새로 적힌 관계는 변경 층에 있다 — 추론이 `directlyDependsOn` 으로 올리지 않으므로 글에 적는 관계의 이름으로, 변경 층에만 묻는다.
+
+        신설 단위가 적은 것도, 있던 단위에 개정으로 새로 적힌 것도 거기에 있다. 어느 변경이 적었는지는 변경 사건이 가리킨다 — 단위에 붙은
+        사실만으로 물으면, 한 층에 개정이 여럿일 때 앞 개정이 적은 관계가 뒤 개정의 변경에도 실린다.
+        """
         q = Q.QUERIES["added_basis"]
         assert set(Q.ADDED_RELS) == {*O.CITED_RELS, "implements"} and all(f"?t :{r} ?y" in q.sparql for r in Q.ADDED_RELS)
         assert not set(Q.ADDED_RELS) & {p.name for p in O.PROPS if p.layer == "INF"}
-        assert ":changeType :Added" in q.sparql and "DependsOn" not in q.sparql and q.sparql.startswith("SELECT ?c ?t ?p ?y WHERE")
+        assert q.layers == Q.CHANGE_ONLY == ("CHG",) and [k for k, x in Q.QUERIES.items() if x.layers == Q.CHANGE_ONLY] == ["added_basis"]
+        assert O.PROP["newlyRefersTo"].layer == "CHG" and ":changeType" not in q.sparql and "DependsOn" not in q.sparql
+        assert q.sparql.startswith("SELECT ?c ?t ?p ?y ?r WHERE { ?c :changes ?t ; :inRevision ?r ; :newlyRefersTo ?y . { { ?t :")
 
     def test_requirement_and_term_queries(self):
         inc = Q.QUERIES["inconsistent"].sparql
