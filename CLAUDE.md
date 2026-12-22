@@ -430,7 +430,7 @@ PERF_UPLOAD=off                        # 기본 off(운영 VM — 합성 표본�
 ## Key Oracle DB Dependencies
 
 - `DBMS_CLOUD_AI.GENERATE(prompt, profile_name, action[, attributes, params])` / `SET_PROFILE` — NL2SQL 핵심. `params => '{"conversation_id": …}'` 가 멀티턴
-- **RDF Graph**(2026-12-17 — ④ Graph › RDF 가 쓴다, ⑦ 문서 영향분석이 쓸 것. 정본 `app/rdf.py`) — `SEM_APIS`(= `MDSYS.RDF_APIS` 의 공개 동의어) 네트워크 · 그래프 · 추론(RDFS · OWLPRIME · OWL2RL), `SEM_MATCH`(SPARQL, 문장은 리터럴만). **SPARQL 은 DB 의 Java 가 있어야 돈다 — 이 ADB 는 2026-12-17 에 켰다(되돌릴 수 없다)**. 실측 · 읽는 길은 `docs/design/09` 5.3 · 11절, 개발노하우 3.2
+- **RDF Graph**(2026-12-17 — ④ Graph › RDF 가 쓴다, ⑦ 문서 영향분석이 쓸 것. 정본 `app/rdf.py`) — `SEM_APIS`(= `MDSYS.RDF_APIS` 의 공개 동의어) 네트워크 · 그래프 · 추론(RDFS · OWLPRIME · OWL2RL), `SEM_MATCH`(SPARQL, 문장은 리터럴만). **SPARQL 은 DB 의 Java 가 있어야 돈다 — 이 ADB 는 2026-12-17 에 켰다(되돌릴 수 없다)**. 실측 · 읽는 길은 `docs/design/09` 5.3 · 11절, 개발노하우 3.2. 문서 영향분석의 온톨로지 · 추론 설계(추론은 한 단계 관계만, 여러 단계는 경로 질의 · 근거 `PROOF` · 증분 추론)와 그 실측은 `docs/design/10` 3 · 4절
 - `DBMS_CLOUD_AI.CREATE_CONVERSATION` / `DROP_CONVERSATION` — 대화 객체(`USER_CLOUD_AI_CONVERSATIONS` · `_CONVERSATION_PROMPTS`)
 - `DBMS_CLOUD_AI.FEEDBACK(profile_name, sql_text|sql_id, feedback_type, response, feedback_content, operation)` — 답변 피드백 → `<PROFILE>_FEEDBACK_VECINDEX`(`USER_CLOUD_VECTOR_INDEXES`) → 유사 질문 프롬프트에 예시로 주입. **프로필 `embedding_model` 필수**, `V$MAPPED_SQL` 에 있는 `SELECT AI` 문장에만
 - `USER_CLOUD_AI_PROFILES` / `USER_CLOUD_AI_PROFILE_ATTRIBUTES` — 프로필 메타데이터. **DBA_ 뷰를 owner 없이 읽으면 같은 DB 의 다른 스키마(PAF 실습 SAILAB_*) 프로필까지 셀렉트에 뜬다**(2026-11-28 수정)
