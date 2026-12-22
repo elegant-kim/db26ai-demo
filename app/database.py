@@ -48,9 +48,15 @@ async def get_pool():
     return pool
 
 
-async def connect_standalone(call_timeout_ms: int = 300000):
-    """풀 밖 단독 커넥션 — LLM 호출처럼 수십 초 걸리는 일이 풀(max 5)을 붙잡지 않게(개발노하우 3.3). 쓴 쪽이 close() 한다."""
-    conn = await oracledb.connect_async(user=settings.ORACLE_USER, password=settings.ORACLE_PASSWORD, dsn=settings.ORACLE_DSN, **_connect_params())
+async def connect_standalone(call_timeout_ms: int = 300000, keepalive_min: int = 0):
+    """풀 밖 단독 커넥션 — LLM 호출처럼 수십 초 걸리는 일이 풀(max 5)을 붙잡지 않게(개발노하우 3.3). 쓴 쪽이 close() 한다.
+
+    keepalive_min > 0 이면 그 분마다 TCP keepalive 를 보낸다 — 호출 하나가 몇 분씩 도는 일(RDF 추론)에서 오가는 것이 없는 접속을
+    중간 장비가 끊지 않게 한다.
+    """
+    extra = {"expire_time": int(keepalive_min)} if keepalive_min > 0 else {}
+    conn = await oracledb.connect_async(user=settings.ORACLE_USER, password=settings.ORACLE_PASSWORD, dsn=settings.ORACLE_DSN,
+                                        **_connect_params(), **extra)
     conn.call_timeout = call_timeout_ms
     return conn
 

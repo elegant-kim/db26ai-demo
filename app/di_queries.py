@@ -1,0 +1,135 @@
+"""문서 변경 영향도 분석 — 답을 내는 질의(정본). 설계 `docs/design/10` 2절 · 5절 · 부록 A.
+
+  · 질의는 묶음 이름으로 묻는다(여섯 그래프 + 추론). `layers` 가 있는 질의만 그 층의 그래프를 **추론 없이** 묻는다 —
+    「글에 그 낱말이 적혀 있는가」 처럼 적힌 사실만 봐야 하는 것(추론은 내부 용어를 쓰는 조문도 외부 용어를 쓴다고 만든다).
+  · 변수: `?c` 변경, `?t` 바뀐 단위, `?x` 내부 단위. `for_change()` 가 변경 하나로 좁힌다.
+  · 여기 있는 것은 SPARQL 글뿐이다 — 실행은 `di_graph.select`, 이름 공간 선언은 그쪽이 붙인다(`:` 어휘 · `d:` 자료).
+  · SQL 예약어는 변수 이름으로 못 쓴다(`?date` · `?insert` 에서 오류). `FILTER NOT EXISTS { … FILTER(…) }` 안에서 바깥 변수를 쓰지 않는다.
+  · 술어를 변수로 두지 않는다(`VALUES ?p { … } ?x ?p ?u`) — 규모(트리플 2만 7천 건)에서 조인이 끝나지 않거나 느렸다(설계 3.4). 어느 관계인지
+    몰라도 되면 갈래 `(:a|:b)`, 알아야 하면 관계마다 `UNION` 으로 나누고 `BIND` 로 이름을 붙인다(`_any` · `_each`).
+  · **문서의 종류로 거르는 조건(「내부 문서의 단위」 · 「외부 문서에 적힌 요건」)은 `internal_units` 한 곳에서만 묻는다.** 다른 질의에는 붙이지 않는다 —
+    닿은 것을 모두 받고, 내부 것만 · 외부 것만 남기기, 소관과 승인 주체로 묶기, 같은 외부 단위에 기대는 수 세기는 앱이 한다
+    (`di_paths.internal_rows` · `external_rows` · `count_by_owner` · `shared_basis`). 조건 둘을 이은 조인(`?x :inDocument ?d . ?d rdf:type …`)을
+    옵티마이저는 한 줄로 어림한다. 그것을 먼저 풀고 경로를 줄마다 다시 푸는 계획이 고르면 규모(트리플 2만 7천 건)에서 같은 질의가 20ms 와 10초를 오갔고,
+    그런 조인이 둘 든 집계 질의는 카티션 조인이 되어 2분 제한에 걸렸다(설계 3.4). 조문 사이의 경로(`+` · `*`)가 든 질의에는 다른 속성 조인도 붙이지 않는다.
+  · 조인 차례를 힌트로 고정하지 않는다 — `HINT0={…}` 를 주면 경로의 깊이 옵션이 꺼져 열 걸음에서 **말없이 잘린다**(같은 절).
+6번(소관과 승인)의 집계, 8번의 「같은 외부 단위에 기대는 수」, 9번(고치는 순서)은 질의가 아니다 — 풀어낸 경로와 한 단계 관계, `owners` · `approvals` 로
+앱이 만든다(`di_paths`).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from app import di_onto as O
+
+# 내부 문서의 단위 — `internal_units` 만 쓴다(문서의 윗종류 「내부 규범」 은 추론이 붙인다). 다른 질의에 붙이지 않는 까닭은 머리말에
+INT = "?x :inDocument ?xdoc . ?xdoc rdf:type :InternalNorm ."
+WRITTEN = ("ONTO", "STR", "REL", "LLM", "CHG")            # 추론 없이 묻는 그래프들
+
+# 영향 — 「기대는」 걸음과 「아래로 내려가는」 걸음(설계 5.1). 윗단위의 관계를 물려받는 것은 추론이 한 단계 관계로 만들어 둔다(`inherits…`)
+PATH_ALL = "(:directlyDependsOn|^:partOf)+"
+PATH_CONTENT = "(:contentDependsOn|:definitionDependsOn|^:partOf)+"      # 등급 「반영」 — 인용을 거치지 않는다(설계 5.2)
+
+
+def _any(rels: tuple[str, ...]) -> str:
+    """그 관계들 가운데 어느 것으로든 한 걸음 — `(:a|:b|:c)`."""
+    return "(" + "|".join(":" + r for r in rels) + ")"
+
+
+def _each(rels: tuple[str, ...], s: str, o: str, var: str = "?p") -> str:
+    """관계마다 갈래를 나누고 그 이름을 `var` 에 붙인다 — `{ { s :a o BIND(:a AS ?p) } UNION … }`."""
+    return "{ " + " UNION ".join(f"{{ {s} :{r} {o} BIND(:{r} AS {var}) }}" for r in rels) + " }"
+
+
+_OWN = _any(O.LEAF_RELS)                  # 단위가 스스로 기대는 관계(윗단위에서 물려받은 것은 뺀다)
+_VERDICT = ('IF(?iu != ?eu, "단위가 달라 사람 확인", IF((?dir = :AtLeast && ?iv < {ev}) || (?dir = :AtMost && ?iv > {ev}) || (?dir = :Exactly && ?iv != {ev}), '
+            '"고쳐야 함", IF(?iv = {ev}, "맞음", "더 엄격(유지 가능)")))')
+
+
+@dataclass(frozen=True)
+class Query:
+    key: str
+    answer: str                 # 설계 2절의 답 번호. 도움 질의는 ""
+    title: str
+    sparql: str
+    layers: tuple[str, ...] | None = None      # None = 묶음(추론 포함)
+
+
+_Q = [
+    Query("impact", "1", "여러 단계 영향 — 변경마다 닿는 단위(내부 문서의 것만 남기기는 앱이)",
+          f"SELECT DISTINCT ?c ?x WHERE {{ ?c :changes ?t . ?x {PATH_ALL} ?t }}"),
+    Query("impact_content", "1", "그 가운데 「반영」 — 내용과 정의 관계만으로 닿는 것",
+          f"SELECT DISTINCT ?c ?x WHERE {{ ?c :changes ?t . ?x {PATH_CONTENT} ?t }}"),
+    Query("impact_below", "1", "본문이 바뀐 단위의 아랫단위에 기대는 것",
+          f"SELECT DISTINCT ?c ?x WHERE {{ ?c :changes ?t . ?u :partOf+ ?t . ?x {PATH_ALL} ?u }}"),
+    Query("direct", "1", "한 칸만 — 바뀐 단위나 그 윗단위에 바로 기대는 것(자구 변경)",
+          f"SELECT DISTINCT ?c ?x ?u WHERE {{ ?c :changes ?t . ?t :partOf* ?u . ?x {_OWN} ?u }}"),
+    Query("term_users", "2", "정의 의존 — 바뀐 용어를(또는 그 용어를 따르는 내부 용어를) 글에 쓴 단위",
+          "SELECT DISTINCT ?c ?x ?own ?term WHERE { ?c :changes ?t ; :affectsTerm ?term . ?own (:adoptsTerm|:definedUsing)* ?term . "
+          "?x :usesTerm ?own }", WRITTEN),
+    Query("term_renamed", "2", "이름이 바뀐 용어 — 옛 이름을 글에 쓴 단위",
+          "SELECT DISTINCT ?c ?x ?old ?new WHERE { ?c :aspect :TermRenamed ; :affectsTerm ?term ; :oldLabel ?old ; :newLabel ?new . "
+          "?x :usesTerm ?term }", WRITTEN),
+    Query("value_check", "3", "수치 정합 — 요건을 그것이 받는 요건까지 따라가 지금 값끼리 견준다(?stated = 받는 요건이 적힌 단위. 외부 것만 남기기는 앱이)",
+          "SELECT ?ir ?iv ?iu ?er ?ev ?eu ?dir ?verdict ?stated WHERE { ?ir :implementsRequirement+ ?er . ?er :statedIn ?stated . "
+          "?ir :paramValue ?iv ; :paramUnit ?iu ; :direction ?dir . ?er :paramValue ?ev ; :paramUnit ?eu "
+          f"BIND({_VERDICT.format(ev='?ev')} AS ?verdict) }}"),
+    Query("value_impact", "3", "수치 변경 — 바뀐 요건을 받는 내부 요건을 새 값에 견준다",
+          "SELECT ?c ?ir ?x ?iv ?iu ?er ?nv ?eu ?dir ?verdict WHERE { ?c :affectsRequirement ?er ; :newValue ?nv . ?er :paramUnit ?eu . "
+          "?ir :implementsRequirement+ ?er . ?ir :statedIn ?x ; :paramValue ?iv ; :paramUnit ?iu ; :direction ?dir "
+          f"BIND({_VERDICT.format(ev='?nv')} AS ?verdict) }}"),
+    Query("deferred", "3", "값을 외부에 맡긴 요건 — 조문을 고칠 것이 없다",
+          "SELECT ?c ?ir ?x ?er WHERE { ?c :affectsRequirement ?er . ?ir :defersTo ?er ; :statedIn ?x }"),
+    Query("gap", "4", "공백 — 바뀌거나 새로 생긴 요건을 받는 내부 요건이 없다",
+          "SELECT ?c ?er ?t WHERE { ?c :changes ?t ; :affectsRequirement ?er FILTER NOT EXISTS { ?ir (:implementsRequirement|:defersTo) ?er } }"),
+    Query("place_same_article", "4", "둘 자리 후보 — 신설 단위와 같은 조의 다른 부분에 기대던 단위",
+          f"SELECT DISTINCT ?c ?t ?x ?u WHERE {{ ?c :changes ?t ; :changeType :Added . ?t :partOf+ ?anc . ?u :partOf* ?anc . ?x {_OWN} ?u }}"),
+    Query("place_same_topic", "4", "둘 자리 후보 — 주제가 같은 단위",
+          "SELECT DISTINCT ?c ?t ?x WHERE { ?c :changes ?t ; :changeType :Added . ?t :partOf* ?a . ?a :hasTopic ?tp . ?x :hasTopic ?tp }"),
+    Query("scope_stated", "5", "범위로 거르기 — 문서와 단위가 스스로 적은 적용 범위(따르는 범위와 판정은 app/di_scope.py)",
+          "SELECT ?x ?sc WHERE { ?x :appliesTo ?sc }", WRITTEN),
+    Query("scope_pairs", "5", "범위의 계층과 서로소 — 좁은 범위는 넓은 범위의 서로소를 물려받는다(추론)",
+          "SELECT ?a ?p ?b WHERE " + _each(("withinScope", "disjointScope"), "?a", "?b")),
+    Query("owners", "6", "소관 — 단위마다의 소관 부서(문서의 소관에서, 추론). 영향 받는 조문을 묶어 세기는 앱이",
+          "SELECT ?x ?ou WHERE { ?x :ownerUnit ?ou }"),
+    Query("approvals", "6", "승인 주체 — 문서마다(문서 종류의 제한에서, 추론)",
+          "SELECT ?xdoc ?body WHERE { ?xdoc :approvalBody ?body }"),
+    Query("responsible", "6", "책임 역할이 적힌 단위와 그 부서",
+          "SELECT ?x ?role ?ru WHERE { ?x :responsibleRole ?role ; :responsibleUnit ?ru }"),
+    Query("renumbered_cited", "7", "번호 이동 — 옛 번호로 인용한 단위(내부 문서의 것만 남기기는 앱이)",
+          f"SELECT DISTINCT ?c ?x ?p ?t ?old ?new WHERE {{ ?c :changes ?t ; :changeType :Renumbered ; :oldLabel ?old ; :newLabel ?new . "
+          f"{_each(O.CITED_RELS, '?x', '?t')} }}"),
+    Query("inconsistent", "8", "내부 불일치 — 같은 요건을 받는 요건끼리 값이 다르다(?stated = 그 요건이 적힌 단위. 외부 것만 남기기는 앱이)",
+          "SELECT DISTINCT ?er ?ir1 ?v1 ?ir2 ?v2 ?stated WHERE { ?ir1 :implementsRequirement+ ?er . ?ir2 :implementsRequirement+ ?er . "
+          "?ir1 :paramValue ?v1 ; :paramUnit ?u1 . ?ir2 :paramValue ?v2 ; :paramUnit ?u2 . ?er :statedIn ?stated FILTER(?u1 = ?u2 && ?v1 < ?v2) }"),
+    Query("effective", "10", "시행일 — 개정의 시행일, 변경에 따로 적힌 시행일과 그 대상",
+          "SELECT ?c ?t ?eff ?ceff ?cfor WHERE { ?c :changes ?t ; :inRevision ?r . ?r :effectiveDate ?eff "
+          "OPTIONAL { ?c :effectiveDate ?ceff } OPTIONAL { ?c :effectiveFor ?cfor } }"),
+    Query("special", "11", "준용과 예외",
+          "SELECT ?x ?p ?y WHERE " + _each(("appliesMutatis", "exceptionTo"), "?x", "?y")),
+    Query("company_scopes", "12", "해당 없음 — 회사가 하는 업무가 덮는 범위와, 그것을 품는 넓은 범위(추론)",
+          "SELECT ?co ?p ?sc WHERE " + _each(("coversScope", "underScope"), "?co", "?sc")),
+    # ── 도움 질의 ──
+    Query("changes", "", "변경 목록", "SELECT ?c ?t ?ctype WHERE { ?c :changes ?t ; :changeType ?ctype }"),
+    Query("aspects", "", "변경의 성격", "SELECT ?c ?asp WHERE { ?c :aspect ?asp }"),
+    Query("internal_units", "", "내부 문서의 단위", f"SELECT ?x WHERE {{ {INT} }}"),
+    Query("units", "", "단위와 그 문서", "SELECT ?x ?xdoc WHERE { ?x :inDocument ?xdoc }"),
+    Query("labels", "", "이름표", "SELECT ?x ?lab WHERE { ?x rdfs:label ?lab }"),
+    Query("leaf_edges", "", "한 단계 관계(가장 잔 이름 — 스스로 기대는 것 아홉과 물려받은 것 셋)",
+          "SELECT ?x ?p ?y WHERE " + _each(O.EDGE_RELS, "?x", "?y")),
+    Query("parts", "", "부분과 전체", "SELECT ?x ?y WHERE { ?x :partOf ?y }"),
+]
+QUERIES: dict[str, Query] = {q.key: q for q in _Q}
+ANSWER_KEYS = tuple(q.key for q in _Q if q.answer)
+
+
+def for_change(q: Query, change_iri: str) -> str:
+    """변경 하나로 좁힌 문장 — `change_iri` 는 `<…>` 꼴의 온전한 IRI."""
+    if "?c " not in q.sparql:
+        raise ValueError(f"{q.key} 는 변경으로 좁히는 질의가 아니다")
+    return q.sparql.replace("WHERE {", f"WHERE {{ VALUES ?c {{ {change_iri} }}", 1)
+
+
+def impact_of(target_iri: str, path: str = PATH_ALL) -> str:
+    """단위 하나가 바뀌었다고 할 때 닿는 단위 — 변경 사건 없이 묻는다(`target_iri` 는 `<…>`). 내부 문서의 것만 남기기는 앱이 한다."""
+    return f"SELECT DISTINCT ?x WHERE {{ ?x {path} {target_iri} }}"
