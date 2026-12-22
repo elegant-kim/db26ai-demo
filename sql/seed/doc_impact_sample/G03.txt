@@ -8,10 +8,12 @@ partial = true
 +++
 제5조(심의 대상)
 @topic t_ad
-「내부통제기준」 {{cite R01.a31.p1 → delegatedBy}}에서 위임한 바에 따라 회사가 하는 {{term T_ad|투자광고}}는 이 지침에서 정한 심의를 거친다. 온라인 매체에 싣는 광고는 {{req ir_online Duty label "온라인 매체에 싣는 광고의 운영자 확인"|그 매체의 운영자가 광고의 내용을 바꾸지 못하게 되어 있는지 확인한다}}.
+// 지침은 온라인으로 싣는 자리를 「디지털 채널」 이라고 불러 왔다 — 외부 기준에 「온라인 매체」 라는 용어가 새로 생기면 같은 것으로 맞춘다(개정판 원고의 covered)
+「내부통제기준」 {{cite R01.a31.p1 → delegatedBy}}에서 위임한 바에 따라 회사가 하는 {{term T_ad|투자광고}}는 이 지침에서 정한 심의를 거친다. 회사의 인터넷 홈페이지와 이동통신 응용프로그램(이하 "{{def T_digital|디지털 채널}}"이라 한다)에 싣는 광고는 {{req ir_online Duty label "디지털 채널에 싣는 광고의 운영자 확인"|그 채널의 운영자가 광고의 내용을 바꾸지 못하게 되어 있는지 확인한다}}.
 
-// 협회 규정을 인용하지 않는다 — 협회의 통보 기한과 이 신청 기한이 맞물린다는 것은 읽어 내야 안다(LLM 층)
-제7조(심사 신청) ① 광고를 하려는 부서는 게시 예정일의 {{req ir_review LeadTime AtLeast 3 BusinessDay implements er_review label "게시 예정일 전 심사 신청 기한"|3영업일 전까지}} 준법감시팀에 심사를 신청한다.
+// 협회 규정을 인용하지 않는다 — 협회의 통보 기한과 이 신청 기한이 맞물린다는 것은 읽어 내야 안다(LLM 층).
+// 둘째 문장은 협회의 통보 기한을 옮겨 적은 것이다 — 같은 외부 요건을 받지만 신청 기한과는 종류가 다른 수치라 서로 견줄 값이 아니다
+제7조(심사 신청) ① 광고를 하려는 부서는 게시 예정일의 {{req ir_review LeadTime AtLeast 3 BusinessDay implements er_review label "게시 예정일 전 심사 신청 기한"|3영업일 전까지}} 준법감시팀에 심사를 신청한다. 협회의 심사 결과는 신청한 날부터 {{req ir_copy Deadline Exactly 3 BusinessDay implements er_review label "협회 심사결과 통보 기한(옮겨 적음)"|3영업일 이내}}에 통보된다.
 
 // 같은 두 조문 사이의 두 길: 보존 기간은 그 항을 인용했고 종류와 단위가 같아 규칙이 잇는다(rule), 전자 기록 쪽은 읽어 내야 한다
 제9조(광고물 보존) ① 「협회 표준기준(예시)」 {{cite XS.a12.p3 → basedOn}}에 따라 광고물은 {{req ir_keep Retention AtLeast 10 Year implements er_keep rule label "광고물 보존 기간(지침)"|10년간}} 보존하고, 전자적 방식으로 보존하는 기록은 {{req ir_keep_e Retention AtLeast 5 Year implements er_keep_e label "전자 기록의 보존 기간(지침)"|5년간}} 보존한다.

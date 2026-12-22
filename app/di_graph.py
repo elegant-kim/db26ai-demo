@@ -33,9 +33,12 @@ logger = logging.getLogger(__name__)
 
 RULEBASE = "OWL2RL"                     # 속성 사슬은 OWL2RL 에서만 된다. 사용자 규칙은 쓰지 않는다(근거를 못 쓰게 된다)
 INFER_OPTIONS = "INC=T,PROOF=T"         # 다음부터는 더한 만큼만 · 근거를 남긴다
-# 경로의 깊이 한도 — 0 = 한도 없음(CONNECT BY). 안 주면 열 걸음까지만 따라가고(더 먼 것이 말없이 빠진다), 30 처럼 수를 주면 그 단수만큼
-# 조인을 펼친 SQL 이 되어 새 문장의 풀이가 1초를 넘는다(설계 3.4)
+# 경로의 깊이 한도 — 옵션을 안 주면 열 걸음까지만 따라가고 더 먼 것이 **말없이** 빠진다. 그래서 기본은 0 = 한도 없음(CONNECT BY)이다.
+# 한도 없음은 틀리지 않지만 서로 인용이 촘촘한 묶음에서는 느리다 — 단위 1,300개의 묶음에서 영향 질의 하나가 21초였다. 그래프에서 잰 깊이
+# (`di_paths.path_depth` — 가장 먼 두 노드 사이의 걸음 수)를 `depth` 로 주면 그 걸음 수까지 조인을 펼친 SQL 이 되어 같은 답이 0.1초에 나온다.
+# 하나 적게 주면 가장 먼 노드가 빠진다 — 재지 않은 값은 주지 않는다(설계 3.4)
 MATCH_OPTIONS = " ALL_MAX_PP_DEPTH(0) "
+MAX_DEPTH = 60                          # 이보다 깊으면 펼친 문장이 커진다(48단에서 새 문장의 풀이 2.4초 · 다시 0.25초) — 한도 없음으로 묻는다
 INSERT_BATCH = 2000
 BULK_ROWS = 5000                        # 줄이 많은 질의에서 한 번에 받는 줄 수 — 기본(100)이면 3만 줄에 왕복이 300번이다(규모에서 2.8초 → 0.4초)
 # 호출 하나의 제한(60분). 나눠 하는 추론은 규모에서도 호출 하나가 2분 남짓이다. 넉넉히 둔 것은 끝나지 못한 추론을 지우고 다시 할 때(`finish`)
@@ -552,18 +555,28 @@ def stale_status(st: dict) -> str | None:
 
 
 # ── 질의 (SEM_MATCH) ─────────────────────────────────────────────────────────
+def match_options(depth: int | None = None) -> str:
+    """질의 옵션 — 깊이를 주면 경로를 그 걸음 수까지만 따라간다. 안 주거나 `MAX_DEPTH` 보다 깊으면 한도 없음."""
+    if depth is None:
+        return MATCH_OPTIONS
+    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
+        raise DiError(f"경로의 깊이는 1 이상의 정수입니다: {depth!r}")
+    return MATCH_OPTIONS if depth > MAX_DEPTH else f" ALL_MAX_PP_DEPTH({depth}) "
+
+
 def match_sql(sp: Space, sparql: str, owner: str, layers: tuple[str, ...] | None = None, index_status: str | None = None,
-              limit: int | None = None) -> str:
+              limit: int | None = None, depth: int | None = None) -> str:
     """묶음 이름으로 묻는 SQL. layers 를 주면 그 층의 그래프만 추론 없이 묻는다(적힌 사실만).
 
     index_status = 추론이 최신이 아닐 때(INCOMPLETE · INVALID) 그 상태로도 답하게 한다 — 부르는 쪽이 화면에 알리고 고른다.
+    depth = 경로(`+` · `*`)를 따라갈 걸음 수 — **그래프에서 잰 값만** 준다(`di_paths.path_depth`). 안 주면 한도 없이 따라간다.
     """
     if index_status is not None and index_status not in INDEX_STATUSES:
         raise DiError(f"모르는 추론 상태입니다: {index_status}")
     models = _models([sp.graph(k) for k in layers]) if layers else f"'{sp.coll}'"
     ist = f"'{index_status}'" if index_status else "NULL"
     sql = (f"SELECT * FROM TABLE(SEM_MATCH(\n'{sql_literal(O.prefixes(sp.ns) + sparql)}',\n"
-           f"  SEM_MODELS({models}), NULL, NULL, NULL, {ist}, '{MATCH_OPTIONS}', NULL, NULL,\n  '{owner}', '{NET}'))")
+           f"  SEM_MODELS({models}), NULL, NULL, NULL, {ist}, '{match_options(depth)}', NULL, NULL,\n  '{owner}', '{NET}'))")
     return sql + (f"\nFETCH FIRST {int(limit)} ROWS ONLY" if limit else "")
 
 
@@ -585,10 +598,13 @@ def _cells(cols: list[str], rows: list[tuple], ns: str) -> tuple[list[str], list
 
 
 async def select(conn, sp: Space, sparql: str, *, layers: tuple[str, ...] | None = None, index_status: str | None = None,
-                 limit: int | None = None) -> dict:
-    """SPARQL SELECT 를 실행한다(앱이 만든 문장만 — 화면의 글은 `rdf.check_sparql` 을 거친 뒤에 넘긴다). 틀리면 DiError."""
+                 limit: int | None = None, depth: int | None = None) -> dict:
+    """SPARQL SELECT 를 실행한다(앱이 만든 문장만 — 화면의 글은 `rdf.check_sparql` 을 거친 뒤에 넘긴다). 틀리면 DiError.
+
+    depth = 경로를 따라갈 걸음 수(그래프에서 잰 값 — `match_sql`). 조문 사이의 경로가 든 질의(`di_queries.Query.path`)에 준다.
+    """
     owner = await _owner(conn)
-    sql = match_sql(sp, sparql, owner, layers, index_status, limit)
+    sql = match_sql(sp, sparql, owner, layers, index_status, limit, depth)
     t = time.time()
     try:
         cols, rows = await _rows(conn, sql)

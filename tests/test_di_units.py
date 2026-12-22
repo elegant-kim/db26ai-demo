@@ -18,7 +18,7 @@ from app.di_facts import Facts
 from app.di_scope import Scopes
 
 RDF_TYPE = f"<{O.RDF_NS}type>"
-VERIFIED_IN_DB = "3f6c4519cd78"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
+VERIFIED_IN_DB = "e3c607a60d88"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
 
 
 def _local(iri: str) -> str:
@@ -237,7 +237,7 @@ class TestFacts:
 class TestSample:
     def test_shape(self):
         f = di_sample.build("pytest")
-        assert f.counts() == {"STR": 168, "REL": 153, "LLM": 14, "ATT": 113, "CHG": 130}
+        assert f.counts() == {"STR": 168, "REL": 161, "LLM": 15, "ATT": 116, "CHG": 139}
         assert G.overlaps(f.layers()) == []
 
     def test_this_version_was_checked_in_the_database(self):
@@ -353,6 +353,49 @@ class TestPaths:
         assert hits["X"].hops == 1 and [(s.rel, s.to) for s in hits["X"].path] == [("cites", "Tp"), (P.DOWN, "T")]
         imp = P.classify("T", edges, parts)["X"]
         assert imp.grade == P.GRADE_CONTENT and imp.hops == 2                 # 등급을 정한 길(내용 관계만)의 단계 수
+
+    def test_path_depth_is_the_longest_of_the_shortest_walks(self):
+        """경로 질의에 줄 깊이 — 가장 먼 두 노드 사이의 걸음 수(「기대는」 걸음과 「내려가는」 걸음을 모두 센다).
+
+        이 값을 주면 한도 없이 묻는 것과 답이 같고 하나 적으면 가장 먼 노드가 빠진다(통합 테스트가 DB 에서 지킨다).
+        """
+        assert P.path_depth(self.EDGES, self.PARTS) == 6                      # F → M → G1 → R1 → A ⊃ A2 ⊃ A2i
+        assert P.path_depth([], self.PARTS) == 2 and P.path_depth([], []) == 1   # 나무의 높이 · 아무것도 없어도 1
+        assert P.path_depth([_e("X", "basedOn", "Y"), _e("Y", "basedOn", "X"), _e("Y", "cites", "T")], []) == 2      # 순환이 있어도 끝난다
+        # 관계를 줄이면 가장 짧은 길이 더 길어질 수 있다 — 「반영」 의 경로는 내용 · 정의 관계만으로 따로 잰다
+        edges = [_e("X", "cites", "T"), _e("X", "basedOn", "B"), _e("B", "basedOn", "T")]
+        assert P.path_depth(edges, []) == 1 and P.path_depth(edges, [], rels=P.CONTENT_RELS) == 2
+        for target in ("A", "A1", "A2", "A2i", "R1"):                         # 어느 단위에서 묻든 닿는 노드는 그 깊이 안에 있다
+            walk = P.reach([target], self.EDGES, self.PARTS)
+            assert all(len(h.path) <= P.path_depth(self.EDGES, self.PARTS) for h in walk.values())
+
+    def test_same_topic_climbs_from_the_new_unit(self):
+        """둘 자리 후보(주제) — 주제는 조에 적히고 새 단위는 그 아래 항 · 호라서 윗단위로 올라가며 맞춘다."""
+        topics = [("A", "t1"), ("R", "t1"), ("G", "t1"), ("M", "t2"), ("A2", "t2"), ("F", "t3")]
+        got = P.same_topic([("c", "A1", "rev"), ("c2", "A2i", "rev")], self.PARTS, topics)
+        assert got == [("c", "A1", "A"), ("c", "A1", "G"), ("c", "A1", "R"),
+                       ("c2", "A2i", "A"), ("c2", "A2i", "A2"), ("c2", "A2i", "G"), ("c2", "A2i", "M"), ("c2", "A2i", "R")]
+        assert P.same_topic([("c", "K", "rev")], self.PARTS, topics) == [] and P.same_topic([], self.PARTS, topics) == []
+        assert P.same_topic([("c", "A1")], self.PARTS, topics)[0] == ("c", "A1", "A")      # 줄에 개정이 없어도 된다
+
+    def test_what_a_new_unit_rests_on(self):
+        """신설 단위가 고친 것의 재료 — 새 단위가 스스로 기대는, 이미 있던 단위. 같은 개정에서 생긴 윗단위의 근거는 물려받는다."""
+        #   조 A(있던 것) 아래 새 항 N, 그 아래 새 호 Ni · 새 조 B 와 그 항 B1(같은 개정 r1) · 다음 개정 r2 에서 N 아래에 생긴 호 O1
+        parts = [*self.PARTS, ("N", "A"), ("Ni", "N"), ("B1", "B"), ("O1", "N")]
+        added = [("c1", "N", "r1"), ("c2", "Ni", "r1"), ("c3", "B", "r1"), ("c4", "B1", "r1"), ("c5", "O1", "r2")]
+        basis = [("c1", "N", ":basedOn", "A2"), ("c2", "Ni", ":cites", "A1"), ("c3", "B", ":exceptionTo", "A"), ("c4", "B1", ":cites", "N"),
+                 ("c5", "O1", ":cites", "A1")]
+        assert P.added_bases(added, basis, parts) == [
+            ("c1", "N", ":basedOn", "A2"),
+            ("c2", "N", ":basedOn", "A2"), ("c2", "Ni", ":cites", "A1"),      # 새 호는 새 항이 적은 근거를 물려받는다
+            ("c3", "B", ":exceptionTo", "A"),
+            ("c4", "B", ":exceptionTo", "A"),                                 # 같은 개정의 새 단위(N)를 가리킨 인용은 뺀다 — 그것에 기대던 조문은 없다
+            ("c5", "O1", ":cites", "A1")]                                     # 다음 개정의 호 — 그 개정에서는 N 이 이미 있던 단위라 물려받지 않는다
+        assert P.added_bases(added, [], parts) == [] and P.added_bases([], basis, parts) == []
+        # 그 단위에 기대던 조문은 경로 풀기가 잇는다 — 새 항 N 과 형제인 A2 에만 기대던 R2 가 나온다(N 의 경로 영향에는 없다)
+        via_new = set(P.classify("N", self.EDGES, parts)) - {"A"}
+        via_basis = set(P.classify("A2", self.EDGES, parts, include_below=True)) - {"A"}
+        assert via_new == {"R1", "R", "G1", "G", "M", "F"} and {"R2", "C", "K"} <= via_basis - via_new
 
     def test_tree_helpers(self):
         assert P.descendants("A", self.PARTS) == ["A1", "A2", "A2i"] and P.descendants("A1", self.PARTS) == []
@@ -492,7 +535,7 @@ class TestQueries:
         규모(트리플 2만 7천 건)에서 20ms 짜리 질의가 10초가 됐다(설계 3.4). 요건 · 용어끼리의 경로는 그래프가 작아 그대로 둔다.
         """
         with_path = [q for q in Q.QUERIES.values() if any(p in q.sparql for p in self.PROVISION_PATHS)]
-        assert {q.key for q in with_path} == {"impact", "impact_content", "impact_below", "direct", "place_same_article", "place_same_topic"}
+        assert {q.key for q in with_path} == {"impact", "impact_content", "impact_below", "direct", "place_same_article"}
         for q in with_path:
             for banned in (":inDocument", "rdf:type", ":ownerUnit", ":approvalBody", "FILTER", "OPTIONAL", "GROUP BY"):
                 assert banned not in q.sparql, f"{q.key}: {banned}"
@@ -515,6 +558,42 @@ class TestQueries:
         for key in ("value_check", "inconsistent"):                                      # 외부 것만 남기려면 요건이 적힌 단위가 답에 있어야 한다
             head = Q.QUERIES[key].sparql.split(" WHERE ")[0]
             assert head.endswith(" ?stated") and "?er :statedIn ?stated" in Q.QUERIES[key].sparql, key
+
+    def test_provision_path_queries_say_which_depth_they_need(self):
+        """조문 사이의 경로가 든 질의는 깊이를 재서 묻는다 — 어느 관계로 잰 깊이인지 질의가 적어 둔다(`path`).
+
+        한도 없이 물으면 서로 인용이 촘촘한 묶음에서 영향 질의 하나가 21초였고, 잰 깊이를 주면 같은 답이 0.1초에 나왔다(설계 3.4).
+        """
+        assert {q.key: q.path for q in Q.QUERIES.values() if q.path} == {"impact": "all", "impact_content": "content", "impact_below": "all"}
+        for q in Q.QUERIES.values():
+            assert (Q.PATH_ALL in q.sparql) == (q.path == "all") and (Q.PATH_CONTENT in q.sparql) == (q.path == "content"), q.key
+        assert Q.below_of("<t>") == f"SELECT DISTINCT ?x WHERE {{ ?u :partOf+ <t> . ?x {Q.PATH_ALL} ?u }}"
+        assert Q.PATH_ALL not in Q.PATH_CONTENT
+
+    def test_topic_candidates_are_matched_by_the_app(self):
+        """「주제가 같은 단위」 를 한 문장으로 물으면(경로에 주제 조인 둘) 같은 문장이 실행마다 0.04초와 3.4초를 오갔다 — 재료만 묻고 앱이 맞춘다."""
+        assert "place_same_topic" not in Q.QUERIES
+        assert Q.QUERIES["topics"].sparql == "SELECT ?x ?tp WHERE { ?x :hasTopic ?tp }" and not Q.QUERIES["topics"].answer
+        assert Q.QUERIES["added"].sparql == "SELECT ?c ?t ?r WHERE { ?c :changes ?t ; :changeType :Added ; :inRevision ?r }"
+        for q in Q.QUERIES.values():
+            assert q.sparql.count(":hasTopic") <= 1, q.key
+
+    def test_new_unit_relations_are_asked_by_their_written_names(self):
+        """신설 단위가 적은 관계는 변경 층에 있다 — 추론이 `directlyDependsOn` 으로 올리지 않으므로 글에 적는 관계의 이름으로 묻는다."""
+        q = Q.QUERIES["added_basis"]
+        assert set(Q.ADDED_RELS) == {*O.CITED_RELS, "implements"} and all(f"?t :{r} ?y" in q.sparql for r in Q.ADDED_RELS)
+        assert not set(Q.ADDED_RELS) & {p.name for p in O.PROPS if p.layer == "INF"}
+        assert ":changeType :Added" in q.sparql and "DependsOn" not in q.sparql and q.sparql.startswith("SELECT ?c ?t ?p ?y WHERE")
+
+    def test_requirement_and_term_queries(self):
+        inc = Q.QUERIES["inconsistent"].sparql
+        assert "?k1 = ?k2" in inc and inc.count(":paramKind") == 2            # 같은 종류끼리만 — 통보 기한과 신청 기간은 견줄 값이 아니다
+        assert Q.QUERIES["covered"].sparql.startswith("SELECT ?c ?ir ?x ?er WHERE") and ":implementsRequirement+ ?er" in Q.QUERIES["covered"].sparql
+        assert ":newValue ?nv" in Q.QUERIES["value_impact"].sparql and ":oldValue" not in Q.QUERIES["value_impact"].sparql    # 새로 생긴 요건도 온다
+        users, adopters = Q.QUERIES["term_users"], Q.QUERIES["term_adopters"]
+        assert "(:adoptsTerm|:definedUsing)* ?term" in users.sparql and "(:adoptsTerm|:definedUsing)+ ?term" in adopters.sparql
+        assert ":definedBy ?x" in adopters.sparql and users.layers == adopters.layers == Q.WRITTEN
+        assert adopters.sparql.split(" WHERE ")[0] == users.sparql.split(" WHERE ")[0]      # 줄의 모양이 같다 — 앱이 같이 다룬다
 
     def test_no_join_order_hints(self):
         """`HINT0={…}` 를 주면(옵션이든 글 안의 주석이든) 경로의 깊이 옵션이 꺼져 열 걸음에서 말없이 잘린다 — 쓰지 않는다(설계 3.4)."""
@@ -639,6 +718,17 @@ class TestGraphNames:
         assert ", 'INVALID', '" in G.match_sql(G.TEST_SPACE, "SELECT ?x WHERE { ?x ?p ?o }", "OWNER", index_status="INVALID")
         with pytest.raises(G.DiError):
             G.match_sql(G.TEST_SPACE, "SELECT ?x WHERE { ?x ?p ?o }", "OWNER", index_status="VALID' OR '1'='1")
+
+    def test_match_depth(self):
+        """경로의 깊이 — 안 주면 한도 없음(틀리지 않는 쪽), 그래프에서 잰 값을 주면 그 걸음 수까지. 너무 깊으면 한도 없음으로 돌아간다."""
+        assert G.match_options() == G.MATCH_OPTIONS == " ALL_MAX_PP_DEPTH(0) "
+        assert G.match_options(12) == " ALL_MAX_PP_DEPTH(12) " and G.match_options(G.MAX_DEPTH) == f" ALL_MAX_PP_DEPTH({G.MAX_DEPTH}) "
+        assert G.match_options(G.MAX_DEPTH + 1) == G.MATCH_OPTIONS
+        for bad in (0, -3, 1.5, "12", True):
+            with pytest.raises(G.DiError):
+                G.match_options(bad)
+        sql = G.match_sql(G.TEST_SPACE, "SELECT ?x WHERE { ?x :partOf+ ?y }", "OWNER", depth=7)
+        assert ", ' ALL_MAX_PP_DEPTH(7) ', NULL" in sql and "ALL_MAX_PP_DEPTH(0)" not in sql
 
     def test_stale_status(self):
         assert G.stale_status({"inferred": {"status": "VALID"}}) is None and G.stale_status({"inferred": {"status": None}}) is None

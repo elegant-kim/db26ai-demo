@@ -11,11 +11,13 @@ partial = true
 12. [광고 일정 수립]
 @topic t_ad
 {{role MKT_mgr}}은 분기마다 광고 일정표를 만든다.
-12.1 광고 일정표에는 심의에 드는 기간을 {{req ir_sched LeadTime AtLeast 3 BusinessDay implements ir_review label "광고 일정표의 심의 기간"|3영업일 이상}} 둔다.
+// 지침은 3영업일 전인데 매뉴얼은 5영업일을 잡았다 — 같은 종류의 값이 서로 다르다(내부 불일치)
+12.1 광고 일정표에는 심의에 드는 기간을 {{req ir_sched LeadTime AtLeast 5 BusinessDay implements ir_review label "광고 일정표의 심의 기간"|5영업일 이상}} 둔다.
 @implements G03.a7.p1
 
-15. [온라인 매체]
-온라인 매체에 싣는 {{term T_ad|투자광고}}의 일정에 관하여는 {{cite n12 → appliesMutatis}}을 준용한다.
+// 매뉴얼에는 지침이 정한 내부 이름만 나온다 — 외부의 새 용어(「온라인 매체」)가 이 조문과 닿는다는 것은 용어의 연결로만 안다
+15. [디지털 채널]
+{{term T_digital|디지털 채널}}에 싣는 {{term T_ad|투자광고}}의 일정에 관하여는 {{cite n12 → appliesMutatis}}을 준용한다.
 
 // 문서의 범위는 넓고(집합투자업) 조문이 좁혔다 — 가까이 적힌 범위가 이긴다
 18. [사모펀드 판매자료]

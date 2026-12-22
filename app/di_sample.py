@@ -128,7 +128,7 @@ def build(space_key: str = "sample") -> Facts:
     f.rel("M01_n20-2", "implements", "G02_a4_p1")          # 인용 문구 없이 지침의 절차를 풀었다 — LLM 층
 
     f.doc("M02", "InternalManual", "마케팅 업무 매뉴얼", owner="U_mkt", scope="sc_CIS")      # 문서의 범위는 넓다
-    for a, title in ((12, "광고 일정 수립"), (15, "온라인 매체"), (18, "사모펀드 판매자료"), (20, "광고물 보관"), (25, "펀드 판매자료 공통 점검")):
+    for a, title in ((12, "광고 일정 수립"), (15, "디지털 채널"), (18, "사모펀드 판매자료"), (20, "광고물 보관"), (25, "펀드 판매자료 공통 점검")):
         f.unit(f"M02_n{a}", "Article", "M02", None, f"마케팅 업무 매뉴얼 {a}.({title})")
     f.unit("M02_n12-1", "Paragraph", "M02", "M02_n12", "마케팅 업무 매뉴얼 12.1")
     f.unit("M02_n20-1", "Paragraph", "M02", "M02_n20", "마케팅 업무 매뉴얼 20.1")
@@ -154,13 +154,17 @@ def build(space_key: str = "sample") -> Facts:
     f.rel("XS_a12_p1", "usesTerm", "T_ad")                           # 「업무규정에서 정한 투자광고」 — 조 번호 없이 문서 이름으로만 가리켰다
     for u in ("G03_a5", "M02_n15"):
         f.rel(u, "usesTerm", "T_ad")
+    f.term("T_digital", "디지털 채널", "G03_a5")                    # 지침이 온라인으로 싣는 자리를 부르는 이름 — 외부에 같은 뜻의 용어가 생기면 맞춘다(변경 층)
+    f.rel("M02_n15", "usesTerm", "T_digital")                        # 매뉴얼에는 내부 이름만 나온다
 
     # ── 요건 ──
     f.req("er_review", "XB_a2-10_p1", "Deadline", "AtMost", "BusinessDay", 3, "협회 심사결과 통보 기한")
     f.req("ir_review", "G03_a7_p1", "LeadTime", "AtLeast", "BusinessDay", 3, "게시 예정일 전 심사 신청 기한")
     f.rel("ir_review", "implementsRequirement", "er_review")         # 지침은 협회 규정을 인용하지 않는다 — LLM 층
-    f.req("ir_sched", "M02_n12-1", "LeadTime", "AtLeast", "BusinessDay", 3, "광고 일정표의 심의 기간")
+    f.req("ir_sched", "M02_n12-1", "LeadTime", "AtLeast", "BusinessDay", 5, "광고 일정표의 심의 기간")      # 지침(3)과 값이 다르다 — 내부 불일치
     f.rel("ir_sched", "implementsRequirement", "ir_review")
+    f.req("ir_copy", "G03_a7_p1", "Deadline", "Exactly", "BusinessDay", 3, "협회 심사결과 통보 기한(옮겨 적음)")
+    f.rel("ir_copy", "implementsRequirement", "er_review")           # 같은 외부 요건을 받지만 종류가 다르다(기한 · 신청 기간) — 서로 견주지 않는다
     f.req("er_keep", "XS_a12_p3", "Retention", "AtLeast", "Year", 5, "광고물 보존 기간")
     f.req("ir_keep", "G03_a9_p1", "Retention", "AtLeast", "Year", 10, "광고물 보존 기간(지침)")
     f.rel("ir_keep", "implementsRequirement", "er_keep", layer="REL")    # 그 항을 인용했고 종류와 단위가 같다 — 규칙이 잇는다
@@ -174,7 +178,7 @@ def build(space_key: str = "sample") -> Facts:
     f.req("er_report", "XS_a20_p2", "Deadline", "AtMost", "Day", 10, "분기 매매명세의 보고 기한")
     f.req("ir_report", "G02_a8_p1", "Deadline", "AtMost", "BusinessDay", 5, "분기 매매명세의 보고 기한(지침)")
     f.rel("ir_report", "implementsRequirement", "er_report")         # 단위가 다르다(일 · 영업일)
-    f.req("ir_online", "G03_a5", "Duty", label="온라인 매체에 싣는 광고의 운영자 확인")
+    f.req("ir_online", "G03_a5", "Duty", label="디지털 채널에 싣는 광고의 운영자 확인")
 
     # ── 주제(LLM 층) ──
     for u in ("XS_a12", "XB_a2-8b2", "R01_a31", "G03_a5", "M02_n12", "G09_a14"):
@@ -198,7 +202,7 @@ def fingerprint() -> str:
     for part in (O.tbox_version(), G.RULEBASE, G.INFER_OPTIONS, G.MATCH_OPTIONS):
         h.update(part.encode())
     for q in Q.QUERIES.values():
-        h.update(f"{q.key}|{q.sparql}|{q.layers}".encode())
+        h.update(f"{q.key}|{q.sparql}|{q.layers}|{q.path}".encode())       # path = 어느 깊이를 주어 묻는가 — 바꾸면 DB 에서 다시 본다
     for layer, triples in build(G.TEST_SPACE.key).layers().items():
         for t in triples:
             h.update(f"{layer}|{'|'.join(t)}".encode())
@@ -212,9 +216,14 @@ def changes(f: Facts) -> None:
     f.revision("rev_xb_1", "XB", "2027-01-04", "업무규정(예시) 개정")
     # 새로 생긴 단위
     f.unit("XS_a12_p4", "Paragraph", "XS", "XS_a12", "표준기준(예시) 제12조 제4항(신설)", layer="CHG")
+    f.rel("XS_a12_p4", "basedOn", "XS_a12_p2", layer="CHG")         # 새 항이 제2항을 근거로 삼았다 — 제2항에만 기대던 내부 조문(형제)을 찾는 재료
     f.rel("XS_a12_p4", "appliesTo", "sc_PublicFund", layer="CHG")
+    f.rel("XS_a12_p4", "usesTerm", "T_online", layer="CHG")
     f.unit("XS_a30_i4v2", "Item", "XS", "XS_a30", "표준기준(예시) 제30조 제4호(신설)", layer="CHG")     # 옛 제4호의 자리에 들어왔다
+    f.rel("XS_a30_i4v2", "cites", "XS_a20_p2", layer="CHG")         # 새 호가 제20조제2항의 보고를 가리킨다 — 그 항과 아래 호에 기대던 것을 찾는 재료
     f.unit("XS_a2_i7", "Item", "XS", "XS_a2", "표준기준(예시) 제2조 제7호(신설 정의)", layer="CHG")
+    f.term("T_online", "온라인 매체", "XS_a2_i7", layer="CHG")
+    f.rel("T_digital", "adoptsTerm", "T_online", layer="CHG")       # 새 용어는 지침이 다른 이름으로 불러 온 것과 같다(변경을 만들 때 맞춰 본 결과)
     f.unit("XS_a20b2", "Article", "XS", None, "표준기준(예시) 제20조의2(신설)", layer="CHG")
     f.rel("XS_a20b2", "appliesTo", "sc_Brokerage", layer="CHG")
     f.unit("XB_a2-8b2_p2", "Paragraph", "XB", "XB_a2-8b2", "업무규정(예시) 제2-8조의2 제2항(신설)", layer="CHG")
@@ -226,9 +235,9 @@ def changes(f: Facts) -> None:
     f.change("c1", "XS_a12_p4", "Added", "rev_xs_2", ("DutyAdded",), requirement="er_online")
     f.change("c2", "XS_a30_i4", "Renumbered", "rev_xs_2", old_label="제30조제4호", new_label="제30조제5호")
     f.change("c3", "XS_a30_i4v2", "Added", "rev_xs_2", ("DutyAdded",))
-    f.change("c4", "XS_a2_i7", "Added", "rev_xs_2", ("TermAdded",))
+    f.change("c4", "XS_a2_i7", "Added", "rev_xs_2", ("TermAdded",), term="T_online")
     f.change("c5", "XB_a2-10_p1", "Amended", "rev_xb_1", ("ValueChanged",), requirement="er_review", old_value=3, new_value=7)
-    f.change("c6", "XB_a2-8b2_p2", "Added", "rev_xb_1", ("DutyAdded",), requirement="er_check",
+    f.change("c6", "XB_a2-8b2_p2", "Added", "rev_xb_1", ("DutyAdded",), requirement="er_check", new_value=1,
              effective="2027-07-01", effective_for="sc_PrivateFund")
     f.change("c7", "XS_a20_p1", "Amended", "rev_xs_1", ("TermChanged",), term="T_equity")
     f.change("c8", "XS_a20b2", "Added", "rev_xs_1", ("DutyAdded",))

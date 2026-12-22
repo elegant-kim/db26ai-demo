@@ -19,7 +19,8 @@
     label = "투자광고 심의 지침 개정"
     effective = "2026-03-02"
     +++
-    # 제2장 심의                                         ← 장(`#`) · 절(`##`). 단위가 아니라 조의 속성이다
+    # 제2장 심의                                         ← 편 · 장 · 절 · 관. 단위가 아니라 조의 속성이다. 수준은 글에서 읽는다(「제n편」 · 「제n장」 ·
+                                                           「제n절」 · 「제n관」). 그 꼴이 아닌 머리는 `#` = 장, `##` = 절
     제7조(심사 신청) ① 마케팅 담당 부서장은 {{req ir_review LeadTime AtLeast 3 BusinessDay implements er_review|게시 예정일 3영업일 전까지}}
     {{role CCO}}에게 심사를 신청하여야 한다.             ← 단위의 머리로 시작하지 않는 줄은 앞 단위에 이어 붙는다
     @implements R01.a31.p1                               ← 글에 나타나지 않는 관계(머리 표시) — 바로 앞 단위에 붙는다
@@ -38,7 +39,9 @@
       req    `{{req 이름 종류 [방향 값 단위] [implements 요건] [defers 요건] [covered 요건] [rule] [implicit] [label "…"]|문구}}`
              값을 외부에 맡긴 요건은 값 자리에 `-`. `rule` = 규칙이 잇는 이행(그 조문을 인용했고 종류와 단위가 같다) — 관계(규칙) 층.
              `covered` = 새로 생긴 요건을 이미 받고 있는 내부 요건(개정판의 원고에 적는다). `implicit` = 문구에 숫자가 없다(「분기별로」)
-      def    `{{def 용어 [adopts 용어] [using 용어] [alias "…"] [valid doc|chapter|section|article]|이름}}`
+      def    `{{def 용어 [adopts 용어] [using 용어] [covered 용어] [alias "…"] [valid doc|part|chapter|section|subsection|article]|이름}}`
+             `covered` = 새로 생긴 용어와 같은 것을 이미 다른 이름으로 부르는 내부 용어(개정판의 원고에 적는다) — 그 내부 용어를 쓰는 조문이
+             「새 용어가 가리키는 것을 이미 다루는 조문」 으로 나온다(변경 층에 `내부 용어 adoptsTerm 새 용어`)
       term   `{{term 용어 [named]|문구}}`   `named` = 조 번호 없이 문서 이름으로만 가리킨 다른 문서의 용어
       role   `{{role 역할|문구}}`           scope  `{{scope 범위|문구}}`
   · 머리 표시 `@종류 …`(글에 나타나지 않는다 — 바로 앞 단위에 붙는다. 조에 붙이려면 조의 머리를 한 줄로 따로 적고 그 아래에 둔다):
@@ -70,14 +73,17 @@ from app.di_facts import Facts
 
 CITE_RELS = (*O.CITED_RELS, "citesDocument")
 ASPECTS = tuple(n for n, _ in O.ENUMS["aspect"])
-VALID_IN = ("doc", "chapter", "section", "article")
+VALID_IN = ("doc", "part", "chapter", "section", "subsection", "article")
+HEAD_LEVELS = ("part", "chapter", "section", "subsection")       # 편 · 장 · 절 · 관 — 윗수준이 바뀌면 아랫수준은 비운다
+_HEAD_WORD = {"편": "part", "장": "chapter", "절": "section", "관": "subsection"}
 _KIND_BY_DEPTH = ("Article", "Paragraph", "Item", "SubItem", "SubSubItem")
 _CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 _GANADA = "가나다라마바사아자차카타파하"
 _META = ("implements", "topic", "role", "scope", "req", "rel", "was", "new", "aspect", "effective", "decoy", "note")
 HIDDEN_RELS = (*CITE_RELS, "implements")     # 글에 인용이 없는 관계로 적을 수 있는 것
 
-_RE_HEAD = re.compile(r"^(#{1,2})\s+(.*)$")
+_RE_HEAD = re.compile(r"^(#{1,4})\s+(.*)$")
+_RE_HEAD_LEVEL = re.compile(r"^제\s*\d+\s*(편|장|절|관)(?=\s|$)")
 _RE_ARTICLE = re.compile(r"^제(\d+)(?:-(\d+))?조(?:의(\d+))?(?:\(([^)]*)\)|(?=\s+삭제))\s*(.*)$")
 _RE_PARA = re.compile(rf"^([{_CIRCLED}])\s*(.*)$")
 _RE_ITEM = re.compile(r"^(\d+)(?:의(\d+))?\.\s+(.*)$")
@@ -92,6 +98,7 @@ _RE_SEG = re.compile(r"^[a-z]+\d[0-9a-z\-]*$")
 _RE_CODE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 _RE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _RE_TOMB = re.compile(r"^삭제(\s*<[^>]*>)?\.?$")
+_RE_QUOTED = re.compile(r'「[^」]*」|"[^"]*"|“[^”]*”')        # 문서 · 별표 · 서식의 이름처럼 따옴표로 묶어 적은 것
 
 
 class ManuscriptError(ValueError):
@@ -144,8 +151,10 @@ class Unit:
     parent: Unit | None
     line: int
     raw: str = ""                               # 표시가 든 글(자기 줄만 — 아랫단위의 글은 들지 않는다)
+    part: str = ""                              # 편 · 장 · 절 · 관의 머리 글(없으면 빈 글)
     chapter: str = ""
     section: str = ""
+    subsection: str = ""
     meta: list[tuple[str, str, int]] = field(default_factory=list)       # (종류, 값, 줄)
     children: list[Unit] = field(default_factory=list)
     marks: list[Mark] = field(default_factory=list)
@@ -320,13 +329,13 @@ def _parse_mark(kind: str, body: str, display: str | None, line: int, where: str
         m.name, rest, k = w[0], w[1:], 0
         while k < len(rest):
             t = rest[k]
-            if t in ("adopts", "using", "alias", "valid") and k + 1 < len(rest):
+            if t in ("adopts", "using", "covered", "alias", "valid") and k + 1 < len(rest):
                 if t == "valid":
                     m.valid = rest[k + 1]
                     if m.valid not in VALID_IN:
                         bad(f"통하는 자리는 {', '.join(VALID_IN)} 가운데 하나입니다: {m.valid}")
                 else:
-                    {"adopts": m.adopts, "using": m.using, "alias": m.aliases}[t].append(rest[k + 1])
+                    {"adopts": m.adopts, "using": m.using, "covered": m.covered, "alias": m.aliases}[t].append(rest[k + 1])
                 k += 2
             else:
                 bad(f"읽지 못한 낱말입니다: {t}")
@@ -364,7 +373,7 @@ class _Reader:
 
     def __init__(self, doc: Doc, errors: list[str]):
         self.doc, self.errors = doc, errors
-        self.chapter = self.section = ""
+        self.heads = dict.fromkeys(HEAD_LEVELS, "")
         self.cur: Unit | None = None            # 지금 글이 이어 붙는 단위
         self.box: Unit | None = None            # 열려 있는 부칙 · 별표
         self.open: dict[str, Unit | None] = {}  # 종류 → 지금 열려 있는 단위
@@ -372,10 +381,26 @@ class _Reader:
         self.bullets: dict[int, int] = {}
         self.addenda = 0
 
+    def head(self, hashes: int, text: str, line: int) -> None:
+        """편 · 장 · 절 · 관의 머리. 수준은 글에서 읽고(「제n편」 …), 그 꼴이 아니면 `#` 의 수로(하나 = 장, 둘 = 절)."""
+        m = _RE_HEAD_LEVEL.match(text)
+        if m:
+            level = _HEAD_WORD[m.group(1)]
+        elif hashes <= 2:
+            level = ("chapter", "section")[hashes - 1]
+        else:
+            self.errors.append(f"{self.doc.where(line)} 머리의 수준을 알 수 없습니다(「제n편 · 장 · 절 · 관」 꼴이 아니면 # 또는 ## 만): {text[:30]}")
+            return
+        k = HEAD_LEVELS.index(level)
+        self.heads[level] = text
+        for lower in HEAD_LEVELS[k + 1:]:
+            self.heads[lower] = ""
+        self.cur = None
+
     def add(self, seg: str, kind: str, num: str, marker: str, title: str, parent: Unit | None, line: int, body: str,
             order: tuple | None, family: str, flat: bool = False) -> Unit:
         addr = seg if parent is None or flat else f"{parent.addr}_{seg}"
-        u = Unit(seg, addr, kind, num, marker, title, parent, line, raw=body.strip(), chapter=self.chapter, section=self.section)
+        u = Unit(seg, addr, kind, num, marker, title, parent, line, raw=body.strip(), **self.heads)
         if order is not None:
             sibs = (id(parent), family)
             prev = self.last.get(sibs)
@@ -414,7 +439,8 @@ class _Reader:
         m = _RE_ADDENDUM.match(s)
         if m:
             self.addenda += 1
-            digits = re.sub(r"\D", "", m.group(1) or "")
+            date = re.match(r"^\D*(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D*$", m.group(1) or "")       # 「2026.9.10」 도 여덟 자리로
+            digits = f"{date.group(1)}{int(date.group(2)):02d}{int(date.group(3)):02d}" if date else re.sub(r"\D", "", m.group(1) or "")
             seg = f"ad{digits}" if digits else f"ad{self.addenda}"
             self.box = self.add(seg, "Addendum", "부칙", s, "", None, line, "", None, "")
             self.close("Article", "Paragraph", "Item", "SubItem", "d1", "d2", "d3", "d4")
@@ -576,11 +602,7 @@ def parse(text: str, path: str = "") -> Doc:
             continue
         h = _RE_HEAD.match(s)
         if h:
-            if len(h.group(1)) == 1:
-                r.chapter, r.section = h.group(2).strip(), ""
-            else:
-                r.section = h.group(2).strip()
-            r.cur = None
+            r.head(len(h.group(1)), h.group(2).strip(), no)
             continue
         if r.article_line(s, no):
             continue
@@ -702,8 +724,10 @@ def relative_label(src: Unit, tgt: Unit) -> str:
 def unit_label(doc: Doc, u: Unit) -> str:
     """화면의 이름표: `투자광고 심의 지침 제7조(심사 신청)` · `… 제7조 제1항` · `… 12.(광고 일정 수립)` · `… 12.1`."""
     chain = _chain(u)
+    many = sum(1 for x in doc.tops if x.kind == "Addendum") > 1      # 부칙이 여럿이면 어느 부칙인지 날짜까지 — 「… 부칙 <2026.10.15>」
+    num = lambda x: x.marker if x.kind == "Addendum" and many else x.num      # noqa: E731
     if u.kind == "Article" and u.title and not u.seg.startswith("n") and all(x.kind == "Addendum" for x in chain[:-1]):
-        head = "".join(f"{x.num} " for x in chain[:-1])              # 부칙의 조도 제목까지 적는다 — 「… 부칙 제2조(경과조치)」
+        head = "".join(f"{num(x)} " for x in chain[:-1])             # 부칙의 조도 제목까지 적는다 — 「… 부칙 제2조(경과조치)」
         return f"{doc.short} {head}{u.num}({u.title})"
     if u.seg.startswith("n") and u.title:
         return f"{doc.short} {u.num.rstrip('.')}.({u.title})" if u.num.endswith(".") else f"{doc.short} {u.num}({u.title})"
@@ -712,7 +736,7 @@ def unit_label(doc: Doc, u: Unit) -> str:
     if any(x.seg.startswith("n") for x in chain):
         nums = [x for x in chain if x.seg.startswith("n")]
         return f"{doc.short} {nums[-1].num.rstrip('.')} " + " ".join(x.num for x in chain[chain.index(nums[-1]) + 1:])
-    return f"{doc.short} " + " ".join(x.num for x in chain)
+    return f"{doc.short} " + " ".join(num(x) for x in chain)
 
 
 def _norm(s: str) -> str:
@@ -1038,7 +1062,7 @@ class Corpus:
                         if digits and "implicit" not in m.flags and not re.search(rf"(?<![\d.]){re.escape(digits)}(?![\d.]*\d)", m.shown.replace(",", "")):
                             errors.append(f"{where} 요건 {m.name} 의 값 {digits} 이 문구에 없습니다: 「{m.shown}」 — 숫자 없이 적은 것이면 implicit")
                 elif m.kind == "def":
-                    for x in (*m.adopts, *m.using):
+                    for x in (*m.adopts, *m.using, *m.covered):
                         if x not in self.term_home:
                             errors.append(f"{where} 묶음에 없는 용어를 가리킵니다: {x}")
                     if m.display is None:
@@ -1098,11 +1122,11 @@ class Corpus:
         names = self._terms_in_force(d)
         for u in d.units:
             marked = [(m.start, m.end) for m in u.marks if m.kind in ("term", "def") and not m.hidden]
+            marked += [(q.start(), q.end()) for q in _RE_QUOTED.finditer(u.text)]       # 고유 이름(「…」 · "…") 안의 낱말은 쓰임이 아니다
             seen: list[tuple[int, int]] = []
             for name, tid, home, valid in names:
                 if home is not None and valid != "doc":
-                    here = {"chapter": u.chapter == home.chapter, "section": (u.chapter, u.section) == (home.chapter, home.section),
-                            "article": _chain(u)[0] is _chain(home)[0]}[valid]
+                    here = _same_place(u, home, valid)
                     if not here:
                         continue
                 for hit in re.finditer(re.escape(name), u.text):
@@ -1197,6 +1221,8 @@ class Corpus:
                     f.rel(m.name, "adoptsTerm", x, layer=lay)
                 for x in m.using:
                     f.rel(m.name, "definedUsing", x, layer=lay)
+                for x in m.covered:                 # 같은 것을 가리키는 내부 용어가 이 새 용어를 받는다
+                    f.rel(x, "adoptsTerm", m.name, layer=lay)
             elif m.kind == "term":
                 f.rel(key, "usesTerm", m.name, layer=lay)
             elif m.kind == "role":
@@ -1258,7 +1284,9 @@ class Corpus:
             defs = {m.name: m for m in u.marks if m.kind == "def"}
             if old is None:
                 derived = (*(("DutyAdded",) if reqs else ()), *(("TermAdded",) if defs else ()))
-                emit(u, "Added", explicit or derived, requirement=next(iter(reqs), None), term=next(iter(defs), None), **eff)
+                first = next(iter(reqs), None)
+                fresh = {"new_value": reqs[first].value} if first and reqs[first].value is not None else {}    # 새 요건의 값 — 받는 내부 요건과 견준다
+                emit(u, "Added", explicit or derived, requirement=first, term=next(iter(defs), None), **fresh, **eff)
                 continue
             if cite_label(old) != cite_label(u):
                 emit(u, "Renumbered", old_label=cite_label(old), new_label=cite_label(u))
@@ -1292,6 +1320,8 @@ class Corpus:
                 kw["requirement"] = req
                 if req in valued and "ValueChanged" in aspects:
                     kw["old_value"], kw["new_value"] = oreqs[req].value, reqs[req].value
+                elif req in added_reqs and reqs[req].value is not None:      # 있던 단위에 새로 적힌 요건 — 옛 값은 없다
+                    kw["new_value"] = reqs[req].value
             term = (renamed or kept or added_defs or [None])[0]
             if term and ({"TermChanged", "TermRenamed", "TermAdded"} & set(aspects)):
                 kw["term"] = term
@@ -1311,22 +1341,21 @@ class Corpus:
 
     # ── 글 ──
     def lines(self, d: Doc) -> list[tuple[str, Unit | None, str]]:
-        """문서를 찍는 줄: (종류, 단위, 글). 종류 = title · chapter · section · unit · body(제목 아래의 본문)."""
+        """문서를 찍는 줄: (종류, 단위, 글). 종류 = title · part · chapter · section · subsection · unit · body(제목 아래의 본문)."""
         out: list[tuple[str, Unit | None, str]] = [("title", None, d.title)]
-        chapter = section = ""
+        heads = dict.fromkeys(HEAD_LEVELS, "")
         skip: Unit | None = None
         for u in d.all_units:
             if u is skip:
                 continue
             if u.parent is None and u.kind not in ("Addendum", "Annex"):
-                if u.chapter != chapter:
-                    chapter, section = u.chapter, ""
-                    if chapter:
-                        out.append(("chapter", None, chapter))
-                if u.section != section:
-                    section = u.section
-                    if section:
-                        out.append(("section", None, section))
+                for k, level in enumerate(HEAD_LEVELS):
+                    if getattr(u, level) != heads[level]:
+                        heads[level] = getattr(u, level)
+                        for lower in HEAD_LEVELS[k + 1:]:
+                            heads[lower] = ""
+                        if heads[level]:
+                            out.append((level, None, heads[level]))
             first = u.children[0] if u.children else None
             if u.kind == "Article" and not u.text and first is not None and first.kind == "Paragraph" and not u.seg.startswith("n"):
                 out.append(("unit", u, f"{u.marker} {first.marker} {first.text}".strip()))      # 「제7조(제목) ① …」 는 한 줄이다
@@ -1342,7 +1371,7 @@ class Corpus:
         """표시를 걷어 낸 글 — 문서를 사람이 읽는 모양 그대로."""
         out: list[str] = []
         for kind, u, s in self.lines(d):
-            if kind in ("chapter", "section") or (kind == "unit" and u is not None and u.parent is None):
+            if kind in HEAD_LEVELS or (kind == "unit" and u is not None and u.parent is None):
                 out.append("")
             out.append(s)
         return "\n".join(out).strip() + "\n"
@@ -1354,7 +1383,7 @@ class Corpus:
             esc = _html.escape(s)
             if kind == "title":
                 rows.append(f"<h1>{esc}</h1>")
-            elif kind in ("chapter", "section"):
+            elif kind in HEAD_LEVELS:
                 rows.append(f'<h2 class="{kind}">{esc}</h2>')
             else:
                 depth = 0 if u is None else _INDENT.get(u.kind, 0)       # 들여쓰기는 깊이가 아니라 단위의 종류로(조 바로 아래의 호도 들여 쓴다)
@@ -1369,8 +1398,8 @@ class Corpus:
         for u in d.units:
             key = f"{d.code}_{u.key}"
             units.append({"key": key, "addr": u.addr, "kind": u.kind, "num": u.num, "cite_label": cite_label(u), "label": unit_label(d, u),
-                          "parent": f"{d.code}_{u.parent.key}" if u.parent else None, "title": u.title, "chapter": u.chapter,
-                          "section": u.section, "text": u.text})
+                          "parent": f"{d.code}_{u.parent.key}" if u.parent else None, "title": u.title, "part": u.part, "chapter": u.chapter,
+                          "section": u.section, "subsection": u.subsection, "text": u.text})
             for m in u.marks:
                 span = None if m.hidden else [m.start, m.end]
                 if m.kind == "cite":
@@ -1384,7 +1413,7 @@ class Corpus:
                                  "defers": list(m.defers), "covered": list(m.covered), "by_rule": "rule" in m.flags})
                 elif m.kind == "def":
                     terms.append({"term": m.name, "label": m.shown, "aliases": list(m.aliases), "defined_by": key, "valid": m.valid,
-                                  "adopts": list(m.adopts), "using": list(m.using), "span": span})
+                                  "adopts": list(m.adopts), "using": list(m.using), "covered": list(m.covered), "span": span})
                 elif m.kind == "term":
                     uses.append({"unit": key, "term": m.name, "text": m.shown, "span": span, "named": "named" in m.flags})
                 else:
@@ -1397,12 +1426,21 @@ class Corpus:
 
 _INDENT = {"Item": 1, "SubItem": 2, "SubSubItem": 3}
 
+
+def _same_place(u: Unit, home: Unit, valid: str) -> bool:
+    """단위 u 가, home 에서 정의한 용어가 통하는 자리(`valid`) 안에 있는가. 장이 같다는 것은 그 윗수준(편)도 같다는 뜻이다."""
+    if valid == "article":
+        return _chain(u)[0] is _chain(home)[0]
+    upto = HEAD_LEVELS[:HEAD_LEVELS.index(valid) + 1]
+    return all(getattr(u, lv) == getattr(home, lv) for lv in upto)
+
 PDF_CSS = """
 @page { size: A4; margin: 22mm 20mm; }
 body { font-family: "AppleMyungjo", "Apple SD Gothic Neo", serif; font-size: 10.5pt; line-height: 1.75; color: #111; }
 h1 { font-size: 16pt; text-align: center; margin: 0 0 10mm; }
 h2 { font-size: 12pt; text-align: center; margin: 8mm 0 3mm; }
-h2.section { font-size: 11pt; }
+h2.part { font-size: 13pt; margin-top: 10mm; }
+h2.section, h2.subsection { font-size: 11pt; }
 p { margin: 0; text-align: left; word-break: keep-all; }      /* 양쪽 맞춤이면 뽑은 글의 낫표 안팎에 공백이 끼어든다 */
 p.top { margin-top: 3.5mm; }
 p.d1 { padding-left: 5mm; } p.d2 { padding-left: 10mm; } p.d3 { padding-left: 15mm; }

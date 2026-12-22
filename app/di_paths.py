@@ -86,6 +86,88 @@ def reach(targets: Iterable[str], edges: Iterable[EdgeLike], parts: Iterable[tup
     return out
 
 
+def path_depth(edges: Iterable[EdgeLike], parts: Iterable[tuple[str, str]], *, rels: frozenset[str] | None = None) -> int:
+    """경로 질의에 줄 깊이 — 그래프에서 가장 먼 두 노드 사이의 걸음 수(가장 짧은 길로, 「기대는」 걸음과 「내려가는」 걸음을 모두 센다. 적어도 1).
+
+    DB 의 경로 `(…|^:partOf)+` 는 깊이를 n 으로 주면 n 걸음 안의 길만 따라간다. 어느 단위에서 묻든 닿는 노드는 이 값 안에 있으므로,
+    이 값을 주면 한도 없이 묻는 것과 답이 같고 하나 적게 주면 가장 먼 노드가 빠진다(둘 다 통합 테스트가 지킨다).
+    rels = 그 경로가 쓰는 관계. 없으면 전부(`PATH_ALL`). 「반영」 의 경로(`PATH_CONTENT`)는 `CONTENT_RELS` 를 주어 **따로 잰다** —
+    관계를 줄이면 가장 짧은 길이 더 길어질 수 있다. 단위 8천 개 · 닿는 쌍 2천 5백만의 빽빽한 합성 그래프에서 3.4초였다(묶음이 바뀔 때 한 번 잰다).
+    """
+    back: dict[str, list[str]] = defaultdict(list)
+    for e in edges:
+        if rels is None or e.rel in rels:
+            back[e.dst].append(e.src)
+    for child, parent in parts:
+        back[child].append(parent)
+    best = 1
+    for start in list(back):
+        dist = {start: 0}
+        dq: deque[str] = deque([start])
+        far = 0
+        while dq:
+            n = dq.popleft()
+            far = dist[n]                        # 너비 우선이라 마지막에 꺼낸 것이 가장 멀다
+            for m in back.get(n, ()):
+                if m not in dist:
+                    dist[m] = far + 1
+                    dq.append(m)
+        best = max(best, far)
+    return best
+
+
+def same_topic(added: Iterable[tuple], parts: Iterable[tuple[str, str]], topics: Iterable[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """둘 자리 후보(주제) — 신설 단위마다, 그 단위나 윗단위에 적힌 주제와 같은 주제가 적힌 단위. (변경, 신설 단위, 단위).
+
+    added = `added` 질의의 줄(변경, 신설 단위, …), topics = `topics` 질의의 줄(단위, 주제). 주제는 조나 매뉴얼의 큰 번호에 적히고
+    신설 단위는 그 아래의 항 · 호일 때가 많아 윗단위로 올라가며 맞춘다. 외부 문서의 단위도 온다 — 내부 것만 남기기는 `internal_rows`.
+    질의로 묻지 않는 까닭은 `di_queries` 머리말에 있다.
+    """
+    up = dict(parts)
+    of_unit: dict[str, set[str]] = defaultdict(set)
+    of_topic: dict[str, set[str]] = defaultdict(set)
+    for x, tp in topics:
+        of_unit[x].add(tp)
+        of_topic[tp].add(x)
+    out: set[tuple[str, str, str]] = set()
+    for c, t, *_ in added:
+        n, seen = t, set()
+        while n is not None and n not in seen:
+            seen.add(n)
+            out.update((c, t, x) for tp in of_unit.get(n, ()) for x in of_topic[tp])
+            n = up.get(n)
+    return sorted(out)
+
+
+def added_bases(added: Iterable[tuple[str, str, str]], basis: Iterable[tuple[str, str, str, str]],
+                parts: Iterable[tuple[str, str]]) -> list[tuple[str, str, str, str]]:
+    """신설 단위가 고친 것(설계 5.1 의 다섯째 규칙)의 재료 — (변경, 그 근거를 적은 신설 단위, 관계, 이미 있던 단위).
+
+    새로 생긴 단위가 이미 있던 단위에 스스로 기대면(「제3항에 따라」 · 「제1항에도 불구하고」 · 준용 · 인용) 그 단위에 기대던 조문은 새 조문을
+    모르고 쓰인 것이다 — 새 조문과는 형제라 경로 질의에는 나오지 않는다. 여기서 나온 단위마다 `classify(…, include_below=True)` 나
+    `impact_of` · `below_of` 로 그것에 기대던 조문을 찾아, 경로로 찾은 영향과 따로 묶어 싣는다(어느 새 단위가 어떤 관계로 가리켰는지와 함께).
+    윗단위도 **같은 개정에서** 새로 생겼으면 그 윗단위가 적은 근거를 물려받는다(새 항 아래의 새 호 · 목). 윗단위가 이미 있던 단위면 물려받지
+    않는다 — 그 윗단위에 기대던 것은 경로 질의가 준다. 근거가 같은 개정에서 생긴 단위이면 뺀다(그것에 기대던 조문은 없다).
+    added = `added` 질의의 줄(변경, 신설 단위, 개정), basis = `added_basis` 질의의 줄(변경, 신설 단위, 관계, 근거).
+    """
+    up = dict(parts)
+    rows = list(added)
+    new_in: dict[str, set[str]] = defaultdict(set)
+    for _, t, rev in rows:
+        new_in[rev].add(t)
+    own: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for _, t, rel, y in basis:
+        own[t].append((rel, y))
+    out: set[tuple[str, str, str, str]] = set()
+    for c, t, rev in rows:
+        n, seen = t, set()
+        while n is not None and n in new_in[rev] and n not in seen:
+            seen.add(n)
+            out.update((c, n, rel, y) for rel, y in own.get(n, ()) if y not in new_in[rev])
+            n = up.get(n)
+    return sorted(out)
+
+
 def descendants(node: str, parts: Iterable[tuple[str, str]]) -> list[str]:
     """그 단위의 아랫단위 전부(자신은 빼고)."""
     kids: dict[str, list[str]] = defaultdict(list)

@@ -33,23 +33,26 @@ pytestmark = [pytest.mark.integration,
 SP = G.TEST_SPACE
 
 # ── 표본의 정답표 ────────────────────────────────────────────────────────────
-# 변경마다 영향 받는 내부 단위(조와 그 아래 항 · 호까지). 여기 없는 변경(c3 · c4 · c6 · c8)은 0건이다
+# 변경마다 영향 받는 내부 단위(조와 그 아래 항 · 호까지). 여기 없는 변경(c3 · c4 · c6 · c8)은 0건이다.
+# M02_n15 는 지침 제5조가 정한 내부 용어(「디지털 채널」)를 쓴다 — 그 정의에 기대어, 제5조가 닿는 곳(내부통제기준을 거쳐 표준기준 제12조)에 함께 닿는다
 IMPACT = {
-    "c1": {"G03_a5", "R01_a31", "R01_a31_p1"},                                   # 새 항 — 조 전체를 근거로 삼은 조문만(제2항만 근거로 삼은 R01_a31_p2 는 아니다)
+    "c1": {"G03_a5", "M02_n15", "R01_a31", "R01_a31_p1"},                        # 새 항 — 조 전체를 근거로 삼은 조문만(제2항만 근거로 삼은 R01_a31_p2 는 아니다)
     "c2": {"M01_n20", "M01_n20-2", "R01_a52", "R01_a52_i2", "R01_a52_i2_s1"},    # 번호 이동 — 인용한 호의 아래 목까지
     "c5": {"F04_xf1", "G03_a11", "G03_a5", "G03_a7", "G03_a7_p1", "M02_n12", "M02_n12-1", "M02_n15", "R01_a31", "R01_a31_p1"},    # 수치 — 서식까지 세 단계
     "c7": {"G02_a4", "G02_a4_p1", "G02_a6", "M01_n20", "M01_n20-2", "R01_a40", "R01_a40_p1", "R01_a40_p2", "R01_a40_p2_i1"},       # 정의 — 내부 이름만 쓰는 조문까지
     "c9": {"G03_a5", "M02_n15", "R01_a31", "R01_a31_p1"},
-    "c10": {"G03_a5", "R01_a31", "R01_a31_p1", "R01_a31_p2"},
+    "c10": {"G03_a5", "M02_n15", "R01_a31", "R01_a31_p1", "R01_a31_p2"},
     "c11": {"G02_a8", "G02_a8_p1"},
     "c12": {"G02_a5", "G02_a5_i1", "G02_a5_i2", "G02_a5_i2_s1", "G02_a8", "G02_a8_p1", "M01_n22"},      # 삭제된 호 — 그 호에 기대던 조의 각 호와 목, 그 호를 가리킨 매뉴얼까지
-    "c13": {"G03_a5", "R01_a31", "R01_a31_p1"},
-    "c14": {"G03_a5", "G03_a9", "G03_a9_p1", "M02_n20", "M02_n20-1", "R01_a31", "R01_a31_p1", "R01_a31_p2"},
+    "c13": {"G03_a5", "M02_n15", "R01_a31", "R01_a31_p1"},
+    "c14": {"G03_a5", "G03_a9", "G03_a9_p1", "M02_n15", "M02_n20", "M02_n20-1", "R01_a31", "R01_a31_p1", "R01_a31_p2"},
 }
 CITED_ONLY = {"c2": {"R01_a52", "R01_a52_i2", "R01_a52_i2_s1"}, "c5": {"G03_a5", "R01_a31", "R01_a31_p1"}}       # 등급 「확인」 — 인용을 거쳐야만 닿는다
 BELOW = {"c11": {"G02_a5", "G02_a5_i1", "G02_a5_i2", "G02_a5_i2_s1", "M01_n22"}}                                # 본문이 바뀐 단위의 아랫단위(호)에 기대는 것
-NEEDS_LLM = {"c5": {"F04_xf1", "G03_a11", "G03_a7", "G03_a7_p1", "M02_n12", "M02_n12-1", "M02_n15"}, "c11": {"G02_a8", "G02_a8_p1"},
-             "c12": {"G02_a8", "G02_a8_p1"}, "c14": {"M02_n20", "M02_n20-1", "R01_a31_p2"}}      # LLM 이 읽어 낸 관계를 거쳐야만 닿는다
+# LLM 이 읽어 낸 관계를 거쳐야만 닿는다. M02_n15 는 c5 에 두 길로 닿는다 — 준용과 이행(LLM)으로 세 걸음, 내부 용어의 정의와 인용(글에 적힌 것만)으로
+# 네 걸음. 적힌 길이 있어 여기에는 없다(등급은 LLM 을 거친 길이 정한 「반영」, 적힌 길만으로는 「확인」)
+NEEDS_LLM = {"c5": {"F04_xf1", "G03_a11", "G03_a7", "G03_a7_p1", "M02_n12", "M02_n12-1"}, "c11": {"G02_a8", "G02_a8_p1"},
+             "c12": {"G02_a8", "G02_a8_p1"}, "c14": {"M02_n20", "M02_n20-1", "R01_a31_p2"}}
 # 윗단위의 관계를 물려받아 닿은 것 — 내용(c11 · c12, 목은 호가 물려받은 것을 다시 물려받는다) · 인용(c2 의 목) · 정의(c7)
 INHERITED = {"c2": {"M01_n20-2", "R01_a52_i2_s1"}, "c7": {"R01_a40_p2_i1"}, "c11": {"G02_a5_i1", "G02_a5_i2", "G02_a5_i2_s1"},
              "c12": {"G02_a5_i1", "G02_a5_i2", "G02_a5_i2_s1"}}
@@ -61,6 +64,13 @@ C5_HOPS = {"G03_a7": 1, "G03_a7_p1": 1, "G03_a11": 2, "M02_n12": 2, "M02_n12-1":
 LLM_EDGES = {("M01_n20-2", "implements", "G02_a4_p1"), ("M02_n12-1", "implements", "G03_a7_p1"), ("G02_a8_p1", "fulfills", "XS_a20_p2"),
              ("G03_a7_p1", "fulfills", "XB_a2-10_p1"), ("M02_n12-1", "fulfills", "G03_a7_p1"), ("M02_n20-1", "fulfills", "G03_a9_p1"),
              ("R01_a31_p2", "fulfills", "XS_a12_p3")}
+# 신설 단위가 고친 것 — 새 단위가 스스로 기대는 이미 있던 단위(변경 층). 그 단위에 기대던 조문은 새 단위와 형제라 경로 질의에는 없다
+ADDED_BASIS = [("d:c1", "d:XS_a12_p4", ":basedOn", "d:XS_a12_p2"), ("d:c3", "d:XS_a30_i4v2", ":cites", "d:XS_a20_p2")]
+# 질의마다의 줄 수(거르기 전 — 외부 문서의 단위까지). 설계서 부록 A 의 표가 이 수를 적는다
+ROWS = {"impact": 77, "impact_content": 69, "impact_below": 9, "added_basis": 2, "direct": 24, "term_users": 9, "term_adopters": 2, "term_renamed": 3,
+        "value_check": 9, "value_impact": 5, "deferred": 1, "gap": 1, "covered": 7, "place_same_article": 7, "scope_stated": 8, "scope_pairs": 34,
+        "owners": 37, "approvals": 7, "responsible": 2, "renumbered_cited": 2, "inconsistent": 2, "effective": 14, "special": 3, "company_scopes": 5,
+        "changes": 14, "added": 5, "aspects": 13, "internal_units": 37, "units": 67, "labels": 249, "leaf_edges": 44, "parts": 37, "topics": 6}
 TWO_WAYS = ("G03_a9_p1", "fulfills", "XS_a12_p3")      # 같은 두 조문의 요건이 한 쌍은 규칙으로, 한 쌍은 LLM 으로 이어졌다 — DB 가 어느 근거를 적을지는 정해져 있지 않다
 # 열 걸음보다 긴 사슬 — 경로 질의는 깊이 옵션이 없으면 열 걸음에서 **말없이 잘린다**. 조 13개가 차례로 다음 조에 근거하게 더해 두고 끝에서 묻는다
 DEEP = [f"G03_k{k:02d}" for k in range(1, 14)]
@@ -126,6 +136,16 @@ async def _snapshot() -> dict:
             snap["q"] = {key: G.tuples(await G.select(conn, SP, q.sparql, layers=q.layers)) for key, q in Q.QUERIES.items()}
             proofs = await G.load_proofs(conn, SP)
             snap["edges"], snap["parts"] = await G.edges(conn, SP, proofs)
+            # 경로가 든 질의를 그래프에서 잰 깊이로 다시 묻는다 — 한도 없이 물은 답(위)과 같아야 한다
+            depth = {"all": P.path_depth(snap["edges"], snap["parts"]), "content": P.path_depth(snap["edges"], snap["parts"], rels=P.CONTENT_RELS)}
+            snap["depths"] = depth
+            snap["bounded"] = {q.key: G.tuples(await G.select(conn, SP, q.sparql, layers=q.layers, depth=depth[q.path]))
+                               for q in Q.QUERIES.values() if q.path}
+            snap["basis_db"] = {}                                   # 신설 단위가 기대는 단위마다 — 그것에 기대던 것(단위 자신 · 아랫단위)을 DB 의 질의로
+            for _, _, _, y in P.added_bases(snap["q"]["added"], snap["q"]["added_basis"], snap["parts"]):
+                own = G.tuples(await G.select(conn, SP, Q.impact_of(SP.iri(_n(y))), depth=depth["all"]))
+                below = G.tuples(await G.select(conn, SP, Q.below_of(SP.iri(_n(y))), depth=depth["all"]))
+                snap["basis_db"][y] = ({x for (x,) in own}, {x for (x,) in below})
             snap["rules"] = proofs.rules()
             snap["unresolved"] = proofs.unresolved()
             snap["proof_loops"] = proofs.loops()
@@ -203,6 +223,9 @@ async def _snapshot() -> dict:
             snap["edges2"], snap["parts2"] = await G.edges(conn, SP, await G.load_proofs(conn, SP))
         finally:
             await conn.close()
+        snap["deep_depth"] = P.path_depth(snap["edges2"], snap["parts2"])
+        snap["deep_measured"] = await _ask(Q.impact_of(SP.iri(DEEP[-1])), depth=snap["deep_depth"])
+        snap["deep_one_short"] = await _ask(Q.impact_of(SP.iri(DEEP[-1])), depth=snap["deep_depth"] - 1)
         snap["nothing_to_do"] = await G.extend(SP, {})
         # 추론 호출이 제한 시간에 걸려 취소됐다고 한다 — 끝나지 못한 추론 그래프가 남는다. 마무리가 그것을 지우고 처음부터 다시 해야 한다
         conn = await connect_standalone(call_timeout_ms=300_000)
@@ -410,8 +433,55 @@ class TestImpact:
         assert {_n(n): i.hops for n, i in imp.items()} == {name: len(DEEP) - 1 - k for k, name in enumerate(DEEP[:-1])}
         assert max(i.hops for i in imp.values()) == 12
 
+    def test_the_measured_depth_gives_the_same_answer_as_no_limit(self, di):
+        """경로 질의에 그래프에서 잰 깊이를 주면 한도 없이 물은 것과 답이 같다 — 그리고 하나 적게 주면 가장 먼 노드가 **말없이** 빠진다.
+
+        한도 없음(CONNECT BY)은 서로 인용이 촘촘한 묶음에서 느리다(단위 1,300개의 묶음에서 영향 질의 하나가 21초, 잰 깊이로는 0.1초).
+        깊이는 재서 준다(`di_paths.path_depth`) — 어림한 값을 주면 틀린 답이 오류 없이 온다.
+        """
+        assert set(di["bounded"]) == {"impact", "impact_content", "impact_below"}
+        for key, rows in di["bounded"].items():
+            assert rows == di["q"][key] and rows, key
+        assert di["depths"] == {"all": 5, "content": 5}                       # 표본에서 가장 먼 두 단위 사이의 걸음 수(기대는 걸음 + 내려가는 걸음)
+        assert di["deep_depth"] == 12                                         # 열두 걸음짜리 사슬이 가장 멀다
+        assert di["deep_measured"] == di["deep"]
+        assert {_n(x) for (x,) in di["deep_one_short"]} == set(DEEP[1:-1])    # 열한 걸음까지만 — 맨 끝 조가 빠졌다(오류도 경고도 없다)
+
+    def test_what_a_new_unit_amends(self, di):
+        """신설 단위가 고친 것(설계 5.1 의 다섯째 규칙) — 새 단위가 스스로 기대는, 이미 있던 단위에 기대던 조문.
+
+        새 항(제12조제4항)은 제2항을 근거로 삼았다. 제2항에만 기대던 내부 조문은 새 항과 형제라 경로 질의에는 나오지 않는다 —
+        새 항이 적은 관계(변경 층)를 묻고, 그 단위에 기대던 조문을 경로 풀기로 잇는다. DB 의 질의로 이어도 같다.
+        """
+        q, internal = di["q"], _internal(di)
+        assert q["added_basis"] == ADDED_BASIS
+        assert {(_n(c), _n(t)) for c, t, _ in q["added"]} == {("c1", "XS_a12_p4"), ("c3", "XS_a30_i4v2"), ("c4", "XS_a2_i7"), ("c6", "XB_a2-8b2_p2"),
+                                                              ("c8", "XS_a20b2")}
+        bases = P.added_bases(q["added"], q["added_basis"], di["parts"])
+        assert bases == ADDED_BASIS                                           # 표본에는 새 단위 아래의 새 단위가 없다 — 물려받는 근거가 없다
+        found = {}
+        for c, _, _, y in bases:
+            imp = P.classify(y, di["edges"], di["parts"], include_below=True)
+            found[_n(c)] = {_n(n) for n in imp if n in internal}
+            own_db, below_db = di["basis_db"][y]
+            assert own_db == {n for n, i in imp.items() if not i.below}, y    # 그 단위에 기대던 것(윗단위까지) — DB 의 경로 질의와 같다
+            assert own_db | (below_db - {y, *P.descendants(y, di["parts"])}) == set(imp), y
+        assert found["c1"] - IMPACT["c1"] == {"R01_a31_p2"}                   # 제2항만 근거로 삼은 조문 — 경로 영향에는 없던 것
+        assert found["c1"] == IMPACT["c10"]                                   # 제2항이 바뀐 변경(c10)의 영향과 같다
+        assert "c3" not in IMPACT and found["c3"] == IMPACT["c11"] | BELOW["c11"]     # 새 호가 가리킨 제20조제2항 — 그 항과 아래 호에 기대던 것
+
 
 # ── 경로와 근거 ──────────────────────────────────────────────────────────────
+class TestRows:
+    def test_every_query_returns_what_the_design_doc_says(self, di):
+        """질의 33개가 모두 돌고, 줄 수가 설계서 부록 A 에 적힌 것과 같다(내부 것만 남기기 전의 수)."""
+        assert set(ROWS) == set(Q.QUERIES)
+        assert {key: len(rows) for key, rows in di["q"].items()} == ROWS
+        internal = _internal(di)
+        kept = {key: len(P.internal_rows(di["q"][key], internal)) for key in ("impact", "impact_content", "direct", "term_users", "term_renamed", "renumbered_cited")}
+        assert kept == {"impact": 59, "impact_content": 53, "direct": 19, "term_users": 7, "term_renamed": 2, "renumbered_cited": 2}
+
+
 class TestPaths:
     def changes(self, di):
         return [(_n(c), t) for c, t, _ in di["q"]["changes"]]
@@ -445,6 +515,8 @@ class TestPaths:
                                                                              ("fulfills", "XB_a2-10_p1", True)]
                 assert form.grade == P.GRADE_CONTENT and form.written_grade is None
                 assert imp["G03_a5"].grade == P.GRADE_CITED and imp["G03_a5"].written_grade == P.GRADE_CITED
+                both = imp["M02_n15"]                                   # 두 길로 닿는다 — 준용 · 이행(LLM)으로는 「반영」, 글에 적힌 정의 · 인용만으로는 「확인」
+                assert both.grade == P.GRADE_CONTENT and both.written_grade == P.GRADE_CITED and not both.needs_llm
             if c == "c11":
                 assert {n for n, i in imp.items() if i.below} == BELOW[c]
             seen_llm[c] = {n for n, i in imp.items() if i.needs_llm}
@@ -454,16 +526,22 @@ class TestPaths:
 
     def test_one_step_relations(self, di):
         edges = {(_n(e.src), e.rel, _n(e.dst)): e for e in di["edges"]}
-        assert len(edges) == len(di["edges"]) == 41
+        assert len(edges) == len(di["edges"]) == 42
         by_origin: dict[str, int] = {}
         for e in edges.values():
             by_origin[e.origin] = by_origin.get(e.origin, 0) + 1
-        assert by_origin == {"REL": 16, "LLM": 2, "INF": 23}             # 추론: 요건 이행 6 · 정의 의존 10 · 물려받은 것 7
+        assert by_origin == {"REL": 16, "LLM": 2, "INF": 24}             # 추론: 요건 이행 6 · 정의 의존 11 · 물려받은 것 7
+        made = edges[("M02_n15", "dependsOnDefinition", "G03_a5")]       # 매뉴얼이 지침의 내부 용어를 쓴다 — 그 정의에 기댄다(글에 적힌 것만으로)
+        assert (made.origin, made.via_llm, made.rule) == ("INF", False, "CHAIN")
         assert {k for k, e in edges.items() if e.via_llm} - {TWO_WAYS} == LLM_EDGES
         assert all(e.rule == "CHAIN" for e in edges.values() if e.origin == "INF")
         assert ("G03_a9_p1", "basedOn", "XS_a12_p3") in edges and not edges[("G03_a9_p1", "basedOn", "XS_a12_p3")].via_llm
         assert set(di["parts"]) >= {("d:XS_a12_p4", "d:XS_a12"), ("d:R01_a31_p1", "d:R01_a31")}       # 변경 층의 새 단위도 든다
-        assert {(_n(x), p[1:], _n(y)) for x, p, y in di["q"]["leaf_edges"]} == set(edges)             # SQL 로 읽은 것 = SPARQL 로 읽은 것
+        # SQL 로 읽은 것 = SPARQL 로 읽은 것. 다만 묶음에 묻는 SPARQL 은 신설 단위가 적은 관계(변경 층)도 준다 — 경로에는 들지 않는 것이다
+        # (추론이 올리지 않는다. 새 단위에 기대던 조문은 없고, 새 단위가 기대는 단위는 `added_basis` 로 따로 본다)
+        asked = {(_n(x), p[1:], _n(y)) for x, p, y in di["q"]["leaf_edges"]}
+        new_units = {(_n(t), p[1:], _n(y)) for _, t, p, y in ADDED_BASIS}
+        assert asked - new_units == set(edges) and new_units <= asked and not new_units & set(edges)
 
     def test_every_premise_of_every_proof_is_found(self, di):
         """근거가 쓴 사실은 모두 추론 그래프 아니면 층 그래프에 있다. 사실을 더한 만큼만 추론한 묶음에서는 적힌 사실의 여럿이 근거에
@@ -502,7 +580,12 @@ class TestAnswers:
     def test_terms(self, di):
         users = {(_n(c), _n(x), _n(own)) for c, x, own, _ in P.internal_rows(di["q"]["term_users"], _internal(di))}
         assert users == {("c7", "R01_a40_p1", "T_equity"), ("c7", "R01_a40_p2", "T_restricted"), ("c7", "G02_a4_p1", "T_restricted"),
-                         ("c7", "M01_n20-2", "T_restricted"), ("c9", "G03_a5", "T_ad"), ("c9", "M02_n15", "T_ad")}
+                         ("c7", "M01_n20-2", "T_restricted"), ("c9", "G03_a5", "T_ad"), ("c9", "M02_n15", "T_ad"),
+                         ("c4", "M02_n15", "T_digital")}                              # 새 용어 — 그것과 같은 내부 용어를 쓰는 조문(매뉴얼에는 내부 이름만 나온다)
+        assert ("d:c4", "d:XS_a12_p4", "d:T_online", "d:T_online") in di["q"]["term_users"]    # 새 용어를 쓴 새 항(외부 · 변경 층)
+        # 바뀌거나 새로 생긴 용어를 받는 내부 용어와 그 정의가 적힌 단위 — 뜻을 맞춰 볼 자리다. 새 용어는 변경 층의 연결(`covered`)로 닿는다
+        adopters = {(_n(c), _n(x), _n(own), _n(term)) for c, x, own, term in di["q"]["term_adopters"]}
+        assert adopters == {("c7", "R01_a40_p1", "T_restricted", "T_equity"), ("c4", "G03_a5", "T_digital", "T_online")}
         renamed = di["q"]["term_renamed"]                                             # 옛 이름을 쓴 단위 전부 — 외부 문서의 것도 온다
         assert P.internal_rows(renamed, _internal(di)) == [("d:c9", "d:G03_a5", "투자광고", "투자광고등"), ("d:c9", "d:M02_n15", "투자광고", "투자광고등")]
         assert ("d:c9", "d:XS_a12_p1", "투자광고", "투자광고등") in renamed
@@ -512,22 +595,39 @@ class TestAnswers:
         raw = di["q"]["value_check"]                                                  # 요건이 받는 요건 전부 — 매뉴얼이 지침의 요건을 받는 줄도 온다
         assert ("d:ir_sched", "d:ir_review") in {(r[0], r[3]) for r in raw} and len(P.external_rows(raw, internal, at=8)) < len(raw)
         now = {_n(r[0]): (r[1], r[4], r[7]) for r in P.external_rows(raw, internal, at=8)}      # 외부 문서에 적힌 요건까지 따라간 것만
-        assert now == {"ir_review": ("3", "3", "맞음"), "ir_sched": ("3", "3", "맞음"), "ir_keep": ("10", "5", "더 엄격(유지 가능)"),
-                       "ir_keep2": ("3", "5", "고쳐야 함"), "ir_keep_e": ("5", "5", "맞음"), "ir_report": ("5", "10", "단위가 달라 사람 확인")}
+        assert now == {"ir_review": ("3", "3", "맞음"), "ir_copy": ("3", "3", "맞음"), "ir_sched": ("5", "3", "더 엄격(유지 가능)"),
+                       "ir_keep": ("10", "5", "더 엄격(유지 가능)"), "ir_keep2": ("3", "5", "고쳐야 함"), "ir_keep_e": ("5", "5", "맞음"),
+                       "ir_report": ("5", "10", "단위가 달라 사람 확인")}
         after = {(_n(r[0]), _n(r[1])): (_n(r[2]), r[3], r[6], r[9]) for r in di["q"]["value_impact"]}
-        assert after == {("c5", "ir_review"): ("G03_a7_p1", "3", "7", "고쳐야 함"), ("c5", "ir_sched"): ("M02_n12-1", "3", "7", "고쳐야 함"),
+        assert after == {("c5", "ir_review"): ("G03_a7_p1", "3", "7", "고쳐야 함"), ("c5", "ir_copy"): ("G03_a7_p1", "3", "7", "고쳐야 함"),
+                         ("c5", "ir_sched"): ("M02_n12-1", "5", "7", "고쳐야 함"),
                          ("c14", "ir_keep"): ("G03_a9_p1", "10", "7", "더 엄격(유지 가능)"), ("c14", "ir_keep2"): ("M02_n20-1", "3", "7", "고쳐야 함")}
         assert di["q"]["deferred"] == [("d:c14", "d:ir_def", "d:R01_a31_p2", "d:er_keep")]
-        assert P.external_rows(di["q"]["inconsistent"], internal, at=5) == [("d:er_keep", "d:ir_keep2", "3", "d:ir_keep", "10", "d:XS_a12_p3")]
+        # 내부 불일치는 같은 종류의 요건끼리만 — 지침의 신청 기한(3)과 매뉴얼의 심의 기간(5)은 같은 종류라 나오고,
+        # 옮겨 적은 협회의 통보 기한(3)은 같은 외부 요건을 받지만 종류가 달라 매뉴얼의 5 와 견주지 않는다
+        odd = P.external_rows(di["q"]["inconsistent"], internal, at=5)
+        assert odd == [("d:er_keep", "d:ir_keep2", "3", "d:ir_keep", "10", "d:XS_a12_p3"),
+                       ("d:er_review", "d:ir_review", "3", "d:ir_sched", "5", "d:XB_a2-10_p1")]
+        assert not [r for r in di["q"]["inconsistent"] if "d:ir_copy" in r]
 
     def test_gap_and_where_to_put_it(self, di):
         assert di["q"]["gap"] == [("d:c6", "d:er_check", "d:XB_a2-8b2_p2")]          # 새 의무를 받는 내부 요건이 없다(c1 의 새 의무는 이미 받고 있다)
+        # 공백의 반대쪽 — 바뀌거나 새로 생긴 요건을 이미 받는 내부 요건과 그 자리. 새 의무(c1)는 지침 제5조가, 값이 바뀐 요건은 그것을 받는 요건 모두가 온다.
+        # 값을 외부에 맡긴 요건(ir_def)도 받는 것이다(`defersTo` 는 `implementsRequirement` 의 하위 관계 — 추론이 올린다)
+        covered = {(_n(c), _n(ir), _n(x)) for c, ir, x, _ in di["q"]["covered"]}
+        assert covered == {("c1", "ir_online", "G03_a5"), ("c5", "ir_review", "G03_a7_p1"), ("c5", "ir_copy", "G03_a7_p1"),
+                           ("c5", "ir_sched", "M02_n12-1"), ("c14", "ir_keep", "G03_a9_p1"), ("c14", "ir_keep2", "M02_n20-1"),
+                           ("c14", "ir_def", "R01_a31_p2")}
+        assert not [r for r in di["q"]["covered"] if r[0] == "d:c6"]                 # 공백인 변경은 여기에 없다
         internal = _internal(di)
         same_article = {(_n(c), _n(x), _n(u)) for c, _, x, u in P.internal_rows(di["q"]["place_same_article"], internal, at=2)}
         assert same_article == {("c1", "G03_a9_p1", "XS_a12_p3"), ("c1", "R01_a31_p1", "XS_a12"), ("c1", "R01_a31_p2", "XS_a12_p2"),
                                 ("c1", "R01_a31_p2", "XS_a12_p3"), ("c3", "M01_n20", "XS_a30_i4"), ("c3", "R01_a52_i2", "XS_a30_i4")}
-        same_topic = _by_change([(c, x) for c, _, x in P.internal_rows(di["q"]["place_same_topic"], internal, at=2)])
+        # 주제가 같은 단위는 질의가 아니라 앱이 맞춘다(주제는 조에 적히고 새 단위는 그 아래 항이다 — 윗단위로 올라가며)
+        rows = P.same_topic(di["q"]["added"], di["parts"], di["q"]["topics"])
+        same_topic = _by_change([(c, x) for c, _, x in P.internal_rows(rows, internal, at=2)])
         assert same_topic == {"c1": {"G03_a5", "G09_a14", "M02_n12", "R01_a31"}, "c6": {"G03_a5", "G09_a14", "M02_n12", "R01_a31"}}
+        assert ("d:c1", "d:XS_a12_p4", "d:XS_a12") in rows                           # 주제가 적힌 윗단위 자신(외부)도 온다 — 내부 것만 남긴다
 
     def test_scope(self, di):
         """범위의 계층과 서로소는 추론이 주고, 단위가 따르는 범위와 판정은 앱이 한다(가까운 것이 이긴다 · 모든 짝이 서로소일 때만 뺀다)."""
@@ -593,7 +693,7 @@ class TestLayers:
         internal = _internal(di)
         assert _layer_counts(one)["CHG"] == 11 and one["inferred"] == di["built"]["inferred"] and one["ready"]
         assert _by_change(P.internal_rows(di["chg_one_impact"], internal)) == {"c5": IMPACT["c5"]}
-        assert {(_n(r[1]), r[9]) for r in di["chg_one_value"]} == {("ir_review", "고쳐야 함"), ("ir_sched", "고쳐야 함")}
+        assert {(_n(r[1]), r[9]) for r in di["chg_one_value"]} == {("ir_review", "고쳐야 함"), ("ir_sched", "고쳐야 함"), ("ir_copy", "고쳐야 함")}
         assert _layer_counts(back) == _layer_counts(di["built"]) and back["inferred"] == di["built"]["inferred"]
         assert _by_change(P.internal_rows(di["chg_back_impact"], internal)) == IMPACT
 
@@ -601,8 +701,8 @@ class TestLayers:
         """지우고 넣기는 한 트랜잭션의 DML 이다(그래프를 비우는 DDL 은 질의의 커서를 모두 무효로 만든다). 통계는 열 배 넘게 어긋났을 때만 다시 모은다."""
         full = di["facts"]["CHG"]
         assert G.stats_off(full, 11) and G.stats_off(11, full) and not G.stats_off(full, full)
-        assert _keys(di["chg_one"]) == ["clear:CHG", "insert:CHG", "stats:CHG"]          # 130줄로 모은 통계 → 11줄
-        assert _keys(di["chg_back"]) == ["clear:CHG", "insert:CHG", "stats:CHG"]         # 11줄 → 130줄
+        assert _keys(di["chg_one"]) == ["clear:CHG", "insert:CHG", "stats:CHG"]          # 139줄로 모은 통계 → 11줄
+        assert _keys(di["chg_back"]) == ["clear:CHG", "insert:CHG", "stats:CHG"]         # 11줄 → 139줄
         assert _keys(di["chg_same"]) == ["clear:CHG", "insert:CHG"] and di["chg_same"]["ready"]
         assert "DELETE FROM" in di["chg_same"]["steps"][0]["sql"] and _layer_counts(di["chg_same"]) == _layer_counts(di["built"])
 
