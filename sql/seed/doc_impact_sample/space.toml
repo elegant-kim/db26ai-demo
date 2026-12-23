@@ -26,9 +26,11 @@ label = "투자일임업"
 broader = "sc_FinInvest"
 [scope.sc_PublicFund]
 label = "공모펀드"
+aliases = ["공모집합투자기구"]                  # 글에서 쓰는 다른 이름 — 규칙으로 뽑을 때 사전으로 쓴다
 broader = "sc_CIS"
 [scope.sc_PrivateFund]
 label = "사모펀드"
+aliases = ["사모집합투자기구"]                  # 글에서 쓰는 다른 이름 — 규칙으로 뽑을 때 사전으로 쓴다
 broader = "sc_CIS"
 
 [org.U_comp]

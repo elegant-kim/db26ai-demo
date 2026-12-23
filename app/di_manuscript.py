@@ -50,7 +50,7 @@
       개정판에서만: `@was 옛 자리` · `@new`(같은 자리의 옛 조문과 다른 새 조문) · `@aspect 성격…` · `@effective 날짜 [for 범위]`
   · `//` 로 시작하는 줄은 원고의 주석이다(글에도 정답에도 들지 않는다).
 
-묶음 설정 `space.toml`(원고 폴더에 하나): `disjoint`(서로소인 범위의 짝) · `[company]`(key · label · licenses) · `[scope.X]`(label · broader) ·
+묶음 설정 `space.toml`(원고 폴더에 하나): `disjoint`(서로소인 범위의 짝) · `[company]`(key · label · licenses) · `[scope.X]`(label · broader · aliases — 글에서 쓰는 다른 이름, 규칙으로 뽑을 때의 사전 `di_extract.names_of`) ·
 `[org.X]`(label) · `[role.X]`(label · member_of) · `[topic.X]`(label · broader) · `[approval]`(문서 종류 = 승인 기구).
 
 판과 정체성(설계 4.3): 조문의 정체성은 번호가 아니다. 첫 판의 자리가 이름이 되고, 뒤 판에서 번호가 밀린 단위는 `@was` 로 앞 판의 자리를 적는다
