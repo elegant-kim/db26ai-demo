@@ -6,7 +6,9 @@ DB 테스트는 **테스트 전용 문서 세트 `pytest_store`** 만 만들고 
 지키는 것: ① 표본 원고에서 추출한 것을 넣고 다시 읽으면 똑같다(조문 트리 · 인용 · 용어 · 쓰임 · 요건 · 역할과 범위), 테이블의 글로 다시 추출해도 같다
 ② 두 번 넣어도 줄이 늘지 않고 용어와 요건의 번호가 그대로다 ③ 다시 추출해도 LLM · 사람이 넣은 것은 남고, 사람이 뺀 것은 되살아나지 않는다
 ④ 조문 ID 는 비교를 저장해야 정해지고(aligned), 저장한 ID 와 변경 이벤트를 읽으면 똑같다. 다시 비교해도 사람이 넣은 시행일과 LLM 이 고친 이벤트가 남는다
-⑤ 같은 버전을 두 번 올리면 거부, 다시 올리기는 그 버전만 갈아 끼운다 ⑥ 문서 세트를 지우면 아무것도 남지 않는다.
+⑤ 같은 버전을 두 번 올리면 거부, 다시 올리기는 그 버전만 갈아 끼운다 ⑥ 문서 세트를 지우면 아무것도 남지 않는다
+⑦ 그래프로 바꿀 재료(스냅숏)는 규칙 층만 있으면 추출한 것에서 바로 만든 것과 같고, LLM · 사람이 넣은 것은 제 층을 달고 온다. 그래프의 상태는 만드는 동안
+다른 쪽이 못 들어오게 막고, 만드는 사이에 테이블이 바뀌었으면 「최신」 이라고 적지 않는다(그래프 없이 본다 — 실제 반영은 `tests/test_di_sync.py`).
 """
 from __future__ import annotations
 
@@ -17,9 +19,11 @@ import pytest
 
 from app import di_diff as D
 from app import di_extract as X
+from app import di_mapping as M
 from app import di_split as S
 from app import di_store as T
 from app.database import connect_standalone
+from app.di_graph import Edge
 from app.di_manuscript import Corpus
 from app.di_pdftext import from_text
 
@@ -48,6 +52,91 @@ class TestPure:
 
 
 # ── 실제 DB ──────────────────────────────────────────────────────────────────
+async def _graph_side(conn, snap_of_rules: M.Snapshot) -> dict:
+    """⑦ 스냅숏과 그래프의 상태. 조문 ID 까지 정해진 문서 세트에서 돌고, 끝나면 테이블을 처음 그대로 돌려놓는다."""
+    out: dict = {}
+
+    async def one(sql, **b):
+        return (await T._rows(conn, sql, **b))[0]
+
+    async def refused(call) -> str:
+        try:
+            await call
+        except T.StoreError as e:
+            return str(e)
+        return ""
+
+    out["same"] = await T.read_snapshot(conn, KEY) == snap_of_rules
+    # LLM 과 사람이 더한 것 — 이행(사람) · 값이 없는 의무와 그것이 맡긴 값(LLM) · 확정한 역할(LLM) · 사람이 뺀 인용
+    at = "SELECT c.clause_id, c.doc_id FROM di_clause c JOIN di_doc d ON d.doc_id = c.doc_id WHERE d.space_key = :k AND d.doc_code = :c AND c.addr = :a ORDER BY d.version_label"
+    (m02, m02_doc), (g03, _) = await one(at, k=KEY, c="M02", a="n12-1"), await one(at, k=KEY, c="G03", a="a7_p1")
+    link = "INSERT INTO di_link (doc_id, src_clause_id, rel_type, dst_doc_code, dst_clause_id, cited_as, layer) VALUES (:d, :a, 'implements', 'G03', :b, '-', 'HUMAN')"
+    await T._run(conn, link, d=m02_doc, a=m02, b=g03)
+    await T._run(conn, "INSERT INTO di_req (doc_id, clause_id, req_key, kind, label, layer) VALUES (:d, :c, 'n12-1_x1', 'Duty', '광고 일정의 확보', 'LLM')", d=m02_doc, c=m02)
+    duty, other = await one("SELECT (SELECT q.req_id FROM di_req q WHERE q.doc_id = :d AND q.req_key = 'n12-1_x1'), (SELECT MIN(q.req_id) FROM di_req q WHERE q.clause_id = :g) "
+                            "FROM dual", d=m02_doc, g=g03)
+    await T._run(conn, "INSERT INTO di_req_link (req_id, rel_type, to_req_id, layer) VALUES (:a, 'defersTo', :b, 'LLM')", a=duty, b=other)
+    tag = await one("SELECT g.clause_id, g.tag_key, p.prov_key, d.doc_code, d.version_label FROM di_clause_tag g JOIN di_clause c ON c.clause_id = g.clause_id JOIN di_prov p ON p.prov_id = c.prov_id "
+                    "JOIN di_doc d ON d.doc_id = c.doc_id WHERE d.space_key = :k AND g.tag_kind = 'ROLE' ORDER BY g.clause_id, g.tag_key FETCH FIRST 1 ROW ONLY", k=KEY)
+    await T._run(conn, "UPDATE di_clause_tag SET confirmed = 1, layer = 'LLM' WHERE clause_id = :c AND tag_kind = 'ROLE' AND tag_key = :g", c=tag[0], g=tag[1])
+    gone = await one("SELECT l.link_id, d.doc_code, d.version_label, p.prov_key, l.rel_type FROM di_link l JOIN di_clause c ON c.clause_id = l.src_clause_id JOIN di_prov p ON p.prov_id = c.prov_id "
+                     "JOIN di_doc d ON d.doc_id = l.doc_id WHERE d.space_key = :k AND l.layer = 'RULE' AND l.rel_type = 'delegatedBy' ORDER BY l.link_id FETCH FIRST 1 ROW ONLY", k=KEY)
+    await T._run(conn, "UPDATE di_link SET active = 0 WHERE link_id = :i", i=gone[0])
+    snap = await T.read_snapshot(conn, KEY)
+    unit = lambda code, version, key: next(v for v in snap.series[code] if v.version == version).units[key]      # noqa: E731
+    m = snap.series["M02"][0]
+    out["human_link"] = M.Ref("implements", "G03", "a7_p1", "HUMAN") in m.units["n12-1"].refs
+    q = m.reqs["n12-1_x1"]
+    out["llm_req"] = (q.kind, q.value, q.label, q.layer, [(r.rel, r.doc, r.layer) for r in q.refs])
+    out["llm_tag"] = M.Ref("responsibleRole", "", tag[1], "LLM") in unit(tag[3], tag[4], tag[2]).refs
+    out["other_tags"] = sum(1 for vs in snap.series.values() for v in vs for u in v.units.values() for r in u.refs if not r.doc)      # 확정한 것은 하나뿐이다
+    out["removed_link"] = [r for r in unit(*gone[1:4]).refs if r.rel == gone[4]]
+    await conn.rollback()
+
+    # 그래프의 상태
+    first = await T.claim_graph(conn, KEY, 3600)
+    out["claimed"] = (first.status, (await T.graph_row(conn, KEY)).status)
+    out["claim_twice"] = await refused(T.claim_graph(conn, KEY, 3600))
+    out["claim_forced"] = (await T.claim_graph(conn, KEY, 3600, force=True)).status
+    await T._run(conn, "UPDATE di_space SET graph_started_at = graph_started_at - INTERVAL '2' HOUR WHERE space_key = :k", k=KEY)
+    out["claim_abandoned"] = (await T.claim_graph(conn, KEY, 3600)).running_for                       # 두 시간 전에 시작한 채로 남은 것은 이어받는다
+    snap = await T.read_snapshot(conn, KEY)
+    mapped = M.to_facts(snap)
+    edges = [Edge("d:A_a1", "cites", "d:B_a2", "REL", False), Edge("d:A_a1", "fulfills", "d:B_a3", "INF", True, "CHAIN")]
+    out["saved"] = await T.save_graph(conn, KEY, snap, mapped, edges, "v1", "메모")
+    await conn.commit()
+    row = await T.graph_row(conn, KEY)
+    out["row"] = (row.status, row.note, row.onto_version, bool(row.built_at), row.running_for)
+    out["edges"] = await T.read_edges(conn, KEY)
+    out["roles"] = await T.read_graph_roles(conn, KEY)
+    out["base_again"] = M.choose_versions(await T.read_snapshot(conn, KEY))[0]
+    # 만드는 사이에 테이블이 바뀌었다
+    await T.claim_graph(conn, KEY, 3600)
+    snap = await T.read_snapshot(conn, KEY)
+    await T._run(conn, "UPDATE di_req SET label = '바뀐 이름' WHERE req_id = (SELECT MIN(q.req_id) FROM di_req q JOIN di_doc d ON d.doc_id = q.doc_id WHERE d.space_key = :k)", k=KEY)
+    await conn.commit()
+    out["changed_meanwhile"] = await T.save_graph(conn, KEY, snap, mapped, [], "v1", "")
+    await conn.commit()
+    await T._run(conn, "UPDATE di_req SET label = NULL WHERE label = '바뀐 이름'")
+    # 최신인 그래프는 테이블을 고치면 낡는다. 실패는 까닭과 함께, 지우면 처음으로
+    await T._run(conn, "UPDATE di_space SET graph_status = 'READY' WHERE space_key = :k", k=KEY)
+    await T.touch(conn, KEY)
+    out["touched"] = (await T.graph_row(conn, KEY)).status
+    await conn.commit()
+    await T.fail_graph(conn, KEY, "추론에서 멈췄습니다")
+    row = await T.graph_row(conn, KEY)
+    out["failed"] = (row.status, row.note)
+    was = await T.read_graph_roles(conn, KEY)
+    await T.clear_graph(conn, KEY)
+    out["cleared"] = ((await T.graph_row(conn, KEY)).status, await T.read_edges(conn, KEY), await T.read_graph_roles(conn, KEY))
+    await T.keep_graph_roles(conn, KEY, was)                                       # 문서 세트를 통째로 다시 넣은 뒤 — 기준 버전을 이어 간다
+    out["kept"] = (await T.read_graph_roles(conn, KEY) == was, (await T.graph_row(conn, KEY)).status)
+    await T.clear_graph(conn, KEY)
+    await conn.commit()
+    out["no_such"] = await refused(T.touch(conn, "pytest_none"))
+    return out
+
+
 async def _scenario() -> dict:
     corpus = Corpus.load(str(SAMPLE))
     got, lib = X.extract_space(X.xdocs_of(corpus), roles=X.names_of(corpus.roles), scopes=X.names_of(corpus.scopes))
@@ -70,7 +159,7 @@ async def _scenario() -> dict:
         out["others_before"] = await others()
         await T.save_space(conn, KEY, PREFIX, "테스트", corpus.space)
         for k in sorted(got):
-            await T.put_doc(conn, KEY, got[k].doc, T.DocMeta(filename=f"{k[0]}.pdf"))
+            await T.put_doc(conn, KEY, got[k].doc, T.DocMeta(filename=f"{k[0]}.pdf", owner=corpus.doc(*k).owner, scopes=list(corpus.doc(*k).scopes)))
         await T.put_facts(conn, KEY, got, lib)
         await conn.commit()
 
@@ -118,6 +207,7 @@ async def _scenario() -> dict:
         await conn.commit()
         out["aligned"] = await T._rows(conn, aligned, k=KEY)
         out["diffs_back"] = await T.read_diffs(conn, KEY)
+        out["graph"] = await _graph_side(conn, M.from_extraction(KEY, corpus.space, got, lib, diffs, {k: (corpus.doc(*k).owner, tuple(corpus.doc(*k).scopes)) for k in got}))
         out["still_same"] = T.differences(got, await T.read_space(conn, KEY))
         out["prov_first"] = dict(await T._rows(conn, "SELECT prov_key, first_version FROM di_prov WHERE space_key = :k AND doc_code = 'XS'", k=KEY))
         out["old_new"] = await one("SELECT a.addr, b.addr, p.prov_key FROM di_change x JOIN di_prov p ON p.prov_id = x.prov_id JOIN di_clause a ON a.clause_id = x.old_clause_id "
@@ -129,6 +219,11 @@ async def _scenario() -> dict:
         was = dict(await T._rows(conn, rev_ids, k=KEY))
         await T.put_facts(conn, KEY, got, lib)                                    # 다시 추출하면 aligned = 0 으로 돌아간다
         out["aligned_after_facts"] = await T._rows(conn, "SELECT DISTINCT aligned FROM di_doc WHERE space_key = :k", k=KEY)
+        try:
+            await T.read_snapshot(conn, KEY)
+            out["loose"] = None
+        except T.StoreError as e:
+            out["loose"] = str(e)
         again = D.diff_space(got, lib)                                            # 사람이 넣은 것을 모르는 새 비교
         await T.put_diffs(conn, KEY, again)
         out["rev_ids_kept"] = was == dict(await T._rows(conn, rev_ids, k=KEY))
@@ -230,6 +325,30 @@ class TestStore:
                                  "di_change": sum(len(v.changes) for v in run["diffs"].values())}
         assert run["prov_first"]["a30_i4"] == "2025-01-01" and run["prov_first"]["a30_i4v2"] == "2027-01-04"
         assert run["old_new"] == ("a30_i4", "a30_i5", "a30_i4")
+
+    def test_the_graph_is_made_from_what_the_tables_hold(self, run):
+        g = run["graph"]
+        assert g["same"]                                              # 규칙 층만 있으면 추출한 것에서 바로 만든 재료와 같다
+        assert g["human_link"] and g["llm_tag"] and g["other_tags"] == 1 and g["removed_link"] == []
+        assert g["llm_req"] == ("Duty", None, "광고 일정의 확보", "LLM", [("defersTo", "G03", "LLM")])
+        assert run["loose"] and "비교를 마치지 않은" in run["loose"]     # 조문 ID 가 정해지지 않은 채로는 그래프로 바꾸지 않는다
+
+    def test_only_one_builds_the_graph_at_a_time(self, run):
+        g = run["graph"]
+        assert g["claimed"] == ("NONE", "BUILDING") and "지금 만드는 중" in g["claim_twice"] and g["claim_forced"] == "BUILDING"
+        assert g["claim_abandoned"] >= 7200
+
+    def test_the_graph_is_ready_only_if_the_tables_did_not_move(self, run):
+        g = run["graph"]
+        assert g["saved"] == "READY" and g["row"] == ("READY", "메모", "v1", True, None)
+        assert g["edges"] == [("d:A_a1", "cites", "d:B_a2", "REL", False, ""), ("d:A_a1", "fulfills", "d:B_a3", "INF", True, "CHAIN")]
+        assert g["changed_meanwhile"] == "STALE" and g["touched"] == "STALE"
+        assert g["failed"] == ("FAILED", "추론에서 멈췄습니다") and g["cleared"] == ("NONE", [], {}) and g["no_such"]
+
+    def test_the_base_version_is_remembered(self, run):
+        g = run["graph"]
+        assert {k: r for k, r in g["roles"].items() if k[0] == "XS"} == {("XS", "2026-07-01"): "BASE", ("XS", "2027-01-04"): "CHANGE"}      # 첫 버전(2025)은 그래프에 없다
+        assert g["base_again"]["XS"] == "2026-07-01" and g["kept"] == (True, "STALE")
 
     def test_person_and_llm_survive_a_new_diff(self, run):
         assert run["rev_ids_kept"]                                    # 시나리오가 개정의 번호를 가리킨다 — 다시 비교해도 번호를 지킨다

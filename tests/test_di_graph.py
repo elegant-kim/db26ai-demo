@@ -131,9 +131,11 @@ async def _snapshot() -> dict:
             snap["half_finish"] = ""
         except G.DiError as e:
             snap["half_finish"] = str(e)
-        snap["built"] = await G.build(SP, facts.layers())
+        snap["built"] = await G.sync(SP, facts.layers())            # 죽은 만들기가 남긴 것이 있다 — 비교해 보고 처음부터 만든다
+        snap["sync_same"] = await G.sync(SP, facts.layers())
         conn = await connect_standalone(call_timeout_ms=300_000)
         try:
+            snap["read_back"] = {k: set(v) for k, v in (await G.read_layers(conn, SP)).items()} == {k: set(v) for k, v in facts.layers().items()}
             snap["q"] = {key: G.tuples(await G.select(conn, SP, q.sparql, layers=q.layers)) for key, q in Q.QUERIES.items()}
             proofs = await G.load_proofs(conn, SP)
             snap["edges"], snap["parts"] = await G.edges(conn, SP, proofs)
@@ -176,7 +178,7 @@ async def _snapshot() -> dict:
             snap["no_collection"] = await G.status(conn, SP)
         finally:
             await conn.close()
-        snap["finished"] = await G.finish(SP)
+        snap["finished"] = await G.sync(SP, facts.layers())
         # 변경 층만 바꾼다 — 추론은 그대로여야 한다
         one = Facts(SP.key)
         one.revision("rev_xb_1", "XB", "2027-01-04")
@@ -184,7 +186,7 @@ async def _snapshot() -> dict:
         one.change("c5", "XB_a2-10_p1", "Amended", "rev_xb_1", ("ValueChanged",), requirement="er_review", old_value=3, new_value=7,
                    refers=("XB_a2-8b2",))
         one.rel("XB_a2-10_p1", "exceptionTo", "XB_a2-8b2", layer="CHG")
-        snap["chg_one"] = await G.replace_layer(SP, "CHG", one.layers()["CHG"])
+        snap["chg_one"] = await G.sync(SP, {**facts.layers(), "CHG": one.layers()["CHG"]})
         snap["chg_one_basis"] = await _ask(Q.QUERIES["added_basis"].sparql, layers=Q.QUERIES["added_basis"].layers)
         snap["chg_one_impact"] = await _ask(Q.QUERIES["impact"].sparql)
         snap["chg_one_value"] = await _ask(Q.QUERIES["value_impact"].sparql)
@@ -340,6 +342,14 @@ class TestBuild:
             "graph:ONTO", "graph:STR", "graph:REL", "graph:LLM", "insert:ONTO", "infer:onto", "insert:STR", "insert:REL", "insert:LLM",
             "graph:ATT", "insert:ATT", "graph:CHG", "insert:CHG", "infer", "collection", "stats"]
         assert _keys(b)[:6].count("drop") == 5                                  # 앞서 죽은 만들기가 남긴 것(추론과 그래프 넷)을 먼저 지웠다
+
+    def test_syncing_picks_the_cheapest_way(self, di):
+        """동기화는 그래프에 든 사실을 읽어 원하는 사실과 비교한다 — 넣은 글이 그대로 읽혀야 비교가 된다. 더하기는 `tests/test_di_sync.py` 가 본다."""
+        assert di["read_back"]
+        assert di["built"]["how"] == "build" and "만들다 말았다" in di["built"]["why"]
+        assert (di["sync_same"]["how"], di["sync_same"]["steps"], di["sync_same"]["ready"]) == ("none", [], True)
+        assert (di["chg_one"]["how"], di["chg_one"]["replaced"]) == ("replace", ["CHG"])
+        assert di["finished"]["how"] == "finish"                                # 추론은 끝났는데 묶음이 없었다
 
     def test_a_build_that_died_while_loading_is_not_finished(self, di):
         """사실을 넣다가 죽은 묶음 — 어휘만의 추론이 VALID 로 남아 있어도 마무리는 거부한다(다 된 묶음으로 치면 빈 묶음이 「준비됨」 이 된다).

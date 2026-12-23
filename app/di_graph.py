@@ -5,6 +5,8 @@
   · 추론에는 온톨로지 + 구조 + 관계 둘만 넣는다. 속성 · 변경은 추론 밖이고, 질의는 묶음 이름(`…_ALL`)으로 여섯 그래프와 추론을 한 번에 묻는다.
   · 변경 · 속성 층은 통째로 바꾼다(`replace_layer`) — 추론을 다시 하지 않는다. 개정판을 올려 영향을 볼 때 하는 일이 이것이다.
     지우고 넣기를 한 트랜잭션의 DML 로 한다: 읽는 쪽은 옛 것 아니면 새 것만 보고, 그래프를 비우는 DDL 과 달리 질의의 커서를 무효로 만들지 않는다.
+  · **동기화(`sync`)** 는 그래프에 지금 든 사실을 읽어 원하는 사실과 비교하고 가장 싼 길을 고른다 — 그대로면 아무것도 안 하고, 변경 · 속성 층만 다르면
+    그 층만 갈아 끼우고, 더할 것만 있으면 증분 추론, 추론에 든 사실이 없어지거나 어휘가 바뀌었을 때만 처음부터 만든다. 끊긴 뒤에 다시 불러도 된다.
   · 그래프 이름은 이 파일이 만든 것만 쓴다(화면이 넘기지 못한다). SPARQL 문장은 리터럴로 조립한다(`app/rdf.py` 의 규칙 — bind 로 못 넘긴다).
   · 만들기 · 지우기 · 층 바꾸기는 풀 밖 단독 커넥션으로 돌리고 단계마다 알린다. 읽는 함수는 커넥션을 받는다.
   · **추론은 두 번에 나눠 한다** — 어휘만 넣고 한 번(이때 추론 그래프가 생긴다), 사실을 다 넣고 한 번(더한 만큼만, `INC=T`). 다 넣고 한 번에
@@ -416,6 +418,110 @@ async def replace_layer(sp: Space, layer: str, triples: list[O.Triple], on_step=
         return {"steps": r.done(), "elapsed_ms": int((time.time() - t0) * 1000), **await status(conn, sp)}
     finally:
         await _close(conn)
+
+
+# ── 동기화 ───────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Plan:
+    """그래프를 원하는 사실에 맞추는 방법."""
+    how: str                                    # none | finish | replace | extend | build — 뒤로 갈수록 오래 걸린다
+    why: str
+    add: dict[str, list[O.Triple]]              # 추론에 드는 층에 더할 사실
+    replace: tuple[str, ...]                    # 통째로 갈아 끼울 층(속성 · 변경)
+    removed: int = 0                            # 추론에 드는 층에서 없어지는 사실
+
+
+def plan_sync(st: dict, current: dict[str, list[O.Triple]], wanted: dict[str, list[O.Triple]]) -> Plan:
+    """지금 상태(`status`)와 든 사실(`read_layers`), 원하는 사실 → 가장 싼 방법. 순수 함수다.
+
+    추론에 든 그래프에서 한 건이라도 지우면 추론 전체를 다시 해야 하고, 그 추론은 처음부터 나눠 만드는 것(`build`)보다 오래 걸린다 — 그래서 없어지는
+    사실이 하나라도 있으면 build 다. 더하기만 있으면 더한 만큼만 추론한다.
+    """
+    def build(why: str, removed: int = 0) -> Plan:
+        return Plan("build", why, {}, (), removed)
+
+    if not all(g["exists"] for g in st["graphs"]):
+        return build("그래프가 없거나 만들다 말았다")
+    if not st["onto_current"]:
+        return build(f"어휘가 바뀌었다({st['onto_version']} → {O.tbox_version()})")
+    have = {k: set(current.get(k, [])) for k in O.LAYERS}
+    want = {k: _dedupe(wanted.get(k, [])) for k in O.LAYERS}
+    gone = sum(len(have[k] - set(want[k])) for k in O.INFER_LAYERS)
+    if gone:
+        return build(f"추론에 든 사실 {gone:,}건이 없어지거나 바뀌었다", gone)
+    if st["inferred"]["status"] not in ("VALID", "INCOMPLETE"):
+        return build(f"추론이 끝나지 못했다({st['inferred']['status'] or '없음'})")
+    add = {k: [t for t in want[k] if t not in have[k]] for k in O.INFER_LAYERS}
+    add = {k: v for k, v in add.items() if v}
+    swap = tuple(k for k in O.LAYERS if k not in O.INFER_LAYERS and have[k] != set(want[k]))
+    if add or st["inferred"]["status"] == "INCOMPLETE":
+        return Plan("extend", f"추론에 드는 사실 {sum(map(len, add.values())):,}건이 늘었다" if add else "더한 사실을 아직 추론하지 않았다", add, swap)
+    if swap:
+        return Plan("replace", f"{' · '.join(O.LAYER_LABELS[k] for k in swap)} 층만 다르다", {}, swap)
+    if not st["collection"]["exists"]:
+        return Plan("finish", "그래프 묶음이 없다", {}, ())
+    return Plan("none", "그래프가 이미 같다", {}, ())
+
+
+async def read_layers(conn, sp: Space, layers: tuple[str, ...] = O.LAYERS) -> dict[str, list[O.Triple]]:
+    """층 그래프에 지금 든 사실 → 넣을 때와 같은 모양의 트리플(`<IRI>` · `"글"@ko` · `"7"^^<…decimal>`).
+
+    목적어는 넣은 그대로의 값(`end_node_id`)을 읽는다 — 뷰에는 같은 뜻의 값을 하나로 맞춘 표준형(`canon_end_node_id`)도 있다. 넣은 글과 비교하려면 앞의 것이다.
+    """
+    out: dict[str, list[O.Triple]] = {}
+    for k in layers:
+        rows = await _bulk(conn, "SELECT s.value_name, p.value_name, NVL(o.value_name, TO_CHAR(SUBSTR(o.long_value, 1, 2000))), o.value_type, o.language_type, "
+                                 f"o.literal_type FROM {_view('RDFM', sp.graph(k))} l JOIN {VALUES} s ON s.value_id = l.start_node_id "
+                                 f"JOIN {VALUES} p ON p.value_id = l.p_value_id JOIN {VALUES} o ON o.value_id = l.end_node_id")
+        out[k] = [(f"<{s}>", f"<{p}>", f"<{o}>" if kind == "UR" else f'"{o}"' + (f"@{lang}" if lang else f"^^<{dt}>" if dt else ""))
+                  for s, p, o, kind, lang, dt in rows]
+    return out
+
+
+async def sync(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, rebuild: bool = False) -> dict:
+    """그래프를 원하는 사실(`layers` — 층 전부)에 맞춘다. 방법은 `plan_sync` 가 고른다. 끝난 뒤에는 든 사실을 다시 읽어 같은지 본다.
+
+    앞의 만들기가 끊겨 DB 에서 추론이 아직 돌고 있으면 끝나기를 기다린 뒤에 고른다. rebuild=True 면 비교하지 않고 처음부터 만든다.
+    """
+    wanted = {k: _dedupe(layers.get(k, [])) for k in O.LAYERS}
+    dup = overlaps(wanted)
+    if dup:                                     # 만들기 전에 거부한다 — 지운 뒤에 알면 그래프가 없는 채로 남는다
+        raise DiError(f"같은 사실이 관계 층 둘에 함께 있습니다({len(dup)}건) — 규칙이 추출한 사실은 LLM 층에 다시 넣지 않습니다.")
+    t0 = time.time()
+    conn = await _reconnect(t0 + 60)
+    r = _Runner(conn, on_step)
+    try:
+        ex = await _existing(conn, sp)
+        if ex["inferred"] is not None:
+            await _settle_inference(conn, r, sp, statements(sp, await _owner(conn)), t0 + BUILD_TIMEOUT_MS / 1000)
+        st = await status(conn, sp)
+        whole = all(g["exists"] for g in st["graphs"])
+        plan = Plan("build", "처음부터 다시 만들라고 했다", {}, ()) if rebuild else plan_sync(st, await read_layers(conn, sp) if whole else {}, wanted)
+    finally:
+        await _close(conn)
+    steps = r.done()
+    if plan.how == "build":
+        steps += (await build(sp, wanted, on_step))["steps"]
+    if plan.how == "extend":
+        steps += (await extend(sp, plan.add, on_step))["steps"]
+    for k in plan.replace:
+        steps += (await replace_layer(sp, k, wanted[k], on_step))["steps"]
+    if plan.how == "finish" or (plan.how == "extend" and not st["collection"]["exists"]):
+        steps += (await finish(sp, on_step))["steps"]
+    conn = await _reconnect(time.time() + 60)
+    try:
+        st = await status(conn, sp)
+        if plan.how != "none":
+            now = await read_layers(conn, sp)
+            off = {O.LAYER_LABELS[k]: len(set(now[k]) ^ set(wanted[k])) for k in O.LAYERS if set(now[k]) != set(wanted[k])}
+            if off:
+                raise DiError(f"그래프에 든 사실이 넣은 것과 다릅니다: {', '.join(f'{k} {n:,}건' for k, n in off.items())}")
+        if not st["ready"]:
+            raise DiError(f"그래프를 맞췄는데 질의할 수 있는 상태가 아닙니다(추론 {st['inferred']['status'] or '없음'}).")
+    finally:
+        await _close(conn)
+    return {**st, "how": plan.how, "why": plan.why, "added": sum(map(len, plan.add.values())), "removed": plan.removed, "replaced": list(plan.replace),
+            "steps": steps, "elapsed_ms": int((time.time() - t0) * 1000)}
 
 
 def connection_lost(e: BaseException | None) -> bool:

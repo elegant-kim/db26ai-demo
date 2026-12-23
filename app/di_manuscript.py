@@ -72,7 +72,7 @@ from pathlib import Path
 
 from app import di_onto as O
 from app.di_facts import Facts
-from app.di_split import bullet, cite_label
+from app.di_split import bullet, chain_of, cite_label, unit_label
 
 CITE_RELS = (*O.CITED_RELS, "citesDocument")
 ASPECTS = tuple(n for n, _ in O.ENUMS["aspect"])
@@ -705,11 +705,6 @@ def _addr_of(token: str, where: str, errors: list[str]) -> str | None:
 
 
 # ── 이름표 ───────────────────────────────────────────────────────────────────
-def _chain(u: Unit) -> list[Unit]:
-    """맨 윗단위부터 이 단위까지."""
-    return [*reversed(u.ancestors()), u]
-
-
 def cite_text(src: Unit, tgt: Unit, same_doc: bool) -> str:
     """문구를 적지 않은 인용에 찍는 글. 제목이 있는 「12.」 꼴은 제목까지 적는다(「12. 광고 일정 수립」) — 번호만으로는 문장이 되지 않는다."""
     if tgt.seg.startswith("n") and tgt.parent is None and tgt.title:
@@ -719,31 +714,13 @@ def cite_text(src: Unit, tgt: Unit, same_doc: bool) -> str:
 
 def relative_label(src: Unit, tgt: Unit) -> str:
     """같은 문서 안에서 가리킬 때의 번호 — 같은 조 안이면 조를, 같은 항 안이면 항까지 뺀다(「제2항」 · 「제1호」)."""
-    a, b = _chain(src), _chain(tgt)
+    a, b = chain_of(src), chain_of(tgt)
     if a[0] is not b[0] or tgt in a or a[0].seg.startswith("n") or a[0].kind in ("Addendum", "Annex"):
         return cite_label(tgt)
     k = 0
     while k < len(a) and k < len(b) and a[k] is b[k]:
         k += 1
     return "".join(x.num for x in b[k:] if not x.seg.startswith("u")) or cite_label(tgt)
-
-
-def unit_label(doc: Doc, u: Unit) -> str:
-    """화면의 이름표: `투자광고 심의 지침 제7조(심사 신청)` · `… 제7조 제1항` · `… 12.(광고 일정 수립)` · `… 12.1`."""
-    chain = _chain(u)
-    many = sum(1 for x in doc.tops if x.kind == "Addendum") > 1      # 부칙이 여럿이면 어느 부칙인지 날짜까지 — 「… 부칙 <2026.10.15>」
-    num = lambda x: x.marker if x.kind == "Addendum" and many else x.num      # noqa: E731
-    if u.kind == "Article" and u.title and not u.seg.startswith("n") and all(x.kind == "Addendum" for x in chain[:-1]):
-        head = "".join(f"{num(x)} " for x in chain[:-1])             # 부칙의 조도 제목까지 적는다 — 「… 부칙 제2조(경과조치)」
-        return f"{doc.short} {head}{u.num}({u.title})"
-    if u.seg.startswith("n") and u.title:
-        return f"{doc.short} {u.num.rstrip('.')}.({u.title})" if u.num.endswith(".") else f"{doc.short} {u.num}({u.title})"
-    if u.seg.startswith("n"):
-        return f"{doc.short} {u.num}"
-    if any(x.seg.startswith("n") for x in chain):
-        nums = [x for x in chain if x.seg.startswith("n")]
-        return f"{doc.short} {nums[-1].num.rstrip('.')} " + " ".join(x.num for x in chain[chain.index(nums[-1]) + 1:])
-    return f"{doc.short} " + " ".join(num(x) for x in chain)
 
 
 def _norm(s: str) -> str:
@@ -1147,7 +1124,7 @@ class Corpus:
     def facts(self, space_key: str, at: dict[str, str] | None = None, upto: dict[str, str] | None = None) -> Facts:
         """정답 그래프. 문서마다 기준 판(`at`, 없으면 첫 판)의 사실이 구조 · 관계 · 속성 층에, 그 뒤 판(`upto` 까지, 없으면 끝까지)으로의 개정이 변경 층에 들어간다."""
         f = Facts(space_key)
-        self._space_facts(f)
+        f.space(self.space)
         base = {code: self.doc(code, (at or {}).get(code)) for code in self.series}
         errors: list[str] = []
         for d in base.values():
@@ -1171,33 +1148,6 @@ class Corpus:
         if errors:
             raise ManuscriptError(errors)
         return f
-
-    def _space_facts(self, f: Facts) -> None:
-        sp = self.space
-        for key, row in self.scopes.items():
-            f.node(key, "Scope", row["label"])
-        for key, row in self.scopes.items():
-            if row.get("broader"):
-                f.rel(key, "broaderScope", row["broader"])
-        for a, b in sp.get("disjoint", []):
-            f.rel(a, "disjointScope", b)
-        comp = sp.get("company")
-        if comp:
-            f.node(comp.get("key", "Company"), "Company", comp.get("label"))
-            for x in comp.get("licenses", []):
-                f.rel(comp.get("key", "Company"), "holdsLicense", x)
-        for key, row in self.orgs.items():
-            f.node(key, "OrgUnit", row["label"])
-        for key, row in self.roles.items():
-            f.node(key, "Role", row["label"])
-            f.rel(key, "memberOf", row["member_of"])
-        for key, row in self.topics.items():
-            f.node(key, "Topic", row["label"])
-        for key, row in self.topics.items():
-            if row.get("broader"):
-                f.rel(key, "broaderTopic", row["broader"])
-        if sp.get("approval"):
-            f.approvals(dict(sp["approval"]))
 
     def _mark_facts(self, f: Facts, d: Doc, u: Unit, key: str, base: dict[str, Doc], chg: bool, errors: list[str],
                     only: set[int] | None = None) -> None:
@@ -1445,7 +1395,7 @@ _INDENT = {"Item": 1, "SubItem": 2, "SubSubItem": 3}
 def _same_place(u: Unit, home: Unit, valid: str) -> bool:
     """단위 u 가, home 에서 정의한 용어가 통하는 자리(`valid`) 안에 있는가. 장이 같다는 것은 그 윗수준(편)도 같다는 뜻이다."""
     if valid == "article":
-        return _chain(u)[0] is _chain(home)[0]
+        return chain_of(u)[0] is chain_of(home)[0]
     upto = HEAD_LEVELS[:HEAD_LEVELS.index(valid) + 1]
     return all(getattr(u, lv) == getattr(home, lv) for lv in upto)
 

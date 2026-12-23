@@ -8,6 +8,8 @@
   put_facts    문서 세트 전체의 규칙 층을 바꿔 넣는다(`di_extract.extract_space` 의 결과) — LLM 과 사람이 넣은 것은 그대로 둔다
   put_diffs    조문 ID 와 변경 이벤트를 저장한다(`di_diff.diff_space` 의 결과). 여기까지 해야 그래프에 넣을 수 있다(DI_DOC.aligned = 1)
   read_space · read_diffs   테이블에서 읽어 추출 · 비교한 것과 같은 모양으로 돌려준다 — `differences` · `diff_differences` 가 둘을 비교한다
+  read_snapshot   모든 층(규칙 · LLM · 사람)을 그래프로 바꿀 재료(`di_mapping.Snapshot`)로 읽는다. 규칙 층만 있으면 추출한 것에서 바로 만든 것과 같다
+  claim_graph · save_graph · fail_graph · clear_graph   그래프의 상태와, 그래프에서 읽은 한 단계 관계(DI_EDGE)를 적는다 — 부르는 쪽은 `di_sync`
   drop_space   문서 세트를 지운다
 
 규칙:
@@ -17,6 +19,8 @@
   · 다시 추출하거나 비교해도 남는 것: LLM · 사람이 넣은 줄(layer), 사람이 뺀 줄(active = 0 — 같은 것을 다시 넣지 않는다), 확정한 역할 · 범위 ·
     주제(confirmed = 1), 사람이 넣은 개정의 이름과 시행일, LLM · 사람이 고친 변경 이벤트(이름이 같은 규칙 이벤트를 넣지 않는다).
     용어와 요건은 자리와 글이 같으면 같은 줄로 보고 번호(term_id · req_id)를 지킨다 — 거기 달린 LLM 층의 줄이 함께 지워지지 않게.
+  · 넣고 고치는 함수는 문서 세트의 줄(DI_SPACE)을 먼저 잠근다(`touch`) — 그래프를 만드는 쪽이 끝낼 때 같은 줄을 잠그고 테이블을 다시 읽으므로,
+    만드는 사이에 테이블이 바뀌었으면 「최신」 이라고 적히지 않는다.
   · 문서 버전을 지우면 그 조문에 달린 것과 그 버전의 개정이 모두 지워진다(LLM · 사람이 넣은 것까지). 같은 버전을 다시 올리는 것(`replace=True`)도 그렇다.
     그 뒤 버전의 개정은 남고(이름 · 시행일 · 시나리오), 변경 이벤트는 다시 비교할 때 새로 만든다.
 """
@@ -28,6 +32,7 @@ from dataclasses import dataclass, field, replace
 
 import oracledb
 
+from app import di_mapping as M
 from app.di_cite import Cite, Library
 from app.di_diff import Change, VersionDiff
 from app.di_extract import Extraction
@@ -104,13 +109,19 @@ async def _run(conn, sql: str, **binds) -> int:
 
 
 # ── 문서 세트와 사전 ──────────────────────────────────────────────────────────────
+async def touch(conn, key: str) -> None:
+    """문서 세트의 줄을 잠그고, 그래프가 최신이었으면 낡았다고 적는다. 테이블을 고치는 쪽은 고치기 전에 부른다."""
+    if not await _run(conn, "UPDATE di_space SET graph_status = DECODE(graph_status, 'READY', 'STALE', graph_status) WHERE space_key = :s", s=key):
+        raise StoreError(f"없는 문서 세트입니다: {key}")
+
+
 async def save_space(conn, key: str, prefix: str, label: str, cfg: dict, note: str | None = None) -> None:
     """문서 세트를 넣거나 고친다. `cfg` = 문서 세트의 설정(`space.toml` 의 모양 — company · scope · disjoint · org · role · topic · approval)."""
     company = cfg.get("company", {})
     row = {"key": key, "prefix": prefix, "label": label, "ck": company.get("key"), "cl": company.get("label"),
            "lic": _json(company.get("licenses")), "appr": _json(cfg.get("approval")), "note": note}
-    if not await _run(conn, "UPDATE di_space SET graph_prefix = :prefix, label = :label, company_key = :ck, company_label = :cl, "
-                            "licenses = :lic, approvals = :appr, note = :note WHERE space_key = :key", **row):
+    if not await _run(conn, "UPDATE di_space SET graph_prefix = :prefix, label = :label, company_key = :ck, company_label = :cl, licenses = :lic, "
+                            "approvals = :appr, note = :note, graph_status = DECODE(graph_status, 'READY', 'STALE', graph_status) WHERE space_key = :key", **row):
         await _run(conn, "INSERT INTO di_space (space_key, graph_prefix, label, company_key, company_label, licenses, approvals, note) "
                          "VALUES (:key, :prefix, :label, :ck, :cl, :lic, :appr, :note)", **row)
     for table in ("di_scope", "di_scope_disjoint", "di_org", "di_topic"):
@@ -124,6 +135,26 @@ async def save_space(conn, key: str, prefix: str, label: str, cfg: dict, note: s
                  for kind, table in (("ORG", "org"), ("ROLE", "role")) for k, r in cfg.get(table, {}).items()])
     await _many(conn, "INSERT INTO di_topic (space_key, topic_key, label, broader_key) VALUES (:s, :k, :label, :b)",
                 [{"s": key, "k": k, "label": r["label"], "b": r.get("broader")} for k, r in cfg.get("topic", {}).items()])
+
+
+async def read_cfg(conn, key: str) -> dict:
+    """테이블의 사전 → 문서 세트의 설정(`space.toml` 의 모양)."""
+    space = await _rows(conn, "SELECT company_key, company_label, licenses, approvals FROM di_space WHERE space_key = :k", k=key)
+    if not space:
+        raise StoreError(f"없는 문서 세트입니다: {key}")
+    ck, cl, lic, appr = space[0]
+
+    async def table(sql: str, second: str | None = None) -> dict[str, dict]:
+        return {k: {"label": label} | ({second: up} if second and up else {}) | ({"aliases": _unjson(al, [])} if al else {})
+                for k, label, up, al in await _rows(conn, sql, k=key)}
+
+    return {"company": {k: v for k, v in (("key", ck), ("label", cl), ("licenses", _unjson(lic, []))) if v},
+            "scope": await table("SELECT scope_key, label, broader_key, aliases FROM di_scope WHERE space_key = :k ORDER BY scope_key", "broader"),
+            "disjoint": [list(r) for r in await _rows(conn, "SELECT scope_a, scope_b FROM di_scope_disjoint WHERE space_key = :k ORDER BY 1, 2", k=key)],
+            "org": await table("SELECT org_key, label, member_of, aliases FROM di_org WHERE space_key = :k AND org_kind = 'ORG' ORDER BY org_key"),
+            "role": await table("SELECT org_key, label, member_of, aliases FROM di_org WHERE space_key = :k AND org_kind = 'ROLE' ORDER BY org_key", "member_of"),
+            "topic": await table("SELECT topic_key, label, broader_key, NULL FROM di_topic WHERE space_key = :k ORDER BY topic_key", "broader"),
+            "approval": _unjson(appr, {})}
 
 
 async def read_names(conn, key: str) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -152,6 +183,7 @@ async def put_doc(conn, key: str, x: XDoc, meta: DocMeta | None = None, *, repla
     meta = meta or DocMeta()
     if not x.all_units:
         raise StoreError(f"{x.title or x.code} ({x.version}) 에서 조문을 하나도 읽지 못했습니다.")
+    await touch(conn, key)
     if await _rows(conn, "SELECT doc_id FROM di_doc WHERE space_key = :s AND doc_code = :c AND version_label = :v", s=key, c=x.code, v=x.version):
         if not replace:
             raise StoreError(f"이미 올라와 있는 버전입니다: {x.title or x.code} ({x.version})")
@@ -200,6 +232,7 @@ def sentence_of(text: str, start: int, end: int, limit: int = 1000) -> str:
 
 async def put_facts(conn, key: str, got: dict[tuple[str, str], Extraction], lib: Library) -> dict[str, int]:
     """문서 세트 전체의 규칙 층을 바꿔 넣는다 → 테이블마다 넣은 줄 수. `got` 은 거기 올라와 있는 문서 버전 전부여야 한다."""
+    await touch(conn, key)
     docs = {(c, v): d for d, c, v in await _rows(conn, "SELECT doc_id, doc_code, version_label FROM di_doc WHERE space_key = :s", s=key)}
     if set(docs) != set(got):
         raise StoreError(f"추출한 문서와 올라와 있는 문서가 다릅니다 — 테이블에만 있는 것 {sorted(set(docs) - set(got))}, 추출한 것에만 있는 것 {sorted(set(got) - set(docs))}")
@@ -317,7 +350,6 @@ async def put_facts(conn, key: str, got: dict[tuple[str, str], Extraction], lib:
         conn, "INSERT INTO di_clause_tag (clause_id, tag_kind, tag_key, text, span_start, span_end, is_subject) VALUES (:c, :k, :key, :t, :a, :b, :sub)",
         [r for r in rows if (r["c"], r["k"], r["key"]) not in have])
     await _run(conn, "UPDATE di_doc SET status = 'EXTRACTED', aligned = 0 WHERE space_key = :s", s=key)       # 용어와 요건의 ID 는 다시 비교해야 정해진다
-    await _run(conn, "UPDATE di_space SET graph_status = 'STALE' WHERE space_key = :s AND graph_status = 'READY'", s=key)
     return n
 
 
@@ -338,6 +370,7 @@ async def put_diffs(conn, key: str, diffs: dict[tuple[str, str], VersionDiff]) -
     사람이 넣은 개정의 이름과 시행일이 테이블에 있으면 그것이 글에서 읽은 것보다 앞선다(`VersionDiff.given` — 받은 `diffs` 에도 반영한다).
     앞 버전이 달라졌으면(사이에 다른 버전을 올렸다) 그 개정의 이벤트는 LLM · 사람이 고친 것까지 지운다 — 다른 버전과 비교한 것이기 때문이다.
     """
+    await touch(conn, key)
     docs = {(c, v): d for d, c, v in await _rows(conn, "SELECT doc_id, doc_code, version_label FROM di_doc WHERE space_key = :s", s=key)}
     if set(docs) != set(diffs):
         raise StoreError(f"비교한 문서와 올라와 있는 문서가 다릅니다 — 테이블에만 있는 것 {sorted(set(docs) - set(diffs))}, 비교한 것에만 있는 것 {sorted(set(diffs) - set(docs))}")
@@ -414,7 +447,6 @@ async def put_diffs(conn, key: str, diffs: dict[tuple[str, str], VersionDiff]) -
                       "old_label, new_label, effective, effective_for, refers, note) "
                       "VALUES (:r, :k, :p, :o, :n, :t, :a, :rq, :tm, :ov, :nv, :ol, :nl, :day, :whom, :refs, :note)", rows)
     await _run(conn, "UPDATE di_doc SET aligned = 1 WHERE space_key = :s", s=key)
-    await _run(conn, "UPDATE di_space SET graph_status = 'STALE' WHERE space_key = :s AND graph_status = 'READY'", s=key)
     return {"di_prov": len(prov), "di_revision": len(revised), "di_change": len(rows)}
 
 
@@ -515,6 +547,162 @@ async def read_diffs(conn, key: str) -> dict[tuple[str, str], VersionDiff]:
                   "WHERE r.space_key = :s AND x.layer = 'RULE' ORDER BY x.change_id", s=key):
         revs[i].changes.append(Change(unit, kind, old, new, tuple(_unjson(aspects, [])), rq, tm, ov, nv, ol, nl, day, whom, tuple(_unjson(refs, [])), note or "", name))
     return out
+
+
+_REQ_REL = {"implements": "implementsRequirement", "defersTo": "defersTo"}
+_TAG_REL = {"ROLE": "responsibleRole", "SCOPE": "appliesTo", "TOPIC": "hasTopic"}
+
+
+async def read_snapshot(conn, key: str) -> M.Snapshot:
+    """문서 세트의 지금 상태를 모든 층으로 읽는다 — 그래프로 바꿀 재료(`di_mapping.to_facts`).
+
+    넣는 것만 읽는다: 살아 있는 줄(active = 1), 대상을 찾은 인용(status = 'ok'), 확정한 역할 · 범위 · 주제(confirmed = 1). 조문 ID 가 정해지지 않은
+    버전(aligned = 0)이 있으면 거부한다 — 임시 이름으로 그래프를 만들면 다음 비교에서 이름이 모두 달라진다.
+    """
+    b = M.Builder(key, await read_cfg(conn, key))
+    loose = await _rows(conn, "SELECT doc_code, version_label FROM di_doc WHERE space_key = :s AND aligned = 0 ORDER BY 1, 2", s=key)
+    if loose:
+        raise StoreError(f"개정판 비교를 마치지 않은 문서가 있습니다 — 먼저 비교 결과를 저장해야 합니다: {', '.join(f'{c} {v}' for c, v in loose)}")
+    by_doc = "JOIN di_doc d ON d.doc_id = {} AND d.space_key = :s"
+    ids: dict[tuple[str, str], dict[str, str]] = {}
+    for code, version, addr, name in await _rows(
+            conn, f"SELECT d.doc_code, d.version_label, c.addr, p.prov_key FROM di_clause c {by_doc.format('c.doc_id')} JOIN di_prov p ON p.prov_id = c.prov_id", s=key):
+        ids.setdefault((code, version), {})[addr] = name
+    meta = {(c, v): (owner, _unjson(scopes, []), role) for c, v, owner, scopes, role in await _rows(
+        conn, "SELECT doc_code, version_label, owner_org, scopes, graph_role FROM di_doc WHERE space_key = :s", s=key)}
+    for x in await read_docs(conn, key):
+        owner, scopes, role = meta[(x.code, x.version)]
+        b.version(x, ids[(x.code, x.version)], owner=owner, scopes=scopes, role=role)
+
+    src = "JOIN di_clause c ON c.clause_id = {} JOIN di_prov p ON p.prov_id = c.prov_id JOIN di_doc d ON d.doc_id = c.doc_id AND d.space_key = :s"
+    for code, version, unit, rel, tdoc, target, layer in await _rows(
+            conn, f"SELECT d.doc_code, d.version_label, p.prov_key, l.rel_type, NVL(td.doc_code, l.dst_doc_code), tp.prov_key, l.layer FROM di_link l {src.format('l.src_clause_id')} "
+                  "LEFT JOIN di_clause t ON t.clause_id = l.dst_clause_id LEFT JOIN di_prov tp ON tp.prov_id = t.prov_id LEFT JOIN di_doc td ON td.doc_id = t.doc_id "
+                  "WHERE l.active = 1 AND l.status = 'ok' AND (l.dst_clause_id IS NOT NULL OR l.rel_type = 'citesDocument')", s=key):
+        b.unit_ref(code, version, unit, M.Ref(rel, tdoc, target, layer))
+    for code, version, name, label, unit, layer in await _rows(
+            conn, f"SELECT d.doc_code, d.version_label, t.term_key, t.label, p.prov_key, t.layer FROM di_term t {src.format('t.def_clause_id')}", s=key):
+        b.term(code, version, M.Term(name, label, unit, layer))
+    for code, version, name, rel, tdoc, target, layer in await _rows(
+            conn, "SELECT d.doc_code, d.version_label, t.term_key, r.rel_type, td.doc_code, o.term_key, r.layer FROM di_term_rel r JOIN di_term t ON t.term_id = r.term_id "
+                  f"{by_doc.format('t.doc_id')} JOIN di_term o ON o.term_id = r.to_term_id JOIN di_doc td ON td.doc_id = o.doc_id", s=key):
+        b.term_ref(code, version, name, M.Ref(rel, tdoc, target, layer))
+    for code, version, unit, tdoc, target, layer in await _rows(
+            conn, f"SELECT d.doc_code, d.version_label, p.prov_key, td.doc_code, t.term_key, u.layer FROM di_term_use u {src.format('u.clause_id')} "
+                  "JOIN di_term t ON t.term_id = u.term_id JOIN di_doc td ON td.doc_id = t.doc_id", s=key):
+        b.unit_ref(code, version, unit, M.Ref("usesTerm", tdoc, target, layer))
+    for code, version, name, unit, kind, direction, unit_of, value, label, layer in await _rows(
+            conn, "SELECT d.doc_code, d.version_label, q.req_key, p.prov_key, q.kind, q.direction, q.unit_of, q.value, NVL(q.label, q.text), q.layer "
+                  f"FROM di_req q {src.format('q.clause_id')} WHERE q.active = 1", s=key):
+        b.req(code, version, M.Requirement(name, unit, kind, direction, unit_of, M.plain_number(value), label, layer))
+    for code, version, name, rel, tdoc, target, layer in await _rows(
+            conn, "SELECT d.doc_code, d.version_label, q.req_key, r.rel_type, td.doc_code, o.req_key, r.layer FROM di_req_link r JOIN di_req q ON q.req_id = r.req_id AND q.active = 1 "
+                  f"{by_doc.format('q.doc_id')} JOIN di_req o ON o.req_id = r.to_req_id AND o.active = 1 JOIN di_doc td ON td.doc_id = o.doc_id WHERE r.active = 1", s=key):
+        b.req_ref(code, version, name, M.Ref(_REQ_REL[rel], tdoc, target, layer))
+    for code, version, unit, kind, k, layer in await _rows(
+            conn, f"SELECT d.doc_code, d.version_label, p.prov_key, g.tag_kind, g.tag_key, g.layer FROM di_clause_tag g {src.format('g.clause_id')} WHERE g.confirmed = 1", s=key):
+        b.unit_ref(code, version, unit, M.Ref(_TAG_REL[kind], "", k, layer))
+    home: dict[int, tuple[str, str]] = {}
+    for i, code, version, name, label, day in await _rows(
+            conn, f"SELECT r.revision_id, d.doc_code, d.version_label, r.rev_key, r.label, r.effective FROM di_revision r {by_doc.format('r.to_doc_id')}", s=key):
+        home[i] = (code, version)
+        b.revision(code, version, M.Revision(name, label, day))
+    for i, name, unit, kind, aspects, old, new, rq, tm, ov, nv, ol, nl, day, whom, refs in await _rows(
+            conn, "SELECT x.revision_id, x.change_key, p.prov_key, x.change_type, x.aspects, op.prov_key, np.prov_key, x.req_key, x.term_key, x.old_value, x.new_value, "
+                  "x.old_label, x.new_label, x.effective, x.effective_for, x.refers FROM di_change x JOIN di_revision r ON r.revision_id = x.revision_id AND r.space_key = :s "
+                  "JOIN di_prov p ON p.prov_id = x.prov_id LEFT JOIN di_clause oc ON oc.clause_id = x.old_clause_id LEFT JOIN di_prov op ON op.prov_id = oc.prov_id "
+                  "LEFT JOIN di_clause nc ON nc.clause_id = x.new_clause_id LEFT JOIN di_prov np ON np.prov_id = nc.prov_id", s=key):
+        b.event(*home[i], M.Event(name, unit, kind, tuple(_unjson(aspects, [])), old, new, rq, tm, M.plain_number(ov), M.plain_number(nv), ol, nl, day, whom,
+                                  tuple(_unjson(refs, []))))
+    return b.done()
+
+
+# ── 그래프의 상태 ─────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class GraphRow:
+    """DI_SPACE 의 그래프 쪽 열."""
+    key: str
+    prefix: str
+    label: str
+    status: str                  # NONE | BUILDING | READY | STALE | FAILED
+    note: str
+    onto_version: str
+    built_at: str                # UTC, ISO 8601
+    running_for: int | None      # BUILDING 이면 시작한 뒤 흐른 시간(초)
+
+
+async def graph_row(conn, key: str) -> GraphRow:
+    rows = await _rows(conn, "SELECT space_key, graph_prefix, label, graph_status, graph_note, onto_version, TO_CHAR(graph_built_at, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), "
+                             "ROUND((CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - CAST(graph_started_at AS DATE)) * 86400) FROM di_space WHERE space_key = :k", k=key)
+    if not rows:
+        raise StoreError(f"없는 문서 세트입니다: {key}")
+    k, prefix, label, status, note, onto, built, secs = rows[0]
+    return GraphRow(k, prefix, label, status, note or "", onto or "", built or "", int(secs) if status == "BUILDING" and secs is not None else None)
+
+
+async def claim_graph(conn, key: str, stale_after_s: int, force: bool = False) -> GraphRow:
+    """그래프를 만들기 시작한다고 적는다(BUILDING). 이미 만드는 중이면 거부한다 — 끊긴 것으로 볼 만큼 오래됐거나 force 면 이어받는다. 커밋한다."""
+    row = await graph_row(conn, key)
+    if not await _run(conn, "UPDATE di_space SET graph_status = 'BUILDING', graph_note = NULL, graph_started_at = SYS_EXTRACT_UTC(SYSTIMESTAMP) WHERE space_key = :k "
+                            "AND (graph_status <> 'BUILDING' OR :f = 1 OR graph_started_at IS NULL OR graph_started_at < SYS_EXTRACT_UTC(SYSTIMESTAMP) - NUMTODSINTERVAL(:n, 'SECOND'))",
+                      k=key, f=int(force), n=stale_after_s):
+        await conn.rollback()
+        raise StoreError(f"{row.label} 의 그래프를 지금 만드는 중입니다({row.running_for or 0}초째). 끊긴 것이 확실하면 강제로 다시 시작할 수 있습니다.")
+    await conn.commit()
+    return row
+
+
+async def save_graph(conn, key: str, snap: M.Snapshot, mapped: M.Mapped, edges: list, onto_version: str, note: str) -> str:
+    """그래프를 다 만든 뒤의 기록 — 한 단계 관계, 버전마다의 자리(graph_role), 상태. → READY 또는 STALE. 커밋은 부르는 쪽이 한다.
+
+    문서 세트의 줄을 잠그고 테이블을 다시 읽는다: 만드는 사이에 바뀌었으면(다른 문서를 올렸다) 그래프는 이미 낡은 것이다.
+    """
+    await _rows(conn, "SELECT space_key FROM di_space WHERE space_key = :k FOR UPDATE", k=key)
+    try:
+        status = "READY" if await read_snapshot(conn, key) == snap else "STALE"
+    except StoreError:                                            # 다시 추출하고 비교를 아직 저장하지 않았다
+        status = "STALE"
+    await _run(conn, "DELETE FROM di_edge WHERE space_key = :k", k=key)
+    await _many(conn, "INSERT INTO di_edge (space_key, src, rel, dst, origin, via_llm, rule) VALUES (:k, :s, :r, :d, :o, :v, :u)",
+                [{"k": key, "s": e.src, "r": e.rel, "d": e.dst, "o": e.origin, "v": int(e.via_llm), "u": e.rule or None} for e in edges])
+    await _many(conn, "UPDATE di_doc SET graph_role = :r WHERE space_key = :k AND doc_code = :c AND version_label = :v",
+                [{"k": key, "c": c, "v": v, "r": role} for (c, v), role in mapped.roles(snap).items()])
+    await _run(conn, "UPDATE di_space SET graph_status = :st, onto_version = :ov, graph_built_at = SYS_EXTRACT_UTC(SYSTIMESTAMP), graph_started_at = NULL, graph_note = :note "
+                     "WHERE space_key = :k", st=status, ov=onto_version, note=note[:NOTE_MAX] or None, k=key)
+    return status
+
+
+async def fail_graph(conn, key: str, why: str) -> None:
+    """만들다 실패했다고 적는다. 커밋한다."""
+    await conn.rollback()
+    await _run(conn, "UPDATE di_space SET graph_status = 'FAILED', graph_started_at = NULL, graph_note = :w WHERE space_key = :k", w=why[:NOTE_MAX], k=key)
+    await conn.commit()
+
+
+async def clear_graph(conn, key: str) -> None:
+    """그래프를 지운 뒤의 기록. 기준 버전도 잊는다. 커밋은 부르는 쪽이 한다."""
+    await _run(conn, "DELETE FROM di_edge WHERE space_key = :k", k=key)
+    await _run(conn, "UPDATE di_doc SET graph_role = NULL WHERE space_key = :k", k=key)
+    await _run(conn, "UPDATE di_space SET graph_status = 'NONE', onto_version = NULL, graph_built_at = NULL, graph_started_at = NULL, graph_note = NULL WHERE space_key = :k", k=key)
+
+
+async def read_graph_roles(conn, key: str) -> dict[tuple[str, str], str]:
+    """그래프에 든 버전 → 자리(BASE · CHANGE). 그래프를 만든 적이 없으면 비어 있다."""
+    return {(c, v): r for c, v, r in await _rows(
+        conn, "SELECT doc_code, version_label, graph_role FROM di_doc WHERE space_key = :k AND graph_role IS NOT NULL", k=key)}
+
+
+async def keep_graph_roles(conn, key: str, roles: dict[tuple[str, str], str]) -> None:
+    """문서 세트를 통째로 지우고 다시 넣은 뒤 그래프의 자리를 되살린다. 그래프는 이제 낡은 것이다(STALE)."""
+    await _many(conn, "UPDATE di_doc SET graph_role = :r WHERE space_key = :k AND doc_code = :c AND version_label = :v",
+                [{"k": key, "c": c, "v": v, "r": r} for (c, v), r in roles.items()])
+    await _run(conn, "UPDATE di_space SET graph_status = 'STALE' WHERE space_key = :k", k=key)
+
+
+async def read_edges(conn, key: str) -> list[tuple[str, str, str, str, bool, str]]:
+    """저장한 한 단계 관계 — (기대는 쪽, 관계, 받는 쪽, 온 곳, LLM 에 기대는가, 규칙)."""
+    return [(s, r, d, o, bool(v), u or "") for s, r, d, o, v, u in
+            await _rows(conn, "SELECT src, rel, dst, origin, via_llm, rule FROM di_edge WHERE space_key = :k ORDER BY src, rel, dst", k=key)]
 
 
 async def counts(conn, key: str) -> dict[str, int]:

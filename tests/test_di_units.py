@@ -18,7 +18,7 @@ from app.di_facts import Facts
 from app.di_scope import Scopes
 
 RDF_TYPE = f"<{O.RDF_NS}type>"
-VERIFIED_IN_DB = "ec1b2b62105e"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
+VERIFIED_IN_DB = "bf4a01468ee2"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
 
 
 def _local(iri: str) -> str:

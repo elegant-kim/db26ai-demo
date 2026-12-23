@@ -125,8 +125,8 @@ _Q = [
           "?ir1 :paramValue ?v1 ; :paramUnit ?u1 ; :paramKind ?k1 . ?ir2 :paramValue ?v2 ; :paramUnit ?u2 ; :paramKind ?k2 . "
           "?er :statedIn ?stated FILTER(?u1 = ?u2 && ?k1 = ?k2 && ?v1 < ?v2) }"),
     Query("effective", "10", "시행일 — 개정의 시행일, 변경에 따로 적힌 시행일과 그 대상",
-          "SELECT ?c ?t ?eff ?ceff ?cfor WHERE { ?c :changes ?t ; :inRevision ?r . ?r :effectiveDate ?eff "
-          "OPTIONAL { ?c :effectiveDate ?ceff } OPTIONAL { ?c :effectiveFor ?cfor } }"),
+          "SELECT ?c ?t ?eff ?ceff ?cfor WHERE { ?c :changes ?t ; :inRevision ?r OPTIONAL { ?r :effectiveDate ?eff } "
+          "OPTIONAL { ?c :effectiveDate ?ceff } OPTIONAL { ?c :effectiveFor ?cfor } }"),              # 시행일을 모르는 개정의 변경도 빈칸으로 나온다 — 빠지면 아무도 모른다
     Query("special", "11", "준용과 예외",
           "SELECT ?x ?p ?y WHERE " + _each(("appliesMutatis", "exceptionTo"), "?x", "?y")),
     Query("company_scopes", "12", "해당 없음 — 회사가 하는 업무가 덮는 범위와, 그것을 품는 넓은 범위(추론)",

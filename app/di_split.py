@@ -131,6 +131,33 @@ def cite_label(u) -> str:
     return "".join(x.num for x in chain)
 
 
+def chain_of(u) -> list:
+    """맨 윗단위부터 이 단위까지."""
+    return [*reversed(u.ancestors()), u]
+
+
+def unit_label(doc, u) -> str:
+    """화면과 그래프의 이름표: `투자광고 심의 지침 제7조(심사 신청)` · `… 제7조 제1항` · `… 12.(광고 일정 수립)` · `… 12.1`.
+
+    `cite_label` 처럼 원고 도구의 문서와 단위도 이 함수를 쓴다 — 같은 조문은 어느 길로 만들어도 이름표가 같다.
+    """
+    name = doc.short or doc.title
+    chain = chain_of(u)
+    many = sum(1 for x in doc.tops if x.kind == "Addendum") > 1      # 부칙이 여럿이면 어느 부칙인지 날짜까지 — 「… 부칙 <2026.10.15>」
+    num = lambda x: x.marker if x.kind == "Addendum" and many else x.num      # noqa: E731
+    if u.kind == "Article" and u.title and not u.seg.startswith("n") and all(x.kind == "Addendum" for x in chain[:-1]):
+        head = "".join(f"{num(x)} " for x in chain[:-1])             # 부칙의 조도 제목까지 적는다 — 「… 부칙 제2조(경과조치)」
+        return f"{name} {head}{u.num}({u.title})"
+    if u.seg.startswith("n") and u.title:
+        return f"{name} {u.num.rstrip('.')}.({u.title})" if u.num.endswith(".") else f"{name} {u.num}({u.title})"
+    if u.seg.startswith("n"):
+        return f"{name} {u.num}"
+    if any(x.seg.startswith("n") for x in chain):
+        nums = [x for x in chain if x.seg.startswith("n")]
+        return f"{name} {nums[-1].num.rstrip('.')} " + " ".join(x.num for x in chain[chain.index(nums[-1]) + 1:])
+    return f"{name} " + " ".join(num(x) for x in chain)
+
+
 def _follows(prev: tuple | None, cur: tuple) -> bool:
     """번호가 앞 번호의 바로 다음인가(원고 도구와 같은 규칙). 번호 = (큰 번호, [하이픈 뒤 번호,] 가지번호)."""
     if prev is None:

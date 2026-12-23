@@ -6,7 +6,8 @@
 --   ③ 추출한 사실       DI_LINK · DI_TERM · DI_TERM_REL · DI_TERM_USE · DI_REQ · DI_REQ_LINK · DI_CLAUSE_TAG
 --                       ← 규칙이 채우고(app/di_cite.py · di_terms.py · di_reqs.py) LLM 과 사람이 더한다. 줄마다 층(layer)을 적는다
 --   ④ 개정과 답         DI_REVISION · DI_CHANGE                                       ← 개정판 비교가 채운다(app/di_diff.py)
---                       DI_EDGE · DI_SCENARIO · DI_ANSWER                             ← 뒤 단계가 채운다(그래프 반영 · 정답표)
+--                       DI_EDGE                                                       ← 그래프를 만든 뒤 채운다(app/di_sync.py)
+--                       DI_SCENARIO · DI_ANSWER                                       ← 뒤 단계가 채운다(정답표)
 --
 -- 규칙:
 --   · 스키마 이름을 적지 않는다(접속 계정의 테이블). 글 컬럼은 CHAR 단위.
@@ -25,6 +26,9 @@
 --   ALTER TABLE di_change MODIFY (change_key VARCHAR2(140), refers VARCHAR2(4000));
 --   ALTER TABLE di_revision DROP CONSTRAINT <from_doc_id 의 외래 키>;
 --   ALTER TABLE di_revision ADD CONSTRAINT di_revision_from_fk FOREIGN KEY (from_doc_id) REFERENCES di_doc ON DELETE SET NULL;
+-- 같은 날 그래프 반영(app/di_sync.py)을 붙이면서 더한 열 둘(아래 정의에는 들어 있다):
+--   ALTER TABLE di_space ADD (graph_started_at TIMESTAMP);
+--   ALTER TABLE di_doc ADD (graph_role VARCHAR2(6) CHECK (graph_role IN ('BASE', 'CHANGE')));
 -- 멱등이 아니다(표가 있으면 ORA-00955). 원복: 64_doc_impact_tables_rollback.sql
 
 -- ── ① 문서 세트와 사전 ─────────────────────────────────────────────────────────────
@@ -39,7 +43,8 @@ CREATE TABLE di_space (
   llm_extract    NUMBER(1) DEFAULT 0 NOT NULL,            -- LLM 으로 추출 켬(1) · 끔(0)
   onto_version   VARCHAR2(40),                            -- 그래프에 반영한 어휘의 버전(app/di_onto)
   graph_status   VARCHAR2(20) DEFAULT 'NONE' NOT NULL,    -- NONE | BUILDING | READY | STALE(테이블이 그래프보다 새롭다) | FAILED
-  graph_built_at TIMESTAMP,
+  graph_started_at TIMESTAMP,                             -- BUILDING 이면 만들기 시작한 때(UTC) — 끊긴 만들기를 가려낸다
+  graph_built_at TIMESTAMP,                               -- 마지막으로 다 만든 때(UTC)
   graph_note     VARCHAR2(1000 CHAR),
   note           VARCHAR2(400 CHAR),
   created_at     TIMESTAMP DEFAULT SYSTIMESTAMP
@@ -98,6 +103,7 @@ CREATE TABLE di_doc (
   vec_doc_id    NUMBER,                                   -- DOCUMENTS.doc_id — ② Vector Search 에 올린 같은 문서. FK 를 걸지 않는다(거기서 지워도 여기는 남는다)
   status        VARCHAR2(20) DEFAULT 'LOADED' NOT NULL,   -- LOADED(조문까지) | EXTRACTED(규칙으로 추출) | FAILED
   aligned       NUMBER(1) DEFAULT 0 NOT NULL,             -- 1 = 개정판 비교를 마쳤다(조문 · 용어 · 요건의 ID 가 정해졌다). 다시 추출하면 0
+  graph_role    VARCHAR2(6) CHECK (graph_role IN ('BASE', 'CHANGE')),        -- 그래프에서의 자리: BASE = 기준 버전(구조 · 관계 · 속성 층) · CHANGE = 그 뒤의 개정(변경 층) · 비었으면 그래프에 없다
   notes         CLOB CHECK (notes IS JSON),               -- 조문을 나누면서 적은 것(같은 자리가 두 번, 건너뛴 번호 …)
   loaded_at     TIMESTAMP DEFAULT SYSTIMESTAMP,
   CONSTRAINT di_doc_uk UNIQUE (space_key, doc_code, version_label)
