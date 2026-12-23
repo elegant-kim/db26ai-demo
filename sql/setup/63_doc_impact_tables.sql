@@ -11,10 +11,13 @@
 --   · 스키마 이름을 적지 않는다(접속 계정의 표). 글 컬럼은 CHAR 단위.
 --   · **판마다 한 줄**이다 — 조문(DI_CLAUSE) · 용어(DI_TERM) · 요건(DI_REQ)은 문서의 판(DI_DOC)에 딸리고, 판이 바뀌어도 같은 것은
 --     정체성 열(prov_id · term_key · req_key)이 같다. 그래프의 이름(IRI)은 정체성으로 만든다.
+--     정체성은 판 견주기가 정한다(DI_DOC.aligned = 1). 계열의 첫 판은 올릴 때 정해지고(자리가 곧 정체성), 그 뒤의 판은 견주기 전까지
+--     prov_id 가 비어 있고 term_key · req_key 는 그 판에서의 자리로 지은 임시 이름이다 — aligned = 0 인 판을 그래프에 넣지 않는다.
 --   · 인용은 **글을 쓴 때의 판**의 조문을 가리킨다(dst_clause_id) — 2025년 판이 적은 「제4호」 는 그때의 제4호다.
 --   · 층(layer): RULE = 규칙이 글에서 뽑았다 · LLM = LLM 이 읽어 냈다 · HUMAN = 사람이 넣었거나 고쳤다. 그래프의 층도 이것으로 정한다.
 --   · 문서를 지우면 그 판의 조문과 뽑은 사실이 같이 지워진다(ON DELETE CASCADE). 다른 문서가 그 조문을 가리킨 인용은 대상만 비운다(SET NULL).
 --   · ② Vector Search 의 DOCUMENTS · DOC_CHUNKS 는 건드리지 않는다 — DI_DOC.vec_doc_id 로 잇기만 한다.
+-- 2026-12-23 이 DB 에 적용했다(문장 39개). 넣고 읽는 코드는 app/di_store.py, 원고 묶음을 넣는 스크립트는 scripts/di_load.py.
 -- 멱등이 아니다(표가 있으면 ORA-00955). 원복: 64_doc_impact_tables_rollback.sql
 
 -- ── ① 묶음과 사전 ─────────────────────────────────────────────────────────────
@@ -87,6 +90,7 @@ CREATE TABLE di_doc (
   text_hash     VARCHAR2(64),
   vec_doc_id    NUMBER,                                   -- DOCUMENTS.doc_id — ② Vector Search 에 올린 같은 문서. FK 를 걸지 않는다(거기서 지워도 여기는 남는다)
   status        VARCHAR2(20) DEFAULT 'LOADED' NOT NULL,   -- LOADED(조문까지) | EXTRACTED(규칙으로 뽑음) | FAILED
+  aligned       NUMBER(1) DEFAULT 0 NOT NULL,             -- 1 = 정체성이 정해졌다(계열의 첫 판이거나 판 견주기를 마쳤다)
   notes         CLOB CHECK (notes IS JSON),               -- 나누고 뽑으면서 적은 것(같은 자리가 두 번, 못 찾은 번호 …)
   loaded_at     TIMESTAMP DEFAULT SYSTIMESTAMP,
   CONSTRAINT di_doc_uk UNIQUE (space_key, doc_code, version_label)
@@ -106,12 +110,13 @@ COMMENT ON TABLE di_prov IS '조문의 정체성 — 번호가 밀려도, 글이
 CREATE TABLE di_clause (
   clause_id   NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   doc_id      NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,
-  prov_id     NUMBER REFERENCES di_prov,                  -- 판 견주기가 채운다(첫 판은 자리 그대로)
+  prov_id     NUMBER REFERENCES di_prov ON DELETE SET NULL,                 -- 판 견주기가 채운다(첫 판은 자리 그대로)
   addr        VARCHAR2(120) NOT NULL,                     -- 이 판에서의 자리(설계 4.3): a7_p1_i2 · a2-42b2 · ad20261015_a1 · n12-1_u1 · xt1
   parent_id   NUMBER REFERENCES di_clause ON DELETE CASCADE,
   seq         NUMBER NOT NULL,                            -- 문서 안의 차례
   kind        VARCHAR2(20) NOT NULL,                      -- Article | Paragraph | Item | SubItem | SubSubItem | Addendum | Annex (app/di_split)
-  num_label   VARCHAR2(60 CHAR),                          -- 번호 이름표(제7조 · 제1항 · 2. · 가.)
+  num_label   VARCHAR2(60 CHAR),                          -- 번호 이름표(제7조 · 제1항 · 제2호 · 가목)
+  marker      VARCHAR2(400 CHAR),                         -- 글에 적힌 머리 그대로(제7조(심의) · ① · 2. · 가.)
   title       VARCHAR2(300 CHAR),
   part        VARCHAR2(200 CHAR),                         -- 든 편 · 장 · 절 · 관의 머리
   chapter     VARCHAR2(200 CHAR),
@@ -139,6 +144,7 @@ CREATE TABLE di_link (
   dst_doc_name  VARCHAR2(300 CHAR),                       -- 글에 적힌 문서 이름(약칭은 풀어서) — 묶음 밖 문서는 이것뿐이다
   dst_clause_id NUMBER REFERENCES di_clause ON DELETE SET NULL,             -- 글을 쓴 때의 판의 조문. 비었으면 문서만 가리켰거나 못 찾았다
   cited_as      VARCHAR2(400 CHAR),                       -- 인용 문구 그대로
+  dst_version   VARCHAR2(20),                             -- 번호를 읽은 대상 문서의 판(못 찾았을 때도 어느 판에서 찾았는지 남긴다)
   span_start    NUMBER,                                   -- 조문의 글(body) 안의 자리
   span_end      NUMBER,
   layer         VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')),
@@ -155,7 +161,7 @@ COMMENT ON TABLE di_link IS '조문 사이의 관계와 문서 인용 — 묶음
 CREATE TABLE di_term (
   term_id       NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   doc_id        NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,        -- 정의한 문서의 판
-  term_key      VARCHAR2(120) NOT NULL,                   -- 정체성(판이 바뀌어 이름이 달라져도 같다) — 그래프의 이름
+  term_key      VARCHAR2(120) NOT NULL,                   -- 정체성(판이 바뀌어 이름이 달라져도 같다) — 그래프의 이름. 올릴 때는 <정의한 자리>_w<차례>
   label         VARCHAR2(100 CHAR) NOT NULL,              -- 이 판에서의 이름
   aliases       VARCHAR2(1000 CHAR) CHECK (aliases IS JSON),
   def_clause_id NUMBER NOT NULL REFERENCES di_clause ON DELETE CASCADE,
@@ -189,7 +195,7 @@ CREATE TABLE di_req (
   req_id     NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   doc_id     NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,
   clause_id  NUMBER NOT NULL REFERENCES di_clause ON DELETE CASCADE,
-  req_key    VARCHAR2(120) NOT NULL,                      -- 정체성 — 그래프의 이름
+  req_key    VARCHAR2(120) NOT NULL,                      -- 정체성 — 그래프의 이름. 올릴 때는 <적은 자리>_q<차례>
   kind       VARCHAR2(12) NOT NULL,                       -- Deadline | LeadTime | Frequency | Retention | Limit | Threshold | Tenure | Quorum | Duty
   direction  VARCHAR2(8),                                 -- AtMost | AtLeast | Exactly(남의 값을 옮겨 적었다 — 뜻이라 LLM 이나 사람이 정한다)
   value      NUMBER,                                      -- 비었으면 값이 없는 의무(Duty)이거나 값을 다른 문서에 맡겼다
@@ -245,7 +251,7 @@ CREATE TABLE di_change (
   change_id     NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   revision_id   NUMBER NOT NULL REFERENCES di_revision ON DELETE CASCADE,
   change_key    VARCHAR2(60) NOT NULL,
-  prov_id       NUMBER NOT NULL REFERENCES di_prov,       -- 바뀐 조문(정체성)
+  prov_id       NUMBER NOT NULL REFERENCES di_prov ON DELETE CASCADE,       -- 바뀐 조문(정체성)
   old_clause_id NUMBER REFERENCES di_clause ON DELETE SET NULL,
   new_clause_id NUMBER REFERENCES di_clause ON DELETE SET NULL,
   change_type   VARCHAR2(12) NOT NULL,                    -- Added | Amended | Repealed | Renumbered (app/di_onto)

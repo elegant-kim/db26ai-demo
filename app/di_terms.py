@@ -20,7 +20,7 @@ DB · LLM 을 쓰지 않는다.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.di_cite import _DECL, DOC_RANK, Cite, Library, decl_scope, declared_aliases, in_scope
 from app.di_split import XDoc, XUnit
@@ -42,6 +42,7 @@ class TermDef:
     start: int
     end: int
     adopts: tuple[tuple[str, str], ...] = ()      # 따르는 용어 (문서, 이름)
+    adopts_at: tuple[str, ...] = ()               # 그 용어를 정의한 단위의 자리(adopts 와 같은 차례) — 한 문서에 같은 이름이 둘이어도 가른다
     using: tuple[str, ...] = ()                   # 정의문이 쓰는 같은 문서의 다른 용어
 
 
@@ -53,6 +54,7 @@ class TermUse:
     start: int
     end: int
     named: bool = False      # 문서 이름으로만 가리킨 다른 문서의 용어
+    home: str = ""           # 그 용어를 정의한 단위의 자리(정의한 문서에서) — 한 문서에 같은 이름이 둘이어도 가른다
 
 
 def extract_defs(doc: XDoc, lib: Library) -> list[TermDef]:
@@ -89,7 +91,7 @@ def link_terms(doc: XDoc, defs: list[TermDef], cites: list[Cite], all_defs: dict
     out = []
     for d in defs:
         text = doc.by_addr[d.unit].text
-        adopts: list[tuple[str, str]] = []
+        adopts: dict[tuple[str, str], str] = {}                # (문서, 이름) → 정의한 단위의 자리
         for c in by_unit.get(d.unit, []):
             target = lib.as_of(c.doc, doc.version)
             home = target.by_addr.get(c.dst)
@@ -101,12 +103,12 @@ def link_terms(doc: XDoc, defs: list[TermDef], cites: list[Cite], all_defs: dict
             span = text[c.end:d.start] if d.how == "abbrev" and c.end <= d.start else text[c.end:]
             for t in near:
                 if (t.label == d.label or t.label in span) and (c.doc, t.label) not in adopts:
-                    adopts.append((c.doc, t.label))
+                    adopts[(c.doc, t.label)] = t.unit
             if not adopts and len(exact) == 1 and re.search(r"(?:에서|에)\s?(?:정한|정하는|따른)\s?것을\s?말한다", text[c.end:c.end + 30]):
-                adopts.append((c.doc, exact[0].label))
+                adopts[(c.doc, exact[0].label)] = exact[0].unit
         body = _QUOTED.sub(lambda m: " " * len(m.group(0)), text)
         using = tuple(x for x in own if x != d.label and x in body)
-        out.append(TermDef(d.doc, d.label, d.unit, d.scope, d.how, d.start, d.end, tuple(adopts), using))
+        out.append(replace(d, adopts=tuple(adopts), adopts_at=tuple(adopts.values()), using=using))
     return out
 
 
@@ -180,7 +182,7 @@ def extract_uses(doc: XDoc, cites: list[Cite], all_defs: dict[str, list[TermDef]
                 continue                                                    # 정의한 자리 자신은 쓴 자리가 아니다
             seen.add((d.doc, d.label))
             named = d.doc != doc.code and any(0 <= k - end <= 16 and code == d.doc for end, code in mentions.get(u.addr, []))
-            out.append(TermUse(u.addr, d.doc, d.label, k, k + len(label), named))
+            out.append(TermUse(u.addr, d.doc, d.label, k, k + len(label), named, d.unit))
         # 「○○규정에서 정한 투자광고」 — 문서 이름 바로 뒤의 낱말이 그 문서의 「투자광고등」 의 줄인 꼴이다
         for end, code in mentions.get(u.addr, []):
             for d in all_defs.get(code, []):
@@ -189,7 +191,7 @@ def extract_uses(doc: XDoc, cites: list[Cite], all_defs: dict[str, list[TermDef]
                 m = re.match(r"\s?(?:에서\s?정한|에서\s?정하는|에\s?따른|의)\s?" + re.escape(d.label[:-1]), body[end:end + 40])
                 if m:
                     seen.add((d.doc, d.label))
-                    out.append(TermUse(u.addr, d.doc, d.label, end + m.end() - len(d.label) + 1, end + m.end(), True))
+                    out.append(TermUse(u.addr, d.doc, d.label, end + m.end() - len(d.label) + 1, end + m.end(), True, d.unit))
     return out
 
 
