@@ -156,7 +156,7 @@ class ChatPool:
         if conn is not None:
             try:
                 await conn.close()
-            except oracledb.Error as e:
+            except Exception as e:      # 제한 시간에 끊긴 접속은 드라이버가 RuntimeError 도 낸다 — 닫다가 난 오류가 다른 질문의 답까지 버리게 두지 않는다
                 logger.warning("LLM 커넥션을 닫지 못했다: %s", redact(str(e)))
 
     async def ask(self, prompts: list[str], effort: str | None = None) -> list[str | Exception]:

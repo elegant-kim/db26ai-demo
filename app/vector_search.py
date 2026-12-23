@@ -407,9 +407,10 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
 
     progress_callback이 주어지면 각 단계마다 호출하여 실시간 진행 상황을 전달한다.
     callback(event_type, data_dict) 형태.
-    chunker: "python"(기본 — 앱이 자른다) 또는 "db"(DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 실패한 쪽은 앱이 자르고 그 수와 까닭을 적는다).
+    chunker: "python"(기본 — 앱이 자른다) · "db"(DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 실패한 쪽은 앱이 자르고 그 수와 까닭을 적는다) ·
+             "clause"(조항 단위 — 규정 문서. 조항 번호가 없는 문서면 앱의 기본 방법으로 자르고 까닭을 적는다).
     """
-    chunker = "db" if chunker == "db" else "python"
+    chunker = chunker if chunker in ("db", "clause") else "python"
     pipeline = []
     start_total = time.time()
 
@@ -459,6 +460,14 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
         all_chunks = []
         db_chunked_pages = 0       # DB 청킹이 실제로 된 쪽 수 — 앱이 대신 자른 쪽과 구분해 화면에 보인다
         db_chunk_error = None      # DB 청킹의 첫 오류(그 쪽은 앱이 자른다)
+        clause_error = None        # 조항 단위로 자르지 못한 까닭(앱의 기본 방법으로 자른다)
+        if chunker == "clause":
+            from app.di_vector import CLAUSE_MAX, read_clauses
+            try:
+                all_chunks = await asyncio.to_thread(read_clauses, file_path, filename)
+            except ValueError as e:
+                clause_error, chunker = str(e), "python"
+                logger.warning("[upload] 조항 단위로 자르지 못해 앱의 기본 방법으로 자른다: %s — %s", filename, clause_error)
         if chunker == "db":
             async with pool.acquire() as conn:
                 async with conn.cursor() as cursor:
@@ -475,7 +484,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                         else:
                             pieces = chunk_text_python(page["text"])
                         all_chunks.extend({"text": c, "page_num": page["page_num"]} for c in pieces)
-        else:
+        elif chunker == "python":
             for page in pages:
                 all_chunks.extend({"text": c, "page_num": page["page_num"]} for c in chunk_text_python(page["text"]))
 
@@ -487,14 +496,18 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                 chunk_detail += f" · 앱이 대신 자른 쪽 {len(pages) - db_chunked_pages}"
                 if db_chunk_error:
                     chunk_detail += f" — {db_chunk_error}"
+        elif chunker == "clause":
+            chunking_sql = ("-- 앱이 자른다: 조의 항마다 조각 하나(매뉴얼은 5.3 같은 번호마다, 항이 없는 조는 호마다). 겹침 없음 (di_vector.clause_chunks)\n"
+                            "-- 조각의 첫 줄에 문서 이름과 조의 번호와 제목을 단다 — 항만 떼어 놓아도 어디의 무엇인지 알게")
+            chunk_detail = f"{len(all_chunks)}개 청크 · 조항 단위"
         else:
             chunking_sql = (f"-- 앱이 자른다: 쪽마다 {CHUNK_SIZE}자 · 겹침 {CHUNK_OVERLAP}자, 문장 · 줄 · 낱말 경계에서 (chunk_text_python)\n"
                             "-- DB 가 자르게 하려면 「청킹」 을 DB 로 고른다 — DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS")
-            chunk_detail = f"{len(all_chunks)}개 청크 · 앱(Python) {len(pages)}쪽"
+            chunk_detail = f"{len(all_chunks)}개 청크 · 앱(Python) {len(pages)}쪽" + (f" — 조항 단위로 자르지 못했다: {clause_error}" if clause_error else "")
         # 화면이 "무엇이 어떻게 잘렸나"를 보여줄 표본 — 앞 3청크만, 본문은 160자로
         chunk_sample = {
             "chunker": chunker,
-            "params": {"max_chunk_size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
+            "params": {"max_chunk_size": CLAUSE_MAX, "overlap": 0} if chunker == "clause" else {"max_chunk_size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
             "db_chunked_pages": db_chunked_pages, "pages": len(pages), "db_error": db_chunk_error,
             "chunks": [{"page_num": c["page_num"], "chars": len(c["text"]), "text": c["text"][:160]} for c in all_chunks[:3]],
         }

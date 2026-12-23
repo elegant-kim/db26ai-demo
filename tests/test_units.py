@@ -1,6 +1,7 @@
 """단위 테스트 — DB·서버 없이 도는 순수 함수 검증."""
 from __future__ import annotations
 
+import oracledb
 import pytest
 
 from app.redact import RedactSecretsMiddleware, redact
@@ -395,6 +396,55 @@ class TestLlmProvider:
         from app.llm_client import extract_json_from_response
         js = extract_json_from_response('앞말 {"summary": "첫 줄\n둘째 줄", "score": 70} 뒷말')  # \n = 값 안의 진짜 줄바꿈
         assert "parse_error" not in js and js["score"] == 70 and "둘째 줄" in js["summary"]
+
+
+class TestChatPool:
+    """여러 질문을 동시에 보내는 통로 — 접속 하나가 끊겨도 그 질문만 다시 묻고, 나머지 질문의 답을 잃지 않는다."""
+
+    class Conn:
+        def __init__(self, close_error=None):
+            self.close_error, self.closed = close_error, False
+
+        async def close(self):
+            self.closed = True
+            if self.close_error:
+                raise self.close_error
+
+    def _patch(self, monkeypatch, answer, close_error=None):
+        opened = []
+
+        async def connect(call_timeout_ms=None, **kw):
+            opened.append(self.Conn(close_error))
+            return opened[-1]
+
+        async def generate(conn, text, attributes=None):
+            got = answer(text, len(opened))
+            if isinstance(got, Exception):
+                raise got
+            return got
+        monkeypatch.setattr("app.llm_client.connect_standalone", connect)
+        monkeypatch.setattr("app.llm_client._generate", generate)
+        monkeypatch.setattr("app.llm_client.asyncio.sleep", self._no_wait)
+        return opened
+
+    @staticmethod
+    async def _no_wait(_):
+        return None
+
+    async def test_끊긴_접속을_닫다가_난_오류가_답을_버리지_않는다(self, monkeypatch):
+        """회귀 가드(2026-12-23): 제한 시간에 끊긴 접속의 close() 가 RuntimeError 를 내서, 함께 묻던 질문 열다섯 개의 답을 모두 잃었다."""
+        from app.llm_client import ChatPool
+        opened = self._patch(monkeypatch, lambda text, n: oracledb.DatabaseError("DPY-4024") if n == 1 else f"답 {text}", RuntimeError("generator raised StopIteration"))
+        async with ChatPool(1) as chat:
+            assert await chat.ask(["가", "나"]) == ["답 가", "답 나"]
+        assert len(opened) == 2 and all(c.closed for c in opened)
+
+    async def test_끝내_실패한_질문의_자리에는_예외가_온다(self, monkeypatch):
+        from app.llm_client import ChatPool
+        self._patch(monkeypatch, lambda text, n: oracledb.DatabaseError("ORA-20429") if text == "가" else "답")
+        async with ChatPool(2, retries=1) as chat:
+            a, b = await chat.ask(["가", "나"])
+        assert isinstance(a, oracledb.DatabaseError) and b == "답"
 
 
 class TestProfileWizard:

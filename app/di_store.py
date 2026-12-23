@@ -181,14 +181,16 @@ async def drop_space(conn, key: str) -> bool:
 
 # ── 문서와 조문 ──────────────────────────────────────────────────────────────
 async def put_doc(conn, key: str, x: XDoc, meta: DocMeta | None = None, *, replace: bool = False) -> int:
-    """문서 한 버전과 그 조문을 넣는다 → doc_id. 같은 버전이 있으면 `replace=True` 일 때만 지우고 다시 넣는다. 조문 ID 는 `put_diffs` 가 정한다."""
+    """문서 한 버전과 그 조문을 넣는다 → doc_id. 같은 버전이 있으면 `replace=True` 일 때만 지우고 다시 넣는다(② Vector Search 의 문서와의 연결은 이어 간다). 조문 ID 는 `put_diffs` 가 정한다."""
     meta = meta or DocMeta()
     if not x.all_units:
         raise StoreError(f"{x.title or x.code} ({x.version}) 에서 조문을 하나도 읽지 못했습니다.")
     await touch(conn, key)
-    if await _rows(conn, "SELECT doc_id FROM di_doc WHERE space_key = :s AND doc_code = :c AND version_label = :v", s=key, c=x.code, v=x.version):
+    vec_doc_id = None
+    if was := await _rows(conn, "SELECT doc_id, vec_doc_id FROM di_doc WHERE space_key = :s AND doc_code = :c AND version_label = :v", s=key, c=x.code, v=x.version):
         if not replace:
             raise StoreError(f"이미 올라와 있는 버전입니다: {x.title or x.code} ({x.version})")
+        vec_doc_id = was[0][1]                                    # 끊으면 ② 에 주인 없는 문서가 남는다. 글이 바뀌었으면 scripts/di_vector.py --replace 로 다시 올린다
         await _run(conn, "DELETE FROM di_doc WHERE space_key = :s AND doc_code = :c AND version_label = :v", s=key, c=x.code, v=x.version)
     units = x.all_units
     hashes = {u.addr: text_hash(u.text) for u in units}
@@ -196,11 +198,11 @@ async def put_doc(conn, key: str, x: XDoc, meta: DocMeta | None = None, *, repla
         out = cur.var(int)
         await cur.execute(
             "INSERT INTO di_doc (space_key, doc_code, version_label, title, short_title, aliases, kind, internal, numbering, partial, owner_org, scopes, "
-            "filename, pages, text_hash, notes) VALUES (:s, :c, :v, :title, :short, :al, :kind, :internal, :numbering, :partial, :owner, :scopes, "
-            ":filename, :pages, :hash, :notes) RETURNING doc_id INTO :out",
+            "filename, pages, text_hash, notes, vec_doc_id) VALUES (:s, :c, :v, :title, :short, :al, :kind, :internal, :numbering, :partial, :owner, :scopes, "
+            ":filename, :pages, :hash, :notes, :vec) RETURNING doc_id INTO :out",
             {"s": key, "c": x.code, "v": x.version, "title": x.title, "short": x.short, "al": _json(meta.aliases), "kind": x.kind, "internal": int(x.internal),
              "numbering": x.numbering, "partial": int(meta.partial), "owner": meta.owner, "scopes": _json(meta.scopes), "filename": meta.filename or None,
-             "pages": x.pages, "hash": hashlib.sha256("".join(hashes.values()).encode()).hexdigest(), "notes": _json(x.notes), "out": out})
+             "pages": x.pages, "hash": hashlib.sha256("".join(hashes.values()).encode()).hexdigest(), "notes": _json(x.notes), "vec": vec_doc_id, "out": out})
         doc_id = out.getvalue()[0]
     await _many(conn,
                 "INSERT INTO di_clause (doc_id, addr, seq, kind, num_label, marker, title, part, chapter, section, subsection, body, page_from, text_hash, tomb) "

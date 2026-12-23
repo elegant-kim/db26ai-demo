@@ -27,6 +27,7 @@ from app import di_llm as L
 from app import di_mapping as M
 from app import di_split as S
 from app import di_store as T
+from app import di_vector as Z
 from app.database import connect_standalone
 from app.di_graph import Edge
 from app.di_manuscript import Corpus
@@ -324,7 +325,10 @@ async def _scenario() -> dict:
             out["dup"] = None
         except T.StoreError as e:
             out["dup"] = str(e)
+        out["linked"] = await Z.link(conn, KEY, *k, -7)                         # ② Vector Search 의 문서 번호(없는 번호)
         await T.put_doc(conn, KEY, got[k].doc, replace=True)
+        out["vec_doc_id"] = await one("SELECT vec_doc_id FROM di_doc WHERE space_key = :k AND doc_code = :c AND version_label = :v", k=KEY, c=k[0], v=k[1])
+        out["vec_rows"] = [(r["code"], r["vec_doc_id"]) for r in await Z.linked(conn, KEY)]
         await T.put_facts(conn, KEY, got, lib)
         await T.put_diffs(conn, KEY, D.diff_space(got, lib))
         out["after_replace"] = T.differences(got, await T.read_space(conn, KEY))
@@ -471,6 +475,8 @@ class TestStore:
     def test_same_version_is_refused_or_replaced(self, run):
         assert run["dup"] and "이미 올라와 있는 버전" in run["dup"]
         assert run["after_replace"] == []
+        assert run["linked"] == 1 and run["vec_doc_id"][0] == -7                    # 다시 넣어도 ② Vector Search 의 문서와의 연결은 이어진다
+        assert run["vec_rows"] and all(v is None for _, v in run["vec_rows"])     # ② 에 없는 문서를 가리키면 연결되지 않은 것으로 본다
         assert run["counts3"] == run["counts_again"]
 
     def test_long_text_and_mismatch(self, run):

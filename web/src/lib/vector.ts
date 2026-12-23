@@ -80,7 +80,7 @@ export interface HybridInternals {
 }
 export interface ExplainPlan { success: boolean; before?: PlanSide; after?: PlanSide; target_sql?: string; explain_sql?: string; plan_text?: string; error?: string }
 export interface UploadDone { doc_id?: number; filename: string; chunks_count: number; embedded_count?: number; not_embedded_count?: number; pages_count?: number; total_ms: number; warning?: string }
-export type Chunker = 'python' | 'db'
+export type Chunker = 'python' | 'db' | 'clause'
 export interface UploadProgress { current: number; total: number; percent: number; embedded?: number; failed?: number }
 export interface PipelineStep { step: number; label: string; status: 'pending' | 'running' | 'done'; detail?: string; duration_ms?: number; sql?: string; sample?: any }
 

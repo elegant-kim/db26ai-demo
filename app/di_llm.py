@@ -369,7 +369,7 @@ def _items(answer: dict, name: str) -> list[dict]:
 
 
 # 답의 줄마다 꼭 있는 열쇠 — 깨진 JSON 에서 건진 줄이 어느 목록의 것인지 가린다
-_ROW_KEY = {"topics": "topic", "roles": "part", "sides": "is", "words": "word", "picks": "list", "duties": "who", "terms": "b", "who": "side", "names": "name"}
+_ROW_KEY = {"topics": "topic", "roles": "part", "sides": "is", "words": "word", "picks": "list", "duties": "who", "terms": "b", "who": "side", "names": "name", "items": "action"}
 _LOST_BRACE = re.compile(r'(?<=\})\s*,\s*(?="\w+"\s*:)')          # 「}, "at": …」 — 다음 줄의 여는 괄호를 빠뜨렸다. 우리가 시키는 답에는 객체 뒤에 열쇠가 오는 자리가 없다
 
 

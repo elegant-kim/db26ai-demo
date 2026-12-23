@@ -90,7 +90,7 @@ class EmbeddingInfoRequest(BaseModel):
 
 @router.post("/upload")
 async def vector_upload(file: UploadFile = File(...), chunker: str = Form("python")):
-    """PDF 파일 업로드 -> SSE 스트리밍으로 실시간 진행 상황 전달. chunker = python(기본, 앱이 자른다) 또는 db(UTL_TO_CHUNKS)"""
+    """PDF 파일 업로드 -> SSE 스트리밍으로 실시간 진행 상황 전달. chunker = python(기본, 앱이 자른다) · db(UTL_TO_CHUNKS) · clause(조항 단위 — 규정 문서)"""
     pool = await get_pool()
     if pool is None:
         return JSONResponse(

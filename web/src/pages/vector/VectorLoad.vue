@@ -29,7 +29,13 @@ const barLabel = computed(() => {
 const chunkerOptions = [
   { value: 'python', label: '앱이 자른다', hint: '앱(Python)이 쪽마다 500자 · 겹침 50자로, 문장 · 줄 경계에서 자른다 — 기본' },
   { value: 'db', label: 'DB 가 자른다', hint: 'DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 같은 크기로 DB 안에서 자른다' },
+  { value: 'clause', label: '조항 단위', hint: '규정 문서 — 조의 항마다 조각 하나. 첫 줄에 문서 이름과 조의 번호 · 제목을 단다' },
 ]
+const CHUNKER_NOTE: Record<Chunker, string> = {
+  python: '쪽마다 500자 · 겹침 50자, 문장 · 줄 경계에서',
+  db: 'DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 문자 500 · 겹침 50, 쪽마다 한 번',
+  clause: '규정 문서 — 조의 항마다 하나, 첫 줄에 문서 이름과 조의 번호 · 제목. 조항 번호가 없는 문서면 500자로 자른다',
+}
 // 단계별 실행 내역 — 서버가 단계마다 실행한 SQL 과 결과 표본을 보낸다(2026-09-09 P2). 기본은 접힘, 라벨을 누르면 펼친다.
 const openStep = ref<Record<number, boolean>>({})
 const toggleStep = (n: number) => { openStep.value[n] = !openStep.value[n] }
@@ -44,7 +50,7 @@ const tone = (s: string) => (s === 'indexed' ? 'positive' : s === 'processing' ?
       <div class="flex flex-wrap items-center gap-2 mb-3 text-xs" style="color: var(--text-secondary);">
         <span class="font-medium">청킹</span>
         <Segmented :model-value="v.chunker" :options="chunkerOptions" size="sm" @update:model-value="(c: string) => { if (!v.uploading) v.chunker = c as Chunker }" />
-        <span style="color: var(--text-muted);">{{ v.chunker === 'db' ? 'DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS — 문자 500 · 겹침 50, 쪽마다 한 번' : '쪽마다 500자 · 겹침 50자, 문장 · 줄 경계에서' }}</span>
+        <span style="color: var(--text-muted);">{{ CHUNKER_NOTE[v.chunker] }}</span>
       </div>
       <div class="drop rounded-lg flex flex-col items-center justify-center gap-1.5 px-4 py-7 cursor-pointer text-center" :class="{ over, busy: v.uploading }"
         @click="!v.uploading && input?.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="over = false; !v.uploading && pick($event.dataTransfer?.files ?? null)">
@@ -72,7 +78,7 @@ const tone = (s: string) => (s === 'indexed' ? 'positive' : s === 'processing' ?
               <SqlBlock v-if="p.sql" :code="p.sql" :label="p.sql.startsWith('--') ? '이 단계는' : '실행된 SQL'" max-height="180px" />
               <!-- 3단계 표본: 청크가 어떻게 잘렸나 -->
               <template v-if="p.step === 3 && p.sample?.chunks">
-                <div class="text-xs" style="color: var(--text-secondary);">{{ p.sample.chunker === 'db' ? `DB 가 자른 쪽 ${p.sample.db_chunked_pages}/${p.sample.pages}` : `앱이 자른 쪽 ${p.sample.pages}` }} · 최대 {{ p.sample.params?.max_chunk_size }}자 · 겹침 {{ p.sample.params?.overlap }}자 · 앞 {{ p.sample.chunks.length }}청크 표본</div>
+                <div class="text-xs" style="color: var(--text-secondary);">{{ p.sample.chunker === 'db' ? `DB 가 자른 쪽 ${p.sample.db_chunked_pages}/${p.sample.pages}` : p.sample.chunker === 'clause' ? '조항 단위' : `앱이 자른 쪽 ${p.sample.pages}` }} · 최대 {{ p.sample.params?.max_chunk_size }}자 · 겹침 {{ p.sample.params?.overlap }}자 · 앞 {{ p.sample.chunks.length }}청크 표본</div>
                 <div v-if="p.sample.db_error" class="text-xs px-2.5 py-1.5 rounded" style="background: var(--accent-warm-soft); color: var(--text-primary);">DB 청킹이 실패한 쪽은 앱이 잘랐다 — <span class="font-mono break-all">{{ p.sample.db_error }}</span></div>
                 <div v-for="(c, i) in p.sample.chunks" :key="i" class="rounded-md px-3 py-2 text-xs" style="background: var(--bg-elevated); border: 1px solid var(--border-default);">
                   <div class="flex items-center gap-1.5 mb-1"><Badge tone="code">#{{ i + 1 }} · p.{{ c.page_num }}</Badge><span style="color: var(--text-muted);">{{ c.chars }}자</span></div>
