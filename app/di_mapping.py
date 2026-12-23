@@ -1,7 +1,7 @@
 """문서 변경 영향도 분석 — 테이블(`DI_*`)의 행을 층별 트리플로 바꾼다(관계형 → RDF 매핑). 설계 `docs/design/10` 6.3. 순수 함수다 — DB · LLM 을 쓰지 않는다.
 
   Snapshot           문서 세트 하나의 지금 상태: 버전마다의 조문과 거기 달린 사실. 테이블에서 읽거나(`di_store.read_snapshot` — 모든 층), 추출한 것에서
-                     바로 만든다(`from_extraction` — 규칙 층만). 같은 문서면 둘이 같다(통합 테스트가 지킨다)
+                     바로 만든다(`from_extraction` — 규칙 층, LLM 이 읽은 것을 주면 그 층까지). 같은 문서면 둘이 같다(통합 테스트가 지킨다)
   choose_versions    문서마다 어느 버전을 「지금」 으로 보고(기준 버전) 어디까지의 개정을 변경으로 볼지 정한다
   to_facts           → 층별 트리플(`di_facts.Facts`)과 사람에게 알릴 것
   compare            정답 그래프(원고의 `Corpus.facts`)와 관계마다 비교한다 — 규칙만으로 어디까지 채워졌고 무엇이 LLM 의 몫인지
@@ -9,7 +9,7 @@
 어느 층에 넣나(설계 4.1)
   · 기준 버전의 조문과 사실 → 구조 · 관계 · 속성 층. 기준 뒤의 버전으로 간 개정 → 변경 층.
   · 관계의 층은 그 사실을 얻은 방법으로 정한다: 규칙이 추출했거나 사람이 넣은 것은 관계(규칙), LLM 이 읽어 낸 것은 관계(LLM). 같은 사실이 둘 다에 있으면
-    규칙 쪽에만 둔다 — 추론의 근거가 어느 층을 가리킬지 정해져야 한다.
+    규칙 쪽에만 둔다 — 추론의 근거가 어느 층을 가리킬지 정해져야 한다. 규칙이 정한 인용의 종류(근거인가 인용인가)를 LLM 이나 사람이 고쳤으면 고친 것만 넣는다.
   · 변경 층에만 있는 것(신설 조문 · 새 용어 · 새 요건)에 걸린 관계는 누가 적었든 변경 층에 간다 — 추론에 든 그래프를 건드리지 않고 개정만 갈아 끼우려고.
 변경 층에 들어가는 것은 원고 도구가 정답을 만들 때와 같다(`di_manuscript.Corpus.facts`): 신설 조문의 구조와 그 조문이 적은 사실 전부, 있던 조문에 새로 적힌
 요건 · 용어 · 적용 범위, 고친 조문에 새로 적힌 관계, 그리고 변경 이벤트.
@@ -25,11 +25,15 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
+from typing import TYPE_CHECKING
 
 from app import di_onto as O
 from app.di_facts import Facts
 from app.di_split import XDoc, unit_label
+
+if TYPE_CHECKING:
+    from app.di_llm import Reading
 
 BASE, CHANGE = "BASE", "CHANGE"             # DI_DOC.graph_role — 그래프의 기준 버전 · 변경 층에 든 개정의 버전
 LAYER_OF = {"RULE": "REL", "HUMAN": "REL", "LLM": "LLM"}      # DI_* 의 layer → 그래프의 층
@@ -200,7 +204,9 @@ class Builder:
 
     def done(self) -> Snapshot:
         def tidy(refs: list[Ref]) -> list[Ref]:
-            return sorted(set(refs), key=lambda r: (r.rel, r.doc, r.key or "", r.layer))
+            mended = {(r.doc, r.key) for r in refs if r.layer != "RULE" and r.rel in O.CITED_RELS}      # 인용의 종류를 고친 자리 — 규칙이 정한 종류는 뺀다
+            return sorted({r for r in refs if r.layer != "RULE" or r.rel not in ("basedOn", "cites") or (r.doc, r.key) not in mended},
+                          key=lambda r: (r.rel, r.doc, r.key or "", r.layer))
 
         self.snap.series = {c: sorted(vs, key=lambda v: v.version) for c, vs in sorted(self.snap.series.items())}
         for v in self.at.values():
@@ -217,8 +223,30 @@ def plain_number(n: float | int | None) -> float | int | None:
     return int(n) if n is not None and float(n).is_integer() else n
 
 
-def from_extraction(key: str, cfg: dict, got: dict, lib, diffs: dict, metas: dict | None = None) -> Snapshot:
-    """추출한 것(`di_extract.extract_space`)과 개정판 비교의 결과(`di_diff.diff_space`)에서 바로 — 규칙 층만 있는 스냅숏.
+def differences(a: Snapshot, b: Snapshot) -> list[str]:
+    """재료 둘이 다른 곳(없으면 빈 목록) — 저장한 것과 테이블에서 다시 읽은 것을 비교할 때 쓴다.
+
+    그래프에서의 자리(`Version.role`)는 보지 않는다 — 그래프를 만든 쪽이 테이블에 적는 값이라 추출한 것에는 없다.
+    """
+    out = [] if (a.key, a.cfg) == (b.key, b.cfg) else ["사전이 다르다"]
+    va, vb = ({(v.code, v.version): v for vs in s.series.values() for v in vs} for s in (a, b))
+    if list(va) != list(vb):
+        out.append(f"문서 버전이 다르다: {sorted(set(va) ^ set(vb)) or '차례'}")
+    for k in (k for k in va if k in vb):
+        for name in (f.name for f in fields(Version) if f.name != "role"):
+            x, y = getattr(va[k], name), getattr(vb[k], name)
+            if x == y:
+                continue
+            if isinstance(x, dict):
+                keys = [n for n in (*x, *(n for n in y if n not in x)) if x.get(n) != y.get(n)]
+                out.append(f"{k[0]}@{k[1]} {name}: {len(keys)}곳 {keys[0]} — {x.get(keys[0])} ≠ {y.get(keys[0])}"[:600])
+            else:
+                out.append(f"{k[0]}@{k[1]} {name}: {x} ≠ {y}"[:600])
+    return out
+
+
+def from_extraction(key: str, cfg: dict, got: dict, lib, diffs: dict, metas: dict | None = None, llm: Reading | None = None) -> Snapshot:
+    """추출한 것(`di_extract.extract_space`)과 개정판 비교의 결과(`di_diff.diff_space`)에서 바로 — 규칙 층과, LLM 이 읽은 것(`di_llm.read_space`)을 주면 그 층.
 
     metas = (문서 코드, 버전) → (소관 부서, 범위들). 문서를 올리는 사람이 정하는 값이라 추출한 것에는 없다.
     """
@@ -260,7 +288,44 @@ def from_extraction(key: str, cfg: dict, got: dict, lib, diffs: dict, metas: dic
             b.revision(*at, Revision(vd.rev_key, vd.label, vd.effective, [
                 Event(c.key, c.unit, c.change_type, c.aspects, before[c.old] if c.old else None, vd.keys[c.new] if c.new else None, c.req, c.term,
                       plain_number(c.old_value), plain_number(c.new_value), c.old_label, c.new_label, c.effective, c.effective_for, c.refers) for c in vd.changes]))
+    if llm is not None:
+        _read_by_llm(b, llm, diffs)
     return b.done()
+
+
+REQ_REL = {"implements": "implementsRequirement", "defersTo": "defersTo"}                       # DI_REQ_LINK.rel_type → 어휘
+TAG_REL = {"ROLE": "responsibleRole", "SCOPE": "appliesTo", "TOPIC": "hasTopic"}               # DI_CLAUSE_TAG.tag_kind → 어휘
+
+
+def _read_by_llm(b: Builder, llm: Reading, diffs: dict) -> None:
+    """LLM 이 읽은 것을 더한다 — 테이블에 넣었다가 읽은 것(`di_store.put_llm` → `read_snapshot`)과 같아야 한다."""
+    from app.di_llm import req_name
+
+    def req(at) -> tuple[str, str]:
+        return at[0], req_name(diffs, at)
+
+    for x in llm.links:
+        if x.rel != "partial":                                     # 새 의무의 일부만 정해 둔 조문은 그래프에 넣지 않는다 — 공백의 답에 곁들인다
+            b.unit_ref(x.code, x.version, diffs[(x.code, x.version)].keys[x.src], Ref(x.rel, x.to, diffs[(x.to, x.to_version)].keys[x.dst], "LLM"))
+    for t in llm.tags:
+        b.unit_ref(t.code, t.version, diffs[(t.code, t.version)].keys[t.unit], Ref(TAG_REL[t.kind], "", t.key, "LLM"))
+    for q in llm.reqs:
+        code, version, unit, _ = q.at
+        b.req(code, version, Requirement(req_name(diffs, q.at), diffs[(code, version)].keys[unit], q.kind, q.direction, q.unit_of, None, q.label, "LLM"))
+    for m in llm.marks:
+        q = b.at[m.at[:2]].reqs[req_name(diffs, m.at)]
+        q.label = m.label or q.label
+        if m.direction:                                            # 뜻을 고쳤으면 그 요건은 LLM 이 읽은 것이다. 이름만 붙인 것은 규칙의 것으로 둔다
+            q.direction, q.layer = m.direction, "LLM"
+    for r in llm.req_links:
+        to_doc, to = req(r.to)
+        b.req_ref(*r.at[:2], req_name(diffs, r.at), Ref(REQ_REL[r.rel], to_doc, to, "LLM"))
+    for t in llm.terms:
+        b.term_ref(t.code, t.version, diffs[(t.code, t.version)].terms[(t.unit, t.label)],
+                   Ref("adoptsTerm", t.to, diffs[(t.to, t.to_version)].terms[(t.to_unit, t.to_label)], "LLM"))
+    for e in llm.events:
+        rev = b.at[(e.code, e.version)].revision
+        rev.events = [replace(x, req=req_name(diffs, e.req)) if x.key == e.key else x for x in rev.events]
 
 
 # ── 버전 고르기 ──────────────────────────────────────────────────────────────

@@ -151,6 +151,7 @@ CREATE TABLE di_link (
   doc_id        NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,        -- 인용한 쪽의 버전
   src_clause_id NUMBER NOT NULL REFERENCES di_clause ON DELETE CASCADE,
   rel_type      VARCHAR2(20) NOT NULL,                    -- basedOn | delegatedBy | appliesMutatis | exceptionTo | formFor | cites | citesDocument | implements(글에 인용이 없는 이행 — LLM)
+                                                          -- partial = 새 의무의 일부만 정해 둔 내부 조문(LLM — why 에 빠진 것). 공백의 답에 곁들이고 그래프에는 넣지 않는다
   status        VARCHAR2(10) DEFAULT 'ok' NOT NULL CHECK (status IN ('ok', 'outside', 'missing')),
                                                           -- outside = 문서 세트 밖의 문서 · missing = 문서는 있는데 그 번호가 없다
   dst_doc_code  VARCHAR2(20),                             -- 문서 세트 안의 문서면 그 코드

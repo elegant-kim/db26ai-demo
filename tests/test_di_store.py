@@ -7,7 +7,8 @@ DB 테스트는 **테스트 전용 문서 세트 `pytest_store`** 만 만들고 
 ② 두 번 넣어도 줄이 늘지 않고 용어와 요건의 번호가 그대로다 ③ 다시 추출해도 LLM · 사람이 넣은 것은 남고, 사람이 뺀 것은 되살아나지 않는다
 ④ 조문 ID 는 비교를 저장해야 정해지고(aligned), 저장한 ID 와 변경 이벤트를 읽으면 똑같다. 다시 비교해도 사람이 넣은 시행일과 LLM 이 고친 이벤트가 남는다
 ⑤ 같은 버전을 두 번 올리면 거부, 다시 올리기는 그 버전만 갈아 끼운다 ⑥ 문서 세트를 지우면 아무것도 남지 않는다
-⑦ 그래프로 바꿀 재료(스냅숏)는 규칙 층만 있으면 추출한 것에서 바로 만든 것과 같고, LLM · 사람이 넣은 것은 제 층을 달고 온다. 그래프의 상태는 만드는 동안
+⑦ LLM 이 읽은 것을 저장하고 다시 읽으면 읽은 것에서 바로 만든 재료와 같다. 두 번 저장해도 줄이 늘지 않고, 사람이 물리친 것과 뺀 것은 되살아나지 않는다
+⑧ 그래프로 바꿀 재료(스냅숏)는 규칙 층만 있으면 추출한 것에서 바로 만든 것과 같고, LLM · 사람이 넣은 것은 제 층을 달고 온다. 그래프의 상태는 만드는 동안
 다른 쪽이 못 들어오게 막고, 만드는 사이에 테이블이 바뀌었으면 「최신」 이라고 적지 않는다(그래프 없이 본다 — 실제 반영은 `tests/test_di_sync.py`).
 """
 from __future__ import annotations
@@ -16,9 +17,11 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from di_fake_llm import sample_reader
 
 from app import di_diff as D
 from app import di_extract as X
+from app import di_llm as L
 from app import di_mapping as M
 from app import di_split as S
 from app import di_store as T
@@ -53,7 +56,7 @@ class TestPure:
 
 # ── 실제 DB ──────────────────────────────────────────────────────────────────
 async def _graph_side(conn, snap_of_rules: M.Snapshot) -> dict:
-    """⑦ 스냅숏과 그래프의 상태. 조문 ID 까지 정해진 문서 세트에서 돌고, 끝나면 테이블을 처음 그대로 돌려놓는다."""
+    """⑧ 스냅숏과 그래프의 상태. 조문 ID 까지 정해진 문서 세트에서 돌고, 끝나면 테이블을 처음 그대로 돌려놓는다."""
     out: dict = {}
 
     async def one(sql, **b):
@@ -137,6 +140,56 @@ async def _graph_side(conn, snap_of_rules: M.Snapshot) -> dict:
     return out
 
 
+async def _llm_side(conn, corpus: Corpus, got: dict, lib, diffs: dict, metas: dict) -> dict:
+    """⑦ LLM 이 읽은 것. LLM 은 원고의 정답대로 답하는 가짜다. 끝나면 되돌린다."""
+    out: dict = {}
+    reading = await L.read_space(corpus.space, got, lib, diffs, sample_reader().ask, votes=1)
+
+    def want(r: L.Reading) -> M.Snapshot:
+        return M.from_extraction(KEY, corpus.space, got, lib, diffs, metas, llm=r)
+
+    # 그래프가 이미 있는 문서 세트에 저장한다 — 버전마다의 자리(BASE · CHANGE)는 그래프를 만든 쪽이 적은 것이라 읽은 것과의 비교에서 빼고, 저장이 지우지 않는다
+    seats = {("XS", "2026-07-01"): M.BASE, ("XS", "2027-01-04"): M.CHANGE}
+    await T.keep_graph_roles(conn, KEY, seats)
+    before = await T.counts(conn, KEY)
+    out["stored"] = await T.put_llm(conn, KEY, reading, got, lib, diffs)
+    have = await T.read_snapshot(conn, KEY)
+    out["same"], out["apart"] = have != want(reading) and M.differences(want(reading), have) == [], M.differences(want(L.Reading()), have)
+    out["seats"] = await T.read_graph_roles(conn, KEY) == seats
+    await T.clear_graph(conn, KEY)
+    out["same_without_graph"] = await T.read_snapshot(conn, KEY) == want(reading)
+    first = await T.counts(conn, KEY)
+    out["more"] = {t: first[t] - before[t] for t in before if first[t] != before[t]}
+    out["by_hand"] = [await T.by_hand(conn, KEY)]
+    await T.put_llm(conn, KEY, reading, got, lib, diffs)
+    out["twice"] = await T.counts(conn, KEY) == first and await T.read_snapshot(conn, KEY) == want(reading)
+
+    # 사람이 이행 하나를 빼고 역할 하나를 물리쳤다 — 같은 것을 다시 읽어도 그대로다
+    ((link, code, src, to, dst),) = await T._rows(
+        conn, "SELECT l.link_id, d.doc_code, c.addr, l.dst_doc_code, t.addr FROM di_link l JOIN di_doc d ON d.doc_id = l.doc_id JOIN di_clause c ON c.clause_id = l.src_clause_id "
+              "JOIN di_clause t ON t.clause_id = l.dst_clause_id WHERE d.space_key = :k AND l.rel_type = 'implements' ORDER BY l.link_id FETCH FIRST 1 ROW ONLY", k=KEY)
+    await T._run(conn, "UPDATE di_link SET active = 0 WHERE link_id = :i", i=link)
+    tag = next(t for t in reading.tags if t.kind == "ROLE")
+    await T._run(conn, "UPDATE di_clause_tag SET confirmed = 0, layer = 'HUMAN' WHERE tag_kind = 'ROLE' AND tag_key = :g AND clause_id = (SELECT c.clause_id FROM di_clause c "
+                       "JOIN di_doc d ON d.doc_id = c.doc_id WHERE d.space_key = :k AND d.doc_code = :c AND d.version_label = :v AND c.addr = :a)",
+                 g=tag.key, k=KEY, c=tag.code, v=tag.version, a=tag.unit)
+    await T.put_llm(conn, KEY, reading, got, lib, diffs)
+    kept = L.Reading.load(reading.dump())
+    kept.links = [x for x in kept.links if (x.code, x.src, x.to, x.dst, x.rel) != (code, src, to, dst, "implements")]
+    kept.tags = [t for t in kept.tags if t != tag]
+    out["taken_out"] = (len(kept.links), len(reading.links)), await T.counts(conn, KEY) == first, await T.read_snapshot(conn, KEY) == want(kept)
+    out["by_hand"].append(await T.by_hand(conn, KEY))
+
+    # LLM 이 읽은 것이 하나도 없으면 규칙 층만 남는다
+    await T._run(conn, "DELETE FROM di_link WHERE link_id = :i", i=link)
+    await T._run(conn, "UPDATE di_clause_tag SET layer = 'LLM' WHERE layer = 'HUMAN' AND clause_id IN (SELECT c.clause_id FROM di_clause c JOIN di_doc d ON d.doc_id = c.doc_id "
+                       "WHERE d.space_key = :k)", k=KEY)
+    await T.put_llm(conn, KEY, L.Reading(), got, lib, diffs)
+    out["emptied"] = await T.counts(conn, KEY) == before and await T.read_snapshot(conn, KEY) == M.from_extraction(KEY, corpus.space, got, lib, diffs, metas)
+    await conn.rollback()
+    return out
+
+
 async def _scenario() -> dict:
     corpus = Corpus.load(str(SAMPLE))
     got, lib = X.extract_space(X.xdocs_of(corpus), roles=X.names_of(corpus.roles), scopes=X.names_of(corpus.scopes))
@@ -207,7 +260,10 @@ async def _scenario() -> dict:
         await conn.commit()
         out["aligned"] = await T._rows(conn, aligned, k=KEY)
         out["diffs_back"] = await T.read_diffs(conn, KEY)
-        out["graph"] = await _graph_side(conn, M.from_extraction(KEY, corpus.space, got, lib, diffs, {k: (corpus.doc(*k).owner, tuple(corpus.doc(*k).scopes)) for k in got}))
+        metas = {k: (corpus.doc(*k).owner, tuple(corpus.doc(*k).scopes)) for k in got}
+        out["metas"] = await T.read_metas(conn, KEY) == metas
+        out["graph"] = await _graph_side(conn, M.from_extraction(KEY, corpus.space, got, lib, diffs, metas))
+        out["llm"] = await _llm_side(conn, corpus, got, lib, diffs, metas)
         out["still_same"] = T.differences(got, await T.read_space(conn, KEY))
         out["prov_first"] = dict(await T._rows(conn, "SELECT prov_key, first_version FROM di_prov WHERE space_key = :k AND doc_code = 'XS'", k=KEY))
         out["old_new"] = await one("SELECT a.addr, b.addr, p.prov_key FROM di_change x JOIN di_prov p ON p.prov_id = x.prov_id JOIN di_clause a ON a.clause_id = x.old_clause_id "
@@ -332,6 +388,20 @@ class TestStore:
         assert g["human_link"] and g["llm_tag"] and g["other_tags"] == 1 and g["removed_link"] == []
         assert g["llm_req"] == ("Duty", None, "광고 일정의 확보", "LLM", [("defersTo", "G03", "LLM")])
         assert run["loose"] and "비교를 마치지 않은" in run["loose"]     # 조문 ID 가 정해지지 않은 채로는 그래프로 바꾸지 않는다
+
+    def test_what_the_llm_read_comes_back(self, run):
+        g = run["llm"]
+        assert run["metas"] and g["same"] and g["seats"] and g["same_without_graph"] and g["by_hand"][0] == 0
+        assert g["apart"] and all("units" in line or "reqs" in line or "terms" in line or "revision" in line for line in g["apart"])      # LLM 층이 없는 것과는 다르다
+        assert g["stored"]["di_link"] > 0 and g["stored"]["di_clause_tag"] > 0 and g["stored"]["di_req"] == g["more"]["di_req"] > 0
+        assert set(g["more"]) <= {"di_link", "di_clause_tag", "di_req", "di_req_link", "di_term_rel"}      # 변경 이벤트와 조문은 늘지 않는다 — 있던 줄을 고친다
+
+    def test_reading_again_replaces_and_does_not_pile_up(self, run):
+        assert run["llm"]["twice"] and run["llm"]["emptied"]
+
+    def test_what_a_person_took_out_stays_out(self, run):
+        (left, all_), same_rows, same = run["llm"]["taken_out"]
+        assert left == all_ - 1 and same_rows and same and run["llm"]["by_hand"][1] == 2
 
     def test_only_one_builds_the_graph_at_a_time(self, run):
         g = run["graph"]

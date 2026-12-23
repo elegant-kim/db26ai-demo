@@ -1,22 +1,25 @@
 """문서 변경 영향도 분석 — 테이블의 행을 층별 트리플로 바꾸는 매핑(`app/di_mapping.py`)과 그래프를 맞추는 방법 고르기(`di_graph.plan_sync`). DB 없이 1초.
 
 지키는 것: ① 표본 원고에서 추출하고 비교한 것을 매핑하면 원고의 정답 그래프와 같다 — 구조와 변경 이벤트는 전부, 관계는 LLM 이 읽어야 하는 것만 빼고
-(무엇이 비는지를 `WAITING` 이 적어 둔다: 6단계가 채울 몫이다) ② 층은 그 사실을 얻은 방법으로 정한다(규칙 · 사람 → 관계(규칙), LLM → 관계(LLM), 겹치면 규칙,
+(무엇이 비는지를 `WAITING` 이 적어 둔다). LLM 이 다 맞게 읽었다면 그 자리가 채워진다(`LEFT` 가 그래도 비는 것) ② 층은 그 사실을 얻은 방법으로 정한다(규칙 · 사람 → 관계(규칙), LLM → 관계(LLM), 겹치면 규칙,
 변경 층에만 있는 것에 걸린 관계는 변경 층) ③ 어느 버전을 기준으로 하고 어디까지를 변경으로 볼지 ④ 넣지 않는 것과 알리는 것
 ⑤ 그래프를 맞출 때 가장 싼 길을 고른다.
 테이블에서 읽은 재료가 추출한 것에서 바로 만든 재료와 같다는 것은 `tests/test_di_store.py` 가, 실제 그래프에서 맞추는 것은 `tests/test_di_graph.py` 가 본다.
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
 import pytest
+from di_fake_llm import sample_reader
 
 from app import di_diff as D
 from app import di_extract as X
 from app import di_graph as G
+from app import di_llm as L
 from app import di_mapping as M
 from app import di_onto as O
 from app import di_split as S
@@ -34,24 +37,30 @@ WAITING = {("관계", ":appliesTo"): 4, ("관계", ":basedOn"): 1, ("관계", ":
            ("변경", ":adoptsTerm"): 1, ("변경", ":affectsRequirement"): 1, ("변경", ":appliesTo"): 1, ("변경", ":effectiveDate"): 1, ("변경", ":effectiveFor"): 1,
            ("변경", ":implementsRequirement"): 1, ("변경", ":paramKind"): 1, ("변경", ":statedIn"): 1, ("변경", "rdf:type"): 1, ("변경", "rdfs:label"): 2}
 
+# LLM 이 다 맞게 읽어도 비는 것: 외부 문서의 주제(신설 조문의 것만 읽는다) · 조에 적힌 역할을 항에서 읽은 것 · 규칙이 다르게 정한 인용의 종류와 문서 이름으로만 가리킨 용어 ·
+# 값이 같은 두 숫자 가운데 규칙이 고른 것 · 대상마다 다른 시행일(원고에만 있고 글에는 없다) · 이름(정답은 사람이 지은 것)
+LEFT = {("관계", ":basedOn"): 1, ("관계", ":cites"): 1, ("관계", ":hasTopic"): 2, ("관계", ":implementsRequirement"): 1, ("관계", ":responsibleRole"): 1,
+        ("관계", ":usesTerm"): 2, ("속성", "rdfs:label"): 13, ("변경", ":effectiveDate"): 1, ("변경", ":effectiveFor"): 1, ("변경", "rdfs:label"): 1}
+
 
 @cache
-def sample() -> tuple[Corpus, M.Snapshot]:
+def sample(llm: bool = False) -> tuple[Corpus, M.Snapshot]:
     corpus = Corpus.load(str(SAMPLE))
     got, lib = X.extract_space(X.xdocs_of(corpus), roles=X.names_of(corpus.roles), scopes=X.names_of(corpus.scopes))
     diffs = D.diff_space(got, lib)
+    reading = asyncio.run(L.read_space(corpus.space, got, lib, diffs, sample_reader().ask, votes=1)) if llm else None
     metas = {}
     for code, vs in corpus.series.items():
         for d in vs:
             metas[(code, d.version)] = (d.owner, tuple(d.scopes))
             if d.revision:
                 diffs[(code, d.version)].given(d.revision.get("label"), str(d.revision.get("effective") or "") or None)
-    return corpus, M.from_extraction(KEY, corpus.space, got, lib, diffs, metas)
+    return corpus, M.from_extraction(KEY, corpus.space, got, lib, diffs, metas, reading)
 
 
 @cache
-def mapped() -> M.Mapped:
-    return M.to_facts(sample()[1])
+def mapped(llm: bool = False) -> M.Mapped:
+    return M.to_facts(sample(llm)[1])
 
 
 # ── 지어낸 짧은 문서로 ───────────────────────────────────────────────────────
@@ -114,8 +123,49 @@ class TestAgainstTheManuscript:
         assert whole[":changes"] == whole[":changeType"] == whole[":inRevision"] == 12 and whole[":aspect"] == 11
         assert whole[":newlyRefersTo"] == 2 and whole[":oldValue"] == 2 and whole[":newValue"] == 3 and whole[":oldLabel"] == whole[":newLabel"] == 2
 
-    def test_nothing_is_in_the_llm_layer_yet(self):
+    def test_rules_alone_put_nothing_in_the_llm_layer(self):
         assert mapped().facts.counts()["LLM"] == 0
+
+
+class TestWhatTheLlmRead:
+    """LLM 이 읽은 것(`di_llm.Reading`)이 그래프의 제자리로 가는가 — 정답대로 답하는 가짜 LLM 으로."""
+
+    def test_a_perfect_reader_fills_what_the_rules_left(self):
+        corpus, _ = sample(True)
+        m = mapped(True)
+        assert not m.notes and not G.overlaps(m.facts.layers())
+        rows = M.compare(corpus.facts(KEY, at=m.base), m.facts)
+        assert {(r.group, r.rel): r.truth - r.found for r in rows if r.truth != r.found} == LEFT
+
+    def test_only_the_requirement_whose_meaning_was_corrected_leaves_the_rule_layer(self):
+        """남이 지킬 값을 옮겨 적은 숫자(방향 Exactly)만 LLM 층으로 옮겨 간다 — 규칙이 추출한 그 밖의 것과 구조는 그대로다."""
+        assert mapped().facts.layers()["STR"] == mapped(True).facts.layers()["STR"]
+        a, b = facts_of(mapped()), facts_of(mapped(True))
+        assert {s for s, _, _ in a["REL"] - b["REL"]} == {"d:G03_a7_p1_q2"} and not b["REL"] - a["REL"]
+
+    def test_where_each_kind_of_fact_goes(self):
+        got = facts_of(mapped(True))
+        assert {("d:M01_n20-2", ":implements", "d:G02_a4_p1"), ("d:M02_n12-1_q1", ":implementsRequirement", "d:G03_a7_p1_q1"), ("d:R01_a31_p2_d1", ":defersTo", "d:XS_a12_p3_q1"),
+                ("d:M02_n12", ":responsibleRole", "d:MKT_mgr"), ("d:M02_n18", ":appliesTo", "d:sc_PrivateFund"), ("d:G03_a5", ":hasTopic", "d:t_ad"),
+                ("d:G03_a7_p1_q2", ":direction", ":Exactly")} <= got["LLM"]
+        # 신설된 것에 걸린 것은 누가 읽었든 변경 층이다 — 개정을 갈아 끼울 때 추론에 든 그래프를 건드리지 않게
+        assert {("d:G03_a5_d1", ":implementsRequirement", "d:XS_a12_p4_d1"), ("d:rev_XS_20270104_a12_p4_add", ":affectsRequirement", "d:XS_a12_p4_d1"),
+                ("d:XS_a12_p4", ":appliesTo", "d:sc_PublicFund"), ("d:G03_a5_w1", ":adoptsTerm", "d:XS_a2_i7_w1")} <= got["CHG"]
+        assert ("d:G03_a5_d1", ":statedIn", "d:G03_a5") in got["LLM"]
+
+    def test_the_kind_of_a_citation_can_be_corrected(self):
+        """규칙이 「인용」 이라고 한 것을 LLM 이 「근거」 라고 고치면 고친 것만 남는다."""
+        got, lib = X.extract_space([doc(OUT, "2026-01-01"), doc(IN, "2026-02-01", "G", "지침", "InternalGuideline")])
+        was = next(c for c in got[("G", "2026-02-01")].cites if c.src == "a2")
+        to = "cites" if was.rel == "basedOn" else "basedOn"
+        fix = L.Reading(links=[L.Link("G", "2026-02-01", "a2", "K", "2026-01-01", was.dst, to, "그 일을 이어받았다", was.cited_as)])
+        facts = facts_of(M.to_facts(M.from_extraction(KEY, {}, got, lib, D.diff_space(got, lib), llm=fix)))
+        assert ("d:G_a2", f":{to}", f"d:K_{was.dst}") in facts["LLM"] and not [t for t in facts["REL"] if t[0] == "d:G_a2" and t[2] == f"d:K_{was.dst}"]
+
+    def test_holding_only_a_part_of_a_new_duty_stays_out_of_the_graph(self):
+        got, lib = X.extract_space([doc(OUT, "2026-01-01"), doc(IN, "2026-02-01", "G", "지침", "InternalGuideline")])
+        part = L.Reading(links=[L.Link("G", "2026-02-01", "a1", "K", "2026-01-01", "a3_p1", "partial", "빠진 것: 기간")])
+        assert not M.to_facts(M.from_extraction(KEY, {}, got, lib, D.diff_space(got, lib), llm=part)).facts.counts()["LLM"]
 
 
 class TestLayers:
@@ -153,6 +203,25 @@ class TestLayers:
         cfg = {"org": {"U_a": {"label": "준법감시실"}}, "scope": {"sc_a": {"label": "펀드"}, "sc_b": {"label": "일임"}}}
         got = facts_of(M.to_facts(snap(doc(IN, "2026-02-01", "G", "지침", "InternalGuideline"), cfg=cfg, metas={("G", "2026-02-01"): ("U_a", ("sc_a", "sc_b"))})))
         assert {("d:G", ":ownedBy", "d:U_a"), ("d:G", ":appliesTo", "d:sc_a"), ("d:G", ":appliesTo", "d:sc_b")} <= got["REL"]
+
+
+class TestDifferences:
+    """저장한 것과 다시 읽은 것의 비교 — 어디가 다른지 말한다."""
+
+    def test_the_place_in_the_graph_is_not_a_difference(self):
+        a, b = pair(), pair()
+        b.series["K"][0].role = M.BASE                                         # 그래프를 만든 쪽이 테이블에 적는 값
+        assert a != b and M.differences(a, b) == []
+
+    def test_it_says_where(self):
+        a, b, c = pair(), pair(), pair()
+        unit = next(iter(b.series["G"][0].units))
+        b.series["G"][0].units[unit].refs.append(M.Ref("hasTopic", "", "t_a", "LLM"))
+        (line,) = M.differences(a, b)
+        assert line.startswith(f"G@2026-02-01 units: 1곳 {unit} — ") and "t_a" in line
+        c.series["G"][0].owner = "U_other"
+        del c.series["K"]
+        assert [x.split(" ")[0] for x in M.differences(a, c)] == ["문서", "G@2026-02-01"]
 
 
 class TestVersions:

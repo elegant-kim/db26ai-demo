@@ -310,6 +310,15 @@ class TestTerms:
         assert T.definiens(text, by["상담 창구"]) == "고객을 직접 만나는 자리"
         assert T.definiens(text, by["고지문"]).endswith("에 안내문")
 
+    @pytest.mark.parametrize("text, want", [
+        ("회사는 신문 또는 방송에 싣는 글과 그림(이하 \"게시물\"이라 한다)을 확인한다.", "신문 또는 방송에 싣는 글과 그림"),
+        ("회사는 신문 혹은 방송에 싣는 글과 그림(이하 \"게시물\"이라 한다)을 확인한다.", "신문 혹은 방송에 싣는 글과 그림"),
+    ])
+    def test_a_linking_word_does_not_end_the_topic(self, text, want):
+        """「또는」 · 「혹은」 의 「는 · 은」 은 주제를 나타내는 말이 아니다 — 거기서 끊으면 뜻풀이의 앞쪽을 잃는다."""
+        d = xdoc(f"가나 표준규정(예시)\n제1조(확인) {text}\n", "XA", "SROStandard")
+        assert T.definiens(text, X.extract_space([d])[0][("XA", d.version)].defs[0]) == want
+
     def test_adopts(self, space):
         got, _ = space
         d = next(d for d in got["G1"].defs if d.label == "광고물")

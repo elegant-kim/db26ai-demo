@@ -81,7 +81,7 @@ def _grams(text: str) -> Counter:
     return Counter(s[i:i + 2] for i in range(len(s) - 1)) if len(s) > 1 else Counter([s] if s else [])
 
 
-class _Vectors:
+class Vectors:
     """두 버전의 조문을 IDF 로 가중한 글자 바이그램으로 — 자기 글(own)과 아랫단위까지 모은 글(full)."""
 
     def __init__(self, *docs: XDoc):
@@ -177,7 +177,7 @@ def _family(u: XUnit) -> str:
 
 class _Matcher:
     def __init__(self, old: XDoc, new: XDoc):
-        self.old, self.new, self.v, self.out = old, new, _Vectors(old, new), Matching()
+        self.old, self.new, self.v, self.out = old, new, Vectors(old, new), Matching()
         self.to_old: dict[int, XUnit] = {}                       # id(새 단위) → 앞 버전의 단위
         self.to_new: dict[int, XUnit] = {}
         self.sig: dict[int, tuple] = {}

@@ -46,7 +46,9 @@
       role   `{{role 역할|문구}}`           scope  `{{scope 범위|문구}}`
   · 머리 표시 `@종류 …`(글에 나타나지 않는다 — 바로 앞 단위에 붙는다. 조에 붙이려면 조의 머리를 한 줄로 따로 적고 그 아래에 둔다):
       `@implements 대상`(글에 인용이 없는 이행 — LLM 층) · `@topic 주제` · `@role 역할` · `@scope 범위` · `@req 이름 종류 …`(문구 없는 요건) ·
-      `@rel 관계 대상 [층]`(글에 인용이 없는 단위끼리의 관계) · `@decoy 까닭`(관계처럼 보이지만 아닌 곳 — 뽑기를 잴 때 쓴다) · `@note …`
+      `@rel 관계 대상 [층]`(글에 인용이 없는 단위끼리의 관계) · `@decoy 까닭`(관계처럼 보이지만 아닌 곳 — 뽑기를 잴 때 쓴다) · `@note …` ·
+      `@maybe implements 대상` · `@maybe covered 내부 조문`(새 의무 쪽에 적는다) · `@maybe topic 주제` · `@maybe role 역할`(그렇게 볼 수도 있는 것 —
+      정답에는 넣지 않고, 추출의 품질을 잴 때 맞았다고도 틀렸다고도 세지 않는다)
       개정판에서만: `@was 옛 자리` · `@new`(같은 자리의 옛 조문과 다른 새 조문) · `@aspect 성격…` · `@effective 날짜 [for 범위]`
   · `//` 로 시작하는 줄은 원고의 주석이다(글에도 정답에도 들지 않는다).
 
@@ -82,7 +84,8 @@ _HEAD_WORD = {"편": "part", "장": "chapter", "절": "section", "관": "subsect
 _KIND_BY_DEPTH = ("Article", "Paragraph", "Item", "SubItem", "SubSubItem")
 _CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 _GANADA = "가나다라마바사아자차카타파하"
-_META = ("implements", "topic", "role", "scope", "req", "rel", "was", "new", "aspect", "effective", "decoy", "note")
+_META = ("implements", "topic", "role", "scope", "req", "rel", "was", "new", "aspect", "effective", "decoy", "maybe", "note")
+MAYBE_KINDS = ("implements", "covered", "topic", "role")
 HIDDEN_RELS = (*CITE_RELS, "implements")     # 글에 인용이 없는 관계로 적을 수 있는 것
 
 _RE_HEAD = re.compile(r"^(#{1,4})\s+(.*)$")
@@ -677,6 +680,12 @@ def _read_marks(doc: Doc, u: Unit, errors: list[str]) -> None:
             for t in re.split(r"[,\s]+", val):
                 if t:
                     u.marks.append(Mark(kind, line, hidden=True, name=t))
+        elif kind == "maybe":
+            what, *names = [t for t in re.split(r"[,\s]+", val) if t] or [""]
+            if what not in MAYBE_KINDS or not names:
+                errors.append(f"{w} @maybe 는 `{' | '.join(MAYBE_KINDS)}` 가운데 하나와 그 대상입니다: {val}")
+            else:
+                u.marks += [Mark("maybe", line, hidden=True, name=t, rel=what) for t in names]
         elif kind == "req":
             mark = _parse_mark("req", val, None, line, w, errors, hidden=True)
             if mark is not None:
@@ -1068,6 +1077,11 @@ class Corpus:
                     m.shown = m.display or ""
                 elif m.kind == "topic" and m.name not in self.topics:
                     errors.append(f"{where} 설정에 없는 주제입니다: {m.name}")
+                elif m.kind == "maybe":
+                    if m.rel in ("implements", "covered"):
+                        self._targets(d, u, m, errors)
+                    elif m.name not in (self.topics if m.rel == "topic" else self.roles):
+                        errors.append(f"{where} @maybe — 설정에 없는 {'주제' if m.rel == 'topic' else '역할'}입니다: {m.name}")
             out, pos = [], 0                    # 표시를 문구로 바꾸며 글을 만든다 — 표시마다 글 안의 자리를 적어 둔다
             visible = iter([m for m in u.marks if not m.hidden])
             size = 0
@@ -1359,7 +1373,7 @@ class Corpus:
 
     # ── 정답 기록(뽑기의 품질을 잴 때 견주는 것 — 설계 6.4) ──
     def records(self, d: Doc) -> dict:
-        units, links, terms, uses, reqs, others = [], [], [], [], [], []
+        units, links, terms, uses, reqs, others, maybes = [], [], [], [], [], [], []
         for u in d.units:
             key = f"{d.code}_{u.key}"
             units.append({"key": key, "addr": u.addr, "kind": u.kind, "num": u.num, "cite_label": cite_label(u), "label": unit_label(d, u),
@@ -1381,12 +1395,15 @@ class Corpus:
                                   "adopts": list(m.adopts), "using": list(m.using), "covered": list(m.covered), "span": span})
                 elif m.kind == "term":
                     uses.append({"unit": key, "term": m.name, "text": m.shown, "span": span, "named": "named" in m.flags})
+                elif m.kind == "maybe":
+                    maybes += [{"unit": key, "kind": m.rel, "to": x} for x in ([f"{code}_{tkey}" for code, tkey in m.targets] or [m.name])]
                 else:
                     others.append({"unit": key, "kind": m.kind, "name": m.name, "text": None if m.hidden else m.shown, "span": span})
         decoys = [{"unit": f"{d.code}_{u.key}", "why": v} for u in d.units for v, _ in u.metas("decoy")]
         return {"doc": {"code": d.code, "title": d.title, "short": d.short, "kind": d.kind, "version": d.version, "owner": d.owner,
                         "scopes": list(d.scopes), "numbering": d.numbering, "terms_from": list(d.terms_from)},
-                "units": units, "links": links, "terms": terms, "term_uses": uses, "reqs": reqs, "others": others, "decoys": decoys}
+                "units": units, "links": links, "terms": terms, "term_uses": uses, "reqs": reqs, "others": others, "decoys": decoys,
+                "maybes": maybes}
 
 
 _INDENT = {"Item": 1, "SubItem": 2, "SubSubItem": 3}

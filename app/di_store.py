@@ -7,6 +7,7 @@
   put_doc      문서 한 버전과 그 조문을 넣는다(`di_split` 의 트리)
   put_facts    문서 세트 전체의 규칙 층을 바꿔 넣는다(`di_extract.extract_space` 의 결과) — LLM 과 사람이 넣은 것은 그대로 둔다
   put_diffs    조문 ID 와 변경 이벤트를 저장한다(`di_diff.diff_space` 의 결과). 여기까지 해야 그래프에 넣을 수 있다(DI_DOC.aligned = 1)
+  put_llm      LLM 이 읽은 것(`di_llm.read_space` 의 결과)으로 LLM 층을 바꿔 넣는다 — 앞의 LLM 층을 걷어 내고 규칙 층을 되살린 다음 얹는다
   read_space · read_diffs   테이블에서 읽어 추출 · 비교한 것과 같은 모양으로 돌려준다 — `differences` · `diff_differences` 가 둘을 비교한다
   read_snapshot   모든 층(규칙 · LLM · 사람)을 그래프로 바꿀 재료(`di_mapping.Snapshot`)로 읽는다. 규칙 층만 있으면 추출한 것에서 바로 만든 것과 같다
   claim_graph · save_graph · fail_graph · clear_graph   그래프의 상태와, 그래프에서 읽은 한 단계 관계(DI_EDGE)를 적는다 — 부르는 쪽은 `di_sync`
@@ -36,6 +37,7 @@ from app import di_mapping as M
 from app.di_cite import Cite, Library
 from app.di_diff import Change, VersionDiff
 from app.di_extract import Extraction
+from app.di_llm import Reading, ReqAt, req_name
 from app.di_reqs import Req
 from app.di_split import XDoc, XUnit
 from app.di_terms import Mention, TermDef, TermUse
@@ -450,6 +452,93 @@ async def put_diffs(conn, key: str, diffs: dict[tuple[str, str], VersionDiff]) -
     return {"di_prov": len(prov), "di_revision": len(revised), "di_change": len(rows)}
 
 
+# ── LLM 이 읽은 것 ────────────────────────────────────────────────────────────
+async def put_llm(conn, key: str, reading: Reading, got: dict[tuple[str, str], Extraction], lib: Library, diffs: dict[tuple[str, str], VersionDiff]) -> dict[str, int]:
+    """LLM 층을 통째로 바꿔 넣는다 → 테이블마다 줄 수.
+
+    LLM 은 새 줄을 넣기도 하고 규칙의 줄을 고치기도 한다(역할의 확정, 요건의 방향, 변경 이벤트의 요건). 그래서 다시 읽을 때는 앞의 LLM 층을 걷어 내고
+    규칙 층을 저장된 글에서 되살린 다음에 얹는다 — `got` · `lib` · `diffs` 는 `reading` 을 읽을 때 재료로 쓴 바로 그것이다.
+    사람이 넣거나 고친 줄(HUMAN)은 건드리지 않고, 사람이 뺀 줄(active = 0)은 같은 것을 다시 읽어도 뺀 채로 둔다. 다만 LLM 이 더한 요건에 사람이 이어 둔 관계는
+    그 요건과 함께 사라진다 — 지키려면 그 요건도 HUMAN 으로 바꾼다.
+    """
+    await _clear_llm(conn, key)
+    await put_facts(conn, key, got, lib)
+    await put_diffs(conn, key, diffs)
+    docs = {(c, v): d for d, c, v in await _rows(conn, "SELECT doc_id, doc_code, version_label FROM di_doc WHERE space_key = :s", s=key)}
+    in_space = "doc_id IN (SELECT doc_id FROM di_doc WHERE space_key = :s)"
+    clause = {(d, a): i for i, d, a in await _rows(conn, f"SELECT clause_id, doc_id, addr FROM di_clause WHERE {in_space}", s=key)}
+
+    def at(code: str, version: str, unit: str) -> int:
+        return clause[(docs[(code, version)], unit)]
+
+    n: dict[str, int] = {}
+    off = set(await _rows(conn, f"SELECT src_clause_id, rel_type, dst_clause_id FROM di_link WHERE active = 0 AND layer = 'LLM' AND {in_space}", s=key))      # 사람이 뺀 것
+    n["di_link"] = await _many(
+        conn, "INSERT INTO di_link (doc_id, src_clause_id, rel_type, dst_doc_code, dst_clause_id, dst_version, layer, why, evidence, confidence) "
+              "VALUES (:d, :a, :r, :dc, :b, :dv, 'LLM', :why, :ev, :cf)",
+        [{"d": docs[(x.code, x.version)], "a": at(x.code, x.version, x.src), "r": x.rel, "dc": x.to, "b": at(x.to, x.to_version, x.dst), "dv": x.to_version,
+          "why": x.why[:200] or None, "ev": x.quote or None, "cf": x.share} for x in reading.links
+         if (at(x.code, x.version, x.src), x.rel, at(x.to, x.to_version, x.dst)) not in off])
+
+    # 주제는 새 줄, 역할은 규칙이 찾은 후보를 확정한다
+    tags = [{"c": at(t.code, t.version, t.unit), "k": t.kind, "g": t.key, "t": t.quote[:200] or None} for t in reading.tags]
+    n["di_clause_tag"] = await _many(
+        conn, "MERGE INTO di_clause_tag g USING (SELECT :c clause_id, :k tag_kind, :g tag_key, :t text FROM dual) x "
+              "ON (g.clause_id = x.clause_id AND g.tag_kind = x.tag_kind AND g.tag_key = x.tag_key) "
+              "WHEN MATCHED THEN UPDATE SET g.confirmed = 1, g.layer = 'LLM', g.text = NVL(x.text, g.text) WHERE g.layer <> 'HUMAN' "
+              "WHEN NOT MATCHED THEN INSERT (clause_id, tag_kind, tag_key, text, confirmed, layer) VALUES (x.clause_id, x.tag_kind, x.tag_key, x.text, 1, 'LLM')", tags)
+
+    # 요건 — 새로 만든 것, 규칙이 추출한 것에 붙인 이름과 방향, 요건끼리의 관계
+    names = f"SELECT req_id, doc_id, req_key FROM di_req WHERE {in_space}"
+    req = {(d, k): i for i, d, k in await _rows(conn, names, s=key)}
+    n["di_req"] = await _many(
+        conn, "INSERT INTO di_req (doc_id, clause_id, req_key, kind, direction, unit_of, label, text, layer) VALUES (:d, :c, :k, :kind, :dir, :u, :label, :t, 'LLM')",
+        [{"d": docs[q.at[:2]], "c": at(*q.at[:3]), "k": req_name(diffs, q.at), "kind": q.kind, "dir": q.direction, "u": q.unit_of, "label": q.label[:200],
+          "t": q.quote[:400] or None} for q in reading.reqs if (docs[q.at[:2]], req_name(diffs, q.at)) not in req])
+    req = {(d, k): i for i, d, k in await _rows(conn, names, s=key)}
+
+    def req_id(where: ReqAt) -> int:
+        return req[(docs[where[:2]], req_name(diffs, where))]
+
+    await _many(conn, "UPDATE di_req SET label = NVL(:label, label), direction = NVL(:dir, direction), layer = NVL2(:dir, 'LLM', layer) WHERE req_id = :i AND layer <> 'HUMAN'",
+                [{"i": req_id(m.at), "label": m.label[:200] if m.label else None, "dir": m.direction} for m in reading.marks])
+    have = set(await _rows(conn, f"SELECT req_id, rel_type, to_req_id FROM di_req_link WHERE req_id IN (SELECT req_id FROM di_req WHERE {in_space})", s=key))
+    links = {(req_id(r.at), r.rel, req_id(r.to)): r.why for r in reading.req_links}
+    n["di_req_link"] = await _many(conn, "INSERT INTO di_req_link (req_id, rel_type, to_req_id, layer, why) VALUES (:a, :r, :b, 'LLM', :why)",
+                                   [{"a": a, "r": r, "b": b, "why": why[:200] or None} for (a, r, b), why in links.items() if (a, r, b) not in have])
+
+    # 용어 — 이름이 다른 같은 것
+    term = {(d, k): i for i, d, k in await _rows(conn, f"SELECT term_id, doc_id, term_key FROM di_term WHERE {in_space}", s=key)}
+    have = set(await _rows(conn, f"SELECT term_id, to_term_id FROM di_term_rel WHERE rel_type = 'adoptsTerm' AND term_id IN (SELECT term_id FROM di_term WHERE {in_space})", s=key))
+    pairs = {(term[(docs[(t.code, t.version)], diffs[(t.code, t.version)].terms[(t.unit, t.label)])],
+              term[(docs[(t.to, t.to_version)], diffs[(t.to, t.to_version)].terms[(t.to_unit, t.to_label)])]) for t in reading.terms}
+    n["di_term_rel"] = await _many(conn, "INSERT INTO di_term_rel (term_id, rel_type, to_term_id, layer) VALUES (:a, 'adoptsTerm', :b, 'LLM')",
+                                   [{"a": a, "b": b} for a, b in sorted(pairs - have)])
+
+    # 변경 이벤트 — 규칙이 만든 줄에 새 의무를 채운다
+    n["di_change"] = await _many(
+        conn, "UPDATE di_change SET req_key = :rq, layer = 'LLM' WHERE change_key = :k AND layer <> 'HUMAN' AND revision_id = (SELECT revision_id FROM di_revision WHERE to_doc_id = :d)",
+        [{"rq": req_name(diffs, e.req), "k": e.key, "d": docs[(e.code, e.version)]} for e in reading.events])
+    await _run(conn, "UPDATE di_space SET llm_extract = 1 WHERE space_key = :s", s=key)
+    return n
+
+
+async def _clear_llm(conn, key: str) -> None:
+    """LLM 층을 걷어 낸다. LLM 이 고친 규칙의 줄은 규칙 층을 다시 넣을 때(`put_facts` → `put_diffs`) 제 모습으로 돌아온다. 사람이 뺀 줄(active = 0)은 남긴다."""
+    await touch(conn, key)
+    in_space = "doc_id IN (SELECT doc_id FROM di_doc WHERE space_key = :s)"
+    of_req, of_term = f"req_id IN (SELECT req_id FROM di_req WHERE {in_space})", f"term_id IN (SELECT term_id FROM di_term WHERE {in_space})"
+    for sql in (f"DELETE FROM di_link WHERE layer = 'LLM' AND active = 1 AND {in_space}",
+                f"DELETE FROM di_req_link WHERE layer = 'LLM' AND active = 1 AND {of_req}",
+                f"DELETE FROM di_term_rel WHERE layer = 'LLM' AND {of_term}",
+                f"DELETE FROM di_req WHERE layer = 'LLM' AND active = 1 AND span_start IS NULL AND {in_space}",      # LLM 이 더한 것 — 규칙이 추출한 요건에는 글 안의 자리가 있다
+                f"UPDATE di_req SET label = NULL, layer = 'RULE' WHERE layer <> 'HUMAN' AND span_start IS NOT NULL AND {in_space}",
+                f"DELETE FROM di_clause_tag WHERE layer = 'LLM' AND clause_id IN (SELECT clause_id FROM di_clause WHERE {in_space})",
+                "DELETE FROM di_change WHERE layer = 'LLM' AND revision_id IN (SELECT revision_id FROM di_revision WHERE space_key = :s)",
+                "UPDATE di_space SET llm_extract = 0 WHERE space_key = :s"):
+        await _run(conn, sql, s=key)
+
+
 # ── 읽기 ─────────────────────────────────────────────────────────────────────
 async def read_docs(conn, key: str) -> list[XDoc]:
     """테이블의 문서와 조문 → `di_split` 이 내는 것과 같은 트리(버전마다)."""
@@ -549,14 +638,31 @@ async def read_diffs(conn, key: str) -> dict[tuple[str, str], VersionDiff]:
     return out
 
 
-_REQ_REL = {"implements": "implementsRequirement", "defersTo": "defersTo"}
-_TAG_REL = {"ROLE": "responsibleRole", "SCOPE": "appliesTo", "TOPIC": "hasTopic"}
+async def read_metas(conn, key: str) -> dict[tuple[str, str], tuple[str | None, tuple[str, ...]]]:
+    """문서 버전마다 (소관 부서, 문서 전체의 적용 범위) — 올릴 때 사람이 넣은 값이라 글에서는 나오지 않는다(`di_mapping.from_extraction` 의 metas)."""
+    return {(c, v): (owner, tuple(_unjson(scopes, []))) for c, v, owner, scopes in await _rows(
+        conn, "SELECT doc_code, version_label, owner_org, scopes FROM di_doc WHERE space_key = :s", s=key)}
+
+
+async def by_hand(conn, key: str) -> int:
+    """사람이 넣거나 고친 줄 수 — 있으면 테이블의 것이 추출한 것과 같을 수 없다."""
+    in_space, n = "doc_id IN (SELECT doc_id FROM di_doc WHERE space_key = :s)", 0
+    for table, where in (("di_link", in_space), ("di_req", in_space), ("di_req_link", f"req_id IN (SELECT req_id FROM di_req WHERE {in_space})"),
+                         ("di_term", in_space), ("di_term_rel", f"term_id IN (SELECT term_id FROM di_term WHERE {in_space})"),
+                         ("di_clause_tag", f"clause_id IN (SELECT clause_id FROM di_clause WHERE {in_space})"),
+                         ("di_change", "revision_id IN (SELECT revision_id FROM di_revision WHERE space_key = :s)")):
+        n += (await _rows(conn, f"SELECT COUNT(*) FROM {table} WHERE layer = 'HUMAN' AND {where}", s=key))[0][0]
+    for table in ("di_link", "di_req", "di_req_link"):                 # 사람이 뺀 줄도 — 규칙 층이지만 active = 0 이다
+        where = f"req_id IN (SELECT req_id FROM di_req WHERE {in_space})" if table == "di_req_link" else in_space
+        n += (await _rows(conn, f"SELECT COUNT(*) FROM {table} WHERE active = 0 AND layer <> 'HUMAN' AND {where}", s=key))[0][0]
+    return n
 
 
 async def read_snapshot(conn, key: str) -> M.Snapshot:
     """문서 세트의 지금 상태를 모든 층으로 읽는다 — 그래프로 바꿀 재료(`di_mapping.to_facts`).
 
-    넣는 것만 읽는다: 살아 있는 줄(active = 1), 대상을 찾은 인용(status = 'ok'), 확정한 역할 · 범위 · 주제(confirmed = 1). 조문 ID 가 정해지지 않은
+    넣는 것만 읽는다: 살아 있는 줄(active = 1), 대상을 찾은 인용(status = 'ok'), 확정한 역할 · 범위 · 주제(confirmed = 1). 새 의무의 일부만 정해 둔
+    조문(rel_type = 'partial')은 공백의 답에 곁들이는 것이라 그래프에 넣지 않는다. 조문 ID 가 정해지지 않은
     버전(aligned = 0)이 있으면 거부한다 — 임시 이름으로 그래프를 만들면 다음 비교에서 이름이 모두 달라진다.
     """
     b = M.Builder(key, await read_cfg(conn, key))
@@ -578,7 +684,7 @@ async def read_snapshot(conn, key: str) -> M.Snapshot:
     for code, version, unit, rel, tdoc, target, layer in await _rows(
             conn, f"SELECT d.doc_code, d.version_label, p.prov_key, l.rel_type, NVL(td.doc_code, l.dst_doc_code), tp.prov_key, l.layer FROM di_link l {src.format('l.src_clause_id')} "
                   "LEFT JOIN di_clause t ON t.clause_id = l.dst_clause_id LEFT JOIN di_prov tp ON tp.prov_id = t.prov_id LEFT JOIN di_doc td ON td.doc_id = t.doc_id "
-                  "WHERE l.active = 1 AND l.status = 'ok' AND (l.dst_clause_id IS NOT NULL OR l.rel_type = 'citesDocument')", s=key):
+                  "WHERE l.active = 1 AND l.status = 'ok' AND l.rel_type <> 'partial' AND (l.dst_clause_id IS NOT NULL OR l.rel_type = 'citesDocument')", s=key):
         b.unit_ref(code, version, unit, M.Ref(rel, tdoc, target, layer))
     for code, version, name, label, unit, layer in await _rows(
             conn, f"SELECT d.doc_code, d.version_label, t.term_key, t.label, p.prov_key, t.layer FROM di_term t {src.format('t.def_clause_id')}", s=key):
@@ -598,10 +704,10 @@ async def read_snapshot(conn, key: str) -> M.Snapshot:
     for code, version, name, rel, tdoc, target, layer in await _rows(
             conn, "SELECT d.doc_code, d.version_label, q.req_key, r.rel_type, td.doc_code, o.req_key, r.layer FROM di_req_link r JOIN di_req q ON q.req_id = r.req_id AND q.active = 1 "
                   f"{by_doc.format('q.doc_id')} JOIN di_req o ON o.req_id = r.to_req_id AND o.active = 1 JOIN di_doc td ON td.doc_id = o.doc_id WHERE r.active = 1", s=key):
-        b.req_ref(code, version, name, M.Ref(_REQ_REL[rel], tdoc, target, layer))
+        b.req_ref(code, version, name, M.Ref(M.REQ_REL[rel], tdoc, target, layer))
     for code, version, unit, kind, k, layer in await _rows(
             conn, f"SELECT d.doc_code, d.version_label, p.prov_key, g.tag_kind, g.tag_key, g.layer FROM di_clause_tag g {src.format('g.clause_id')} WHERE g.confirmed = 1", s=key):
-        b.unit_ref(code, version, unit, M.Ref(_TAG_REL[kind], "", k, layer))
+        b.unit_ref(code, version, unit, M.Ref(M.TAG_REL[kind], "", k, layer))
     home: dict[int, tuple[str, str]] = {}
     for i, code, version, name, label, day in await _rows(
             conn, f"SELECT r.revision_id, d.doc_code, d.version_label, r.rev_key, r.label, r.effective FROM di_revision r {by_doc.format('r.to_doc_id')}", s=key):

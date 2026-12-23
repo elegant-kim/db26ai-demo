@@ -173,6 +173,28 @@ class TestSampleManuscripts:
         c = corpus(ms("G1", "제1조(목적) 협회의 기준과 비슷한 말을 쓰지만 가리키는 것은 없다.\n@decoy 번호 없는 「기준」 — 관계가 아니다\n"))
         assert c.records(c.doc("G1"))["decoys"] == [{"unit": "G1_a1", "why": "번호 없는 「기준」 — 관계가 아니다"}]
 
+    def test_what_may_be_read_either_way_stays_out_of_the_answers(self):
+        """그렇게 볼 수도 있는 것은 정답에 넣지 않고, 추출의 품질을 잴 때 맞았다고도 틀렸다고도 세지 않게 따로 준다."""
+        out = ms("X1", "제1조(원칙) 회사는 정직하게 한다.\n", kind="SROStandard")
+        body = "제1조(목적) 이 지침은 원칙을 정한다.\n@maybe implements X1.a1\n@maybe topic t_1\n@maybe role R_1\n"
+        c = corpus(out, ms("G1", body))
+        assert c.records(c.doc("G1"))["maybes"] == [{"unit": "G1_a1", "kind": "implements", "to": "X1_a1"}, {"unit": "G1_a1", "kind": "topic", "to": "t_1"},
+                                                    {"unit": "G1_a1", "kind": "role", "to": "R_1"}]
+        assert c.facts("t").layers() == corpus(out, ms("G1", body.split("@")[0])).facts("t").layers()
+
+    def test_a_new_duty_may_be_held_by_a_provision_of_ours(self):
+        """내부 문서를 쓸 때는 없던 의무라 새 의무 쪽에 적는다."""
+        old, new = "제1조(원칙) 회사는 정직하게 한다.\n", "제2조(점검) 회사는 광고를 점검하여야 한다.\n@maybe covered G1.a1\n"
+        second = ms("X1", old + new, version="2026-01-01", kind="SROStandard", extra='[revision]\nkey = "r1"')
+        c = corpus(ms("X1", old, kind="SROStandard"), second, ms("G1", "제1조(목적) 글.\n", version="2025-06-01"))
+        assert c.records(c.doc("X1", "2026-01-01"))["maybes"] == [{"unit": "X1_a2", "kind": "covered", "to": "G1_a1"}]
+
+    def test_a_maybe_that_points_nowhere_is_an_error(self):
+        shape = errors_of(ms("G1", "제1조(목적) 글.\n@maybe scope sc_A\n@maybe role\n"))                       # 종류나 대상이 빠졌다
+        assert len(shape) == 2 and all("@maybe" in e for e in shape)
+        where = errors_of(ms("G1", "제1조(목적) 글.\n@maybe topic t_9\n@maybe implements G1.a9\n"))            # 사전에도 문서에도 없는 이름이다
+        assert len(where) == 2 and any("t_9" in e for e in where) and any("a9" in e for e in where)
+
 
 # ── ② 줄 읽기 ────────────────────────────────────────────────────────────────
 class TestParse:

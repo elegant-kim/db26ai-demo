@@ -6,6 +6,7 @@
 - 선택: OpenAI · Anthropic · xAI (키가 .env 에 있을 때만). Groq 는 2026-10-11 제거
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -15,6 +16,7 @@ import oracledb
 
 from app.config import settings
 from app.database import connect_standalone
+from app.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -108,15 +110,78 @@ async def _call_oci_chat(prompt: str, system_prompt: str = None) -> str:
     text = f"{system_prompt.strip()}\n\n{prompt}" if system_prompt else prompt
     conn = await connect_standalone()
     try:
-        async with conn.cursor() as cur:
-            lob = await conn.createlob(oracledb.DB_TYPE_CLOB, text)
-            out = cur.var(oracledb.DB_TYPE_CLOB)
-            await cur.execute("BEGIN :r := DBMS_CLOUD_AI.GENERATE(prompt => :p, profile_name => :n, action => 'chat'); END;",
-                              {"r": out, "p": lob, "n": settings.OCI_CHAT_PROFILE})
-            v = out.getvalue()
-            return str((await v.read()) if hasattr(v, "read") else (v or ""))
+        return await _generate(conn, text)
     finally:
         await conn.close()
+
+
+async def _generate(conn, text: str, attributes: dict | None = None) -> str:
+    """chat 한 번. `attributes` 는 이번 호출에만 쓰는 프로필 속성이다(temperature · max_tokens · model) — 프로필은 그대로 둔다."""
+    async with conn.cursor() as cur:
+        lob = await conn.createlob(oracledb.DB_TYPE_CLOB, text)
+        out = cur.var(oracledb.DB_TYPE_CLOB)
+        await cur.execute("BEGIN :r := DBMS_CLOUD_AI.GENERATE(prompt => :p, profile_name => :n, action => 'chat', attributes => :a); END;",
+                          {"r": out, "p": lob, "n": settings.OCI_CHAT_PROFILE, "a": json.dumps(attributes) if attributes else None})
+        v = out.getvalue()
+        return str((await v.read()) if hasattr(v, "read") else (v or ""))
+
+
+class ChatPool:
+    """LLM 에게 여러 질문을 동시에 보내는 통로 — 풀 밖 단독 커넥션 `parallel` 개를 열어 돌려쓴다(질문 하나에 2~10초, 대부분 기다리는 시간이다).
+
+        async with ChatPool(6, {"temperature": 0}) as chat:
+            answers = await chat.ask(["…", "…"], "low")
+
+    답은 질문의 차례대로 온다. 다시 물어도 실패한 자리에는 예외를 그대로 돌려준다 — 부르는 쪽이 몇 개가 왜 실패했는지 말할 수 있게.
+    effort = 추론 강도(low · medium · high, 비우면 모델의 기본). 2026-12-23 실측(gpt-oss-120b, 조문 몇 개가 든 질문): low 가 medium 보다 세 배쯤 빠르다.
+    커넥션은 처음 쓸 때 열고, 실패한 커넥션은 닫고 새로 연다(끊긴 접속으로 되풀이하지 않는다).
+    """
+
+    def __init__(self, parallel: int = 6, attributes: dict | None = None, *, retries: int = 2, call_timeout_ms: int = 180_000):
+        self.attributes, self.retries, self.call_timeout_ms = attributes, retries, call_timeout_ms
+        self._idle: asyncio.LifoQueue = asyncio.LifoQueue()
+        self._parallel = max(1, parallel)
+
+    async def __aenter__(self) -> "ChatPool":
+        for _ in range(self._parallel):
+            self._idle.put_nowait(None)
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        while not self._idle.empty():
+            await self._close(self._idle.get_nowait())
+
+    @staticmethod
+    async def _close(conn) -> None:
+        if conn is not None:
+            try:
+                await conn.close()
+            except oracledb.Error as e:
+                logger.warning("LLM 커넥션을 닫지 못했다: %s", redact(str(e)))
+
+    async def ask(self, prompts: list[str], effort: str | None = None) -> list[str | Exception]:
+        attributes = {**(self.attributes or {}), "reasoning_effort": effort} if effort else self.attributes
+        return list(await asyncio.gather(*(self._one(p, attributes) for p in prompts)))
+
+    async def _one(self, prompt: str, attributes: dict | None) -> str | Exception:
+        conn = await self._idle.get()
+        last: Exception = RuntimeError("묻지 못했습니다")
+        try:
+            for attempt in range(self.retries + 1):
+                try:
+                    if conn is None:
+                        conn = await connect_standalone(self.call_timeout_ms)
+                    return await _generate(conn, prompt, attributes)
+                except (oracledb.Error, OSError) as e:
+                    last = e
+                    logger.warning("LLM 질문 실패(%d번째): %s", attempt + 1, redact(str(e))[:400])
+                    await self._close(conn)
+                    conn = None
+                    if attempt < self.retries:
+                        await asyncio.sleep(2 * (attempt + 1))
+            return last
+        finally:
+            self._idle.put_nowait(conn)
 
 
 async def call_llm(prompt: str, provider: str = None, system_prompt: str = None) -> str:
