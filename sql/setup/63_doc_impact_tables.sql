@@ -1,26 +1,33 @@
 -- 63_doc_impact_tables.sql — ⑦ 라이브 데모 › 문서 변경 영향도 분석의 테이블 (2026-12-23, 설계 docs/design/10 6.2)
 --
--- 테이블이 정본이고 RDF 그래프는 여기서 만든다(app/di_graph.py). 표는 네 묶음이다:
---   ① 묶음과 사전      DI_SPACE · DI_SCOPE · DI_SCOPE_DISJOINT · DI_ORG · DI_TOPIC
---   ② 문서와 조문      DI_DOC · DI_PROV · DI_CLAUSE                                  ← 올릴 때 규칙이 채운다(app/di_split.py)
---   ③ 뽑은 사실        DI_LINK · DI_TERM · DI_TERM_REL · DI_TERM_USE · DI_REQ · DI_REQ_LINK · DI_CLAUSE_TAG
---                      ← 규칙이 채우고(app/di_cite.py · di_terms.py · di_reqs.py) LLM 과 사람이 더한다. 줄마다 층(layer)을 적는다
---   ④ 개정과 답        DI_REVISION · DI_CHANGE · DI_EDGE · DI_SCENARIO · DI_ANSWER    ← 뒤 단계가 채운다(판 견주기 · 그래프 반영 · 정답표)
+-- 테이블이 정본이고 RDF 그래프는 여기서 만든다(app/di_graph.py). 네 무리다:
+--   ① 문서 세트와 사전  DI_SPACE · DI_SCOPE · DI_SCOPE_DISJOINT · DI_ORG · DI_TOPIC
+--   ② 문서와 조문       DI_DOC · DI_PROV · DI_CLAUSE                                  ← 올릴 때 규칙이 채운다(app/di_split.py)
+--   ③ 추출한 사실       DI_LINK · DI_TERM · DI_TERM_REL · DI_TERM_USE · DI_REQ · DI_REQ_LINK · DI_CLAUSE_TAG
+--                       ← 규칙이 채우고(app/di_cite.py · di_terms.py · di_reqs.py) LLM 과 사람이 더한다. 줄마다 층(layer)을 적는다
+--   ④ 개정과 답         DI_REVISION · DI_CHANGE                                       ← 개정판 비교가 채운다(app/di_diff.py)
+--                       DI_EDGE · DI_SCENARIO · DI_ANSWER                             ← 뒤 단계가 채운다(그래프 반영 · 정답표)
 --
 -- 규칙:
---   · 스키마 이름을 적지 않는다(접속 계정의 표). 글 컬럼은 CHAR 단위.
---   · **판마다 한 줄**이다 — 조문(DI_CLAUSE) · 용어(DI_TERM) · 요건(DI_REQ)은 문서의 판(DI_DOC)에 딸리고, 판이 바뀌어도 같은 것은
---     정체성 열(prov_id · term_key · req_key)이 같다. 그래프의 이름(IRI)은 정체성으로 만든다.
---     정체성은 판 견주기가 정한다(DI_DOC.aligned = 1). 계열의 첫 판은 올릴 때 정해지고(자리가 곧 정체성), 그 뒤의 판은 견주기 전까지
---     prov_id 가 비어 있고 term_key · req_key 는 그 판에서의 자리로 지은 임시 이름이다 — aligned = 0 인 판을 그래프에 넣지 않는다.
---   · 인용은 **글을 쓴 때의 판**의 조문을 가리킨다(dst_clause_id) — 2025년 판이 적은 「제4호」 는 그때의 제4호다.
---   · 층(layer): RULE = 규칙이 글에서 뽑았다 · LLM = LLM 이 읽어 냈다 · HUMAN = 사람이 넣었거나 고쳤다. 그래프의 층도 이것으로 정한다.
---   · 문서를 지우면 그 판의 조문과 뽑은 사실이 같이 지워진다(ON DELETE CASCADE). 다른 문서가 그 조문을 가리킨 인용은 대상만 비운다(SET NULL).
+--   · 스키마 이름을 적지 않는다(접속 계정의 테이블). 글 컬럼은 CHAR 단위.
+--   · **버전마다 한 줄**이다 — 조문(DI_CLAUSE) · 용어(DI_TERM) · 요건(DI_REQ)은 문서의 버전(DI_DOC)에 딸리고, 버전이 바뀌어도 같은 것은
+--     ID 열(prov_id · term_key · req_key)이 같다. 그래프의 이름(IRI)은 이 ID 로 만든다.
+--     ID 는 개정판 비교가 정한다(DI_DOC.aligned = 1). 그 전까지 prov_id 는 비어 있고 term_key · req_key 는 그 버전에서의 자리로 지은
+--     임시 이름이다 — aligned = 0 인 버전을 그래프에 넣지 않는다.
+--   · 인용은 **글을 쓴 때의 버전**의 조문을 가리킨다(dst_clause_id) — 2025년 버전이 적은 「제4호」 는 그때의 제4호다.
+--   · 층(layer): RULE = 규칙이 글에서 추출했다 · LLM = LLM 이 읽어 냈다 · HUMAN = 사람이 넣었거나 고쳤다. 그래프의 층도 이것으로 정한다.
+--   · 문서를 지우면 그 버전의 조문과 추출한 사실이 같이 지워진다(ON DELETE CASCADE). 다른 문서가 그 조문을 가리킨 인용은 대상만 비운다(SET NULL).
 --   · ② Vector Search 의 DOCUMENTS · DOC_CHUNKS 는 건드리지 않는다 — DI_DOC.vec_doc_id 로 잇기만 한다.
--- 2026-12-23 이 DB 에 적용했다(문장 39개). 넣고 읽는 코드는 app/di_store.py, 원고 묶음을 넣는 스크립트는 scripts/di_load.py.
+-- 2026-12-23 이 DB 에 적용했다(문장 39개). 넣고 읽는 코드는 app/di_store.py, 원고 폴더를 넣는 스크립트는 scripts/di_load.py.
+-- 같은 날 개정판 비교를 저장하면서 바꾼 것(아래 정의에는 들어 있다. 먼저 만든 DB 라면 이 문장들):
+--   ALTER TABLE di_revision ADD (layer VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')), notes CLOB CHECK (notes IS JSON));
+--   ALTER TABLE di_change ADD (note VARCHAR2(1000 CHAR));
+--   ALTER TABLE di_change MODIFY (change_key VARCHAR2(140), refers VARCHAR2(4000));
+--   ALTER TABLE di_revision DROP CONSTRAINT <from_doc_id 의 외래 키>;
+--   ALTER TABLE di_revision ADD CONSTRAINT di_revision_from_fk FOREIGN KEY (from_doc_id) REFERENCES di_doc ON DELETE SET NULL;
 -- 멱등이 아니다(표가 있으면 ORA-00955). 원복: 64_doc_impact_tables_rollback.sql
 
--- ── ① 묶음과 사전 ─────────────────────────────────────────────────────────────
+-- ── ① 문서 세트와 사전 ─────────────────────────────────────────────────────────────
 CREATE TABLE di_space (
   space_key      VARCHAR2(30) PRIMARY KEY,                -- LIVE_DEMO.space_key 가 가리킨다. 영문 소문자 · 숫자 · 밑줄
   label          VARCHAR2(100 CHAR) NOT NULL,
@@ -29,15 +36,15 @@ CREATE TABLE di_space (
   company_label  VARCHAR2(100 CHAR),
   licenses       VARCHAR2(1000) CHECK (licenses IS JSON), -- 회사가 하는 업무 범위(범위 키의 목록) — 「해당 없음」 을 가린다
   approvals      VARCHAR2(1000) CHECK (approvals IS JSON),-- 문서 종류 → 승인 기구
-  llm_extract    NUMBER(1) DEFAULT 0 NOT NULL,            -- LLM 으로 뽑기 켬(1) · 끔(0)
-  onto_version   VARCHAR2(40),                            -- 그래프에 반영한 어휘의 판(app/di_onto)
-  graph_status   VARCHAR2(20) DEFAULT 'NONE' NOT NULL,    -- NONE | BUILDING | READY | STALE(표가 그래프보다 새롭다) | FAILED
+  llm_extract    NUMBER(1) DEFAULT 0 NOT NULL,            -- LLM 으로 추출 켬(1) · 끔(0)
+  onto_version   VARCHAR2(40),                            -- 그래프에 반영한 어휘의 버전(app/di_onto)
+  graph_status   VARCHAR2(20) DEFAULT 'NONE' NOT NULL,    -- NONE | BUILDING | READY | STALE(테이블이 그래프보다 새롭다) | FAILED
   graph_built_at TIMESTAMP,
   graph_note     VARCHAR2(1000 CHAR),
   note           VARCHAR2(400 CHAR),
   created_at     TIMESTAMP DEFAULT SYSTIMESTAMP
 );
-COMMENT ON TABLE di_space IS '문서 변경 영향도 분석 — 문서 묶음. 한 묶음 = 그래프 한 벌(app/di_graph.py)';
+COMMENT ON TABLE di_space IS '문서 변경 영향도 분석 — 문서 세트. 세트 하나 = 그래프 한 벌(app/di_graph.py)';
 
 CREATE TABLE di_scope (
   space_key   VARCHAR2(30) NOT NULL REFERENCES di_space ON DELETE CASCADE,
@@ -74,8 +81,8 @@ CREATE TABLE di_topic (
 CREATE TABLE di_doc (
   doc_id        NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   space_key     VARCHAR2(30) NOT NULL REFERENCES di_space ON DELETE CASCADE,
-  doc_code      VARCHAR2(20) NOT NULL,                    -- 문서 계열의 코드(그래프의 이름에 쓴다) — 판이 바뀌어도 같다
-  version_label VARCHAR2(20) NOT NULL,                    -- 판 = 시행일(YYYY-MM-DD). 계열 안의 차례는 이 값의 순서다
+  doc_code      VARCHAR2(20) NOT NULL,                    -- 문서 계열의 코드(그래프의 이름에 쓴다) — 버전이 바뀌어도 같다
+  version_label VARCHAR2(20) NOT NULL,                    -- 버전 = 시행일(YYYY-MM-DD). 계열 안의 차례는 이 값의 순서다
   title         VARCHAR2(300 CHAR) NOT NULL,
   short_title   VARCHAR2(100 CHAR),                       -- 줄인 이름 — 인용 풀기가 문서 이름으로 알아본다
   aliases       VARCHAR2(1000 CHAR) CHECK (aliases IS JSON), -- 그 밖의 다른 이름
@@ -89,29 +96,29 @@ CREATE TABLE di_doc (
   pages         NUMBER,
   text_hash     VARCHAR2(64),
   vec_doc_id    NUMBER,                                   -- DOCUMENTS.doc_id — ② Vector Search 에 올린 같은 문서. FK 를 걸지 않는다(거기서 지워도 여기는 남는다)
-  status        VARCHAR2(20) DEFAULT 'LOADED' NOT NULL,   -- LOADED(조문까지) | EXTRACTED(규칙으로 뽑음) | FAILED
-  aligned       NUMBER(1) DEFAULT 0 NOT NULL,             -- 1 = 정체성이 정해졌다(계열의 첫 판이거나 판 견주기를 마쳤다)
-  notes         CLOB CHECK (notes IS JSON),               -- 나누고 뽑으면서 적은 것(같은 자리가 두 번, 못 찾은 번호 …)
+  status        VARCHAR2(20) DEFAULT 'LOADED' NOT NULL,   -- LOADED(조문까지) | EXTRACTED(규칙으로 추출) | FAILED
+  aligned       NUMBER(1) DEFAULT 0 NOT NULL,             -- 1 = 개정판 비교를 마쳤다(조문 · 용어 · 요건의 ID 가 정해졌다). 다시 추출하면 0
+  notes         CLOB CHECK (notes IS JSON),               -- 조문을 나누면서 적은 것(같은 자리가 두 번, 건너뛴 번호 …)
   loaded_at     TIMESTAMP DEFAULT SYSTIMESTAMP,
   CONSTRAINT di_doc_uk UNIQUE (space_key, doc_code, version_label)
 );
-COMMENT ON TABLE di_doc IS '문서 변경 영향도 분석 — 문서의 판. 한 계열(doc_code)에 판이 여럿이다';
+COMMENT ON TABLE di_doc IS '문서 변경 영향도 분석 — 문서의 버전. 한 계열(doc_code)에 버전이 여럿이다';
 
 CREATE TABLE di_prov (
   prov_id      NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   space_key    VARCHAR2(30) NOT NULL REFERENCES di_space ON DELETE CASCADE,
   doc_code     VARCHAR2(20) NOT NULL,
-  prov_key     VARCHAR2(120) NOT NULL,                    -- 정체성의 이름 = 처음 나온 판에서의 자리(a7_p1_i2). 그래프의 이름은 d:<doc_code>_<prov_key>
-  first_version VARCHAR2(20) NOT NULL,                    -- 처음 나온 판
+  prov_key     VARCHAR2(120) NOT NULL,                    -- 조문 ID = 처음 나온 버전에서의 자리(a7_p1_i2, 이미 쓴 이름이면 v2 …). 그래프의 이름은 d:<doc_code>_<prov_key>
+  first_version VARCHAR2(20) NOT NULL,                    -- 처음 나온 버전
   CONSTRAINT di_prov_uk UNIQUE (space_key, doc_code, prov_key)
 );
-COMMENT ON TABLE di_prov IS '조문의 정체성 — 번호가 밀려도, 글이 바뀌어도 같은 조문이면 한 줄이다(판 견주기가 정한다)';
+COMMENT ON TABLE di_prov IS '조문 ID — 번호가 밀려도, 글이 바뀌어도 같은 조문이면 한 줄이다(개정판 비교가 정한다). 정본 app/di_diff.py';
 
 CREATE TABLE di_clause (
   clause_id   NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   doc_id      NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,
-  prov_id     NUMBER REFERENCES di_prov ON DELETE SET NULL,                 -- 판 견주기가 채운다(첫 판은 자리 그대로)
-  addr        VARCHAR2(120) NOT NULL,                     -- 이 판에서의 자리(설계 4.3): a7_p1_i2 · a2-42b2 · ad20261015_a1 · n12-1_u1 · xt1
+  prov_id     NUMBER REFERENCES di_prov ON DELETE SET NULL,                 -- 개정판 비교가 채운다
+  addr        VARCHAR2(120) NOT NULL,                     -- 이 버전에서의 자리(설계 4.3): a7_p1_i2 · a2-42b2 · ad20261015_a1 · n12-1_u1 · xt1
   parent_id   NUMBER REFERENCES di_clause ON DELETE CASCADE,
   seq         NUMBER NOT NULL,                            -- 문서 안의 차례
   kind        VARCHAR2(20) NOT NULL,                      -- Article | Paragraph | Item | SubItem | SubSubItem | Addendum | Annex (app/di_split)
@@ -124,49 +131,49 @@ CREATE TABLE di_clause (
   subsection  VARCHAR2(200 CHAR),
   body        CLOB,                                       -- 그 단위 스스로의 글(아랫단위의 글은 뺀다)
   page_from   NUMBER,
-  text_hash   VARCHAR2(64),                               -- 글의 해시(빈칸은 빼고) — 판 견주기
+  text_hash   VARCHAR2(64),                               -- 글의 해시(빈칸은 빼고)
   tomb        NUMBER(1) DEFAULT 0 NOT NULL,               -- 1 = 「삭제」 만 남은 자리
   CONSTRAINT di_clause_uk UNIQUE (doc_id, addr)
 );
 CREATE INDEX di_clause_prov_ix ON di_clause (prov_id);
 CREATE INDEX di_clause_parent_ix ON di_clause (parent_id);
-COMMENT ON TABLE di_clause IS '판마다의 조문 단위(조 · 항 · 호 · 목 · 부칙 · 별표). 정본 app/di_split.py';
+COMMENT ON TABLE di_clause IS '버전마다의 조문 단위(조 · 항 · 호 · 목 · 부칙 · 별표). 정본 app/di_split.py';
 
--- ── ③ 뽑은 사실 ───────────────────────────────────────────────────────────────
+-- ── ③ 추출한 사실 ───────────────────────────────────────────────────────────────
 CREATE TABLE di_link (
   link_id       NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  doc_id        NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,        -- 인용한 쪽의 판
+  doc_id        NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,        -- 인용한 쪽의 버전
   src_clause_id NUMBER NOT NULL REFERENCES di_clause ON DELETE CASCADE,
   rel_type      VARCHAR2(20) NOT NULL,                    -- basedOn | delegatedBy | appliesMutatis | exceptionTo | formFor | cites | citesDocument | implements(글에 인용이 없는 이행 — LLM)
   status        VARCHAR2(10) DEFAULT 'ok' NOT NULL CHECK (status IN ('ok', 'outside', 'missing')),
-                                                          -- outside = 묶음 밖 문서 · missing = 문서는 있는데 그 번호가 없다
-  dst_doc_code  VARCHAR2(20),                             -- 묶음 안의 문서면 그 코드
-  dst_doc_name  VARCHAR2(300 CHAR),                       -- 글에 적힌 문서 이름(약칭은 풀어서) — 묶음 밖 문서는 이것뿐이다
-  dst_clause_id NUMBER REFERENCES di_clause ON DELETE SET NULL,             -- 글을 쓴 때의 판의 조문. 비었으면 문서만 가리켰거나 못 찾았다
+                                                          -- outside = 문서 세트 밖의 문서 · missing = 문서는 있는데 그 번호가 없다
+  dst_doc_code  VARCHAR2(20),                             -- 문서 세트 안의 문서면 그 코드
+  dst_doc_name  VARCHAR2(300 CHAR),                       -- 글에 적힌 문서 이름(약칭은 풀어서) — 세트 밖의 문서는 이것뿐이다
+  dst_clause_id NUMBER REFERENCES di_clause ON DELETE SET NULL,             -- 글을 쓴 때의 버전의 조문. 비었으면 문서만 가리켰거나 못 찾았다
   cited_as      VARCHAR2(400 CHAR),                       -- 인용 문구 그대로
-  dst_version   VARCHAR2(20),                             -- 번호를 읽은 대상 문서의 판(못 찾았을 때도 어느 판에서 찾았는지 남긴다)
+  dst_version   VARCHAR2(20),                             -- 번호를 읽은 대상 문서의 버전(못 찾았을 때도 어느 버전에서 찾았는지 남긴다)
   span_start    NUMBER,                                   -- 조문의 글(body) 안의 자리
   span_end      NUMBER,
   layer         VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')),
   why           VARCHAR2(200 CHAR),                       -- 관계의 종류를 정한 까닭(규칙: 「에 따라」 · 윗문서의 조문 …  LLM: 한 줄 설명)
   evidence      VARCHAR2(1000 CHAR),                      -- 근거 문장
   confidence    NUMBER,
-  active        NUMBER(1) DEFAULT 1 NOT NULL              -- 0 = 사람이 뺐다(지우지 않는다 — 다시 뽑아도 되살아나지 않게)
+  active        NUMBER(1) DEFAULT 1 NOT NULL              -- 0 = 사람이 뺐다(지우지 않는다 — 다시 추출해도 되살아나지 않게)
 );
 CREATE INDEX di_link_src_ix ON di_link (src_clause_id);
 CREATE INDEX di_link_dst_ix ON di_link (dst_clause_id);
 CREATE INDEX di_link_doc_ix ON di_link (doc_id);
-COMMENT ON TABLE di_link IS '조문 사이의 관계와 문서 인용 — 묶음 밖 문서를 가리킨 것도 남긴다. 정본 app/di_cite.py';
+COMMENT ON TABLE di_link IS '조문 사이의 관계와 문서 인용 — 문서 세트 밖의 문서를 가리킨 것도 남긴다. 정본 app/di_cite.py';
 
 CREATE TABLE di_term (
   term_id       NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  doc_id        NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,        -- 정의한 문서의 판
-  term_key      VARCHAR2(120) NOT NULL,                   -- 정체성(판이 바뀌어 이름이 달라져도 같다) — 그래프의 이름. 올릴 때는 <정의한 자리>_w<차례>
-  label         VARCHAR2(100 CHAR) NOT NULL,              -- 이 판에서의 이름
+  doc_id        NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,        -- 정의한 문서의 버전
+  term_key      VARCHAR2(120) NOT NULL,                   -- 용어 ID(버전이 바뀌어 이름이 달라져도 같다) — 그래프의 이름. <처음 정의한 조문 ID>_w<차례>
+  label         VARCHAR2(100 CHAR) NOT NULL,              -- 이 버전에서의 이름
   aliases       VARCHAR2(1000 CHAR) CHECK (aliases IS JSON),
   def_clause_id NUMBER NOT NULL REFERENCES di_clause ON DELETE CASCADE,
   valid_scope   VARCHAR2(12) DEFAULT 'doc' NOT NULL,      -- 통하는 자리: doc | part | chapter | section | subsection | article
-  how           VARCHAR2(12) NOT NULL,                    -- definition(정의 조의 호) | abbrev(본문 안의 약칭)
+  how           VARCHAR2(12) NOT NULL,                    -- definition(정의 조의 호 · 괄호 안의 정의 「이름(…을 말한다. 이하 같다)」) | abbrev(본문 안의 약칭)
   span_start    NUMBER,
   span_end      NUMBER,
   layer         VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')),
@@ -175,7 +182,7 @@ CREATE TABLE di_term (
 CREATE TABLE di_term_rel (
   term_id    NUMBER NOT NULL REFERENCES di_term ON DELETE CASCADE,
   rel_type   VARCHAR2(16) NOT NULL CHECK (rel_type IN ('adoptsTerm', 'definedUsing')),
-  to_term_id NUMBER NOT NULL REFERENCES di_term ON DELETE CASCADE,          -- 글을 쓴 때의 판의 용어
+  to_term_id NUMBER NOT NULL REFERENCES di_term ON DELETE CASCADE,          -- 글을 쓴 때의 버전의 용어
   layer      VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')),
   CONSTRAINT di_term_rel_pk PRIMARY KEY (term_id, rel_type, to_term_id)
 );
@@ -189,13 +196,13 @@ CREATE TABLE di_term_use (
   CONSTRAINT di_term_use_pk PRIMARY KEY (clause_id, term_id)
 );
 CREATE INDEX di_term_use_term_ix ON di_term_use (term_id);
-COMMENT ON TABLE di_term IS '판마다의 용어(정의 · 약칭)와 통하는 자리. 정본 app/di_terms.py';
+COMMENT ON TABLE di_term IS '버전마다의 용어(정의 · 약칭)와 통하는 자리. 정본 app/di_terms.py';
 
 CREATE TABLE di_req (
   req_id     NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   doc_id     NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,
   clause_id  NUMBER NOT NULL REFERENCES di_clause ON DELETE CASCADE,
-  req_key    VARCHAR2(120) NOT NULL,                      -- 정체성 — 그래프의 이름. 올릴 때는 <적은 자리>_q<차례>
+  req_key    VARCHAR2(120) NOT NULL,                      -- 요건 ID — 그래프의 이름. <처음 적은 조문 ID>_q<차례>
   kind       VARCHAR2(12) NOT NULL,                       -- Deadline | LeadTime | Frequency | Retention | Limit | Threshold | Tenure | Quorum | Duty
   direction  VARCHAR2(8),                                 -- AtMost | AtLeast | Exactly(남의 값을 옮겨 적었다 — 뜻이라 LLM 이나 사람이 정한다)
   value      NUMBER,                                      -- 비었으면 값이 없는 의무(Duty)이거나 값을 다른 문서에 맡겼다
@@ -213,13 +220,13 @@ CREATE INDEX di_req_clause_ix ON di_req (clause_id);
 CREATE TABLE di_req_link (
   req_id    NUMBER NOT NULL REFERENCES di_req ON DELETE CASCADE,
   rel_type  VARCHAR2(12) DEFAULT 'implements' NOT NULL CHECK (rel_type IN ('implements', 'defersTo')),
-  to_req_id NUMBER NOT NULL REFERENCES di_req ON DELETE CASCADE,            -- 글을 쓴 때의 판의 요건
+  to_req_id NUMBER NOT NULL REFERENCES di_req ON DELETE CASCADE,            -- 글을 쓴 때의 버전의 요건
   layer     VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')),
   why       VARCHAR2(200 CHAR),
   active    NUMBER(1) DEFAULT 1 NOT NULL,
   CONSTRAINT di_req_link_pk PRIMARY KEY (req_id, rel_type, to_req_id)
 );
-COMMENT ON TABLE di_req IS '판마다의 요건(기한 · 주기 · 보존 기간 …). 숫자 표현은 규칙이, 뜻과 이행은 LLM 이. 정본 app/di_reqs.py';
+COMMENT ON TABLE di_req IS '버전마다의 요건(기한 · 주기 · 보존 기간 …). 숫자 표현은 규칙이, 뜻과 이행은 LLM 이. 정본 app/di_reqs.py';
 
 CREATE TABLE di_clause_tag (
   clause_id  NUMBER NOT NULL REFERENCES di_clause ON DELETE CASCADE,
@@ -235,27 +242,30 @@ CREATE TABLE di_clause_tag (
 );
 COMMENT ON TABLE di_clause_tag IS '조문의 역할 · 적용 범위 · 주제. 규칙은 사전의 이름이 나온 자리를 후보로 적고, 뜻은 LLM 이나 사람이 확정한다';
 
--- ── ④ 개정과 답 (뒤 단계가 채운다) ────────────────────────────────────────────
+-- ── ④ 개정과 답 ────────────────────────────────────────────
 CREATE TABLE di_revision (
   revision_id  NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   space_key    VARCHAR2(30) NOT NULL REFERENCES di_space ON DELETE CASCADE,
-  rev_key      VARCHAR2(60) NOT NULL,                     -- 그래프의 이름
+  rev_key      VARCHAR2(60) NOT NULL,                     -- 그래프의 이름 rev_<doc_code>_<버전의 숫자>
   doc_code     VARCHAR2(20) NOT NULL,
-  from_doc_id  NUMBER REFERENCES di_doc ON DELETE CASCADE, -- 앞 판
+  from_doc_id  NUMBER,                                    -- 앞 버전. 지우면 비워 두고(개정의 이름과 시나리오는 남는다) 다시 비교할 때 새 앞 버전으로 채운다
   to_doc_id    NUMBER NOT NULL REFERENCES di_doc ON DELETE CASCADE,
-  label        VARCHAR2(200 CHAR),
-  effective    VARCHAR2(20),
-  CONSTRAINT di_revision_uk UNIQUE (space_key, rev_key)
+  label        VARCHAR2(200 CHAR),                        -- 개정의 이름(문서를 올리는 사람이 넣는다)
+  effective    VARCHAR2(20),                              -- 시행일 — 부칙에서 읽은 것 또는 사람이 넣은 것
+  layer        VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')),   -- HUMAN = 이름이나 시행일을 사람이 넣었다(다시 비교해도 지킨다)
+  notes        CLOB CHECK (notes IS JSON),                -- 사람이 확인할 것(부칙에서 못 읽은 시행 조건 · 글의 개정 표시와 어긋나는 곳 …)
+  CONSTRAINT di_revision_uk UNIQUE (space_key, rev_key),
+  CONSTRAINT di_revision_from_fk FOREIGN KEY (from_doc_id) REFERENCES di_doc ON DELETE SET NULL
 );
 CREATE TABLE di_change (
   change_id     NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   revision_id   NUMBER NOT NULL REFERENCES di_revision ON DELETE CASCADE,
-  change_key    VARCHAR2(60) NOT NULL,
-  prov_id       NUMBER NOT NULL REFERENCES di_prov ON DELETE CASCADE,       -- 바뀐 조문(정체성)
+  change_key    VARCHAR2(140) NOT NULL,                   -- <조문 ID>_add|mod|del|num[n] — 다시 비교해도 같은 이벤트는 같은 이름이다
+  prov_id       NUMBER NOT NULL REFERENCES di_prov ON DELETE CASCADE,       -- 바뀐 조문(조문 ID)
   old_clause_id NUMBER REFERENCES di_clause ON DELETE SET NULL,
   new_clause_id NUMBER REFERENCES di_clause ON DELETE SET NULL,
   change_type   VARCHAR2(12) NOT NULL,                    -- Added | Amended | Repealed | Renumbered (app/di_onto)
-  aspects       VARCHAR2(400) CHECK (aspects IS JSON),    -- 무엇이 바뀌었나(ValueChanged · DutyAdded · TermChanged …)
+  aspects       VARCHAR2(400) CHECK (aspects IS JSON),    -- 무엇이 바뀌었나(ValueChanged · DutyAdded · TermChanged …). 비었으면 규칙으로 정하지 못했다
   req_key       VARCHAR2(120),
   term_key      VARCHAR2(120),
   old_value     NUMBER,
@@ -264,11 +274,12 @@ CREATE TABLE di_change (
   new_label     VARCHAR2(200 CHAR),
   effective     VARCHAR2(20),
   effective_for VARCHAR2(200 CHAR),
-  refers        VARCHAR2(2000) CHECK (refers IS JSON),    -- 이 변경이 새로 적은 관계의 대상(조문의 정체성)
+  refers        VARCHAR2(4000) CHECK (refers IS JSON),    -- 이 변경이 새로 적은 관계의 대상(<doc_code>_<조문 ID>)
+  note          VARCHAR2(1000 CHAR),                      -- 그렇게 본 까닭(「값: 5년 이상 → 7년 이상」 · 「단서 삭제: …」)
   layer         VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')),
   CONSTRAINT di_change_uk UNIQUE (revision_id, change_key)
 );
-COMMENT ON TABLE di_change IS '개정의 변경 사건 — 판 견주기가 만든다(설계 6.1 의 8단계)';
+COMMENT ON TABLE di_change IS '개정의 변경 이벤트 — 개정판 비교가 만든다. 정본 app/di_diff.py';
 
 CREATE TABLE di_edge (
   space_key VARCHAR2(30) NOT NULL REFERENCES di_space ON DELETE CASCADE,

@@ -1,35 +1,42 @@
-"""문서 변경 영향도 분석 — 뽑은 것을 표(`DI_*`)에 넣고 다시 읽는다. 설계 `docs/design/10` 6.2, 표의 정의는 `sql/setup/63_doc_impact_tables.sql`.
+"""문서 변경 영향도 분석 — 추출한 것과 개정판 비교의 결과를 테이블(`DI_*`)에 저장하고 다시 읽는다. 설계 `docs/design/10` 6.2, 테이블의 정의는
+`sql/setup/63_doc_impact_tables.sql`.
 
-테이블이 정본이다: 올린 문서의 조문과 뽑은 사실은 여기 있고, RDF 그래프는 여기서 만든다(`app/di_graph.py`).
+테이블이 정본이다: 올린 문서의 조문과 추출한 사실은 여기 있고, RDF 그래프는 여기서 만든다(`app/di_graph.py`).
 
-  save_space   묶음과 사전(범위 · 부서와 역할 · 주제)을 넣는다 — 있으면 고친다
-  put_doc      문서 한 판과 그 조문을 넣는다(`di_split` 의 나무)
-  put_facts    묶음 전체의 규칙 층을 바꿔 넣는다(`di_extract.extract_space` 의 결과) — LLM 과 사람이 넣은 것은 그대로 둔다
-  read_space   표에서 읽어 뽑은 것과 같은 모양으로 돌려준다 · `differences` 가 둘을 견준다
-  drop_space   묶음을 지운다
+  save_space   문서 세트와 사전(범위 · 부서와 역할 · 주제)을 넣는다 — 있으면 고친다
+  put_doc      문서 한 버전과 그 조문을 넣는다(`di_split` 의 트리)
+  put_facts    문서 세트 전체의 규칙 층을 바꿔 넣는다(`di_extract.extract_space` 의 결과) — LLM 과 사람이 넣은 것은 그대로 둔다
+  put_diffs    조문 ID 와 변경 이벤트를 저장한다(`di_diff.diff_space` 의 결과). 여기까지 해야 그래프에 넣을 수 있다(DI_DOC.aligned = 1)
+  read_space · read_diffs   테이블에서 읽어 추출 · 비교한 것과 같은 모양으로 돌려준다 — `differences` · `diff_differences` 가 둘을 비교한다
+  drop_space   문서 세트를 지운다
 
 규칙:
-  · **커밋은 부르는 쪽이 한다** — 문서 여럿을 넣고 뽑은 사실까지 넣는 것이 한 트랜잭션이다(반만 들어간 묶음이 남지 않게).
-  · 인용 · 따르는 용어 · 요건 잇기는 다른 문서의 판을 가리키므로, 문서를 하나라도 넣거나 바꾸면 **묶음 전체를 다시 뽑아** `put_facts` 한다.
-  · 다시 뽑아도 남는 것: LLM · 사람이 넣은 줄(layer), 사람이 뺀 줄(active = 0 — 같은 것을 다시 넣지 않는다), 확정한 역할 · 범위 · 주제(confirmed = 1).
+  · **커밋은 부르는 쪽이 한다** — 문서 여럿을 넣고, 추출한 사실과 비교 결과까지 넣는 것이 한 트랜잭션이다(반만 들어간 문서 세트가 남지 않게).
+  · 인용 · 따르는 용어 · 요건 잇기는 다른 문서의 버전을 가리키므로, 문서를 하나라도 넣거나 바꾸면 **문서 세트 전체를 다시 추출해** `put_facts` 하고,
+    다시 비교해 `put_diffs` 한다. 조문 ID 는 첫 버전부터 이어 정하는 것이라 일부만 고쳐 넣지 않는다.
+  · 다시 추출하거나 비교해도 남는 것: LLM · 사람이 넣은 줄(layer), 사람이 뺀 줄(active = 0 — 같은 것을 다시 넣지 않는다), 확정한 역할 · 범위 ·
+    주제(confirmed = 1), 사람이 넣은 개정의 이름과 시행일, LLM · 사람이 고친 변경 이벤트(이름이 같은 규칙 이벤트를 넣지 않는다).
     용어와 요건은 자리와 글이 같으면 같은 줄로 보고 번호(term_id · req_id)를 지킨다 — 거기 달린 LLM 층의 줄이 함께 지워지지 않게.
-  · 문서 판을 지우면 그 조문에 달린 것이 모두 지워진다(LLM · 사람이 넣은 것까지). 같은 판을 다시 올리는 것(`replace=True`)도 그렇다.
+  · 문서 버전을 지우면 그 조문에 달린 것과 그 버전의 개정이 모두 지워진다(LLM · 사람이 넣은 것까지). 같은 버전을 다시 올리는 것(`replace=True`)도 그렇다.
+    그 뒤 버전의 개정은 남고(이름 · 시행일 · 시나리오), 변경 이벤트는 다시 비교할 때 새로 만든다.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import oracledb
 
 from app.di_cite import Cite, Library
+from app.di_diff import Change, VersionDiff
 from app.di_extract import Extraction
 from app.di_reqs import Req
 from app.di_split import XDoc, XUnit
 from app.di_terms import Mention, TermDef, TermUse
 
 RELS = ("di_link", "di_term", "di_term_rel", "di_term_use", "di_req", "di_req_link", "di_clause_tag")
+NOTE_MAX = 1000              # DI_CHANGE.note
 
 
 class StoreError(Exception):
@@ -47,7 +54,7 @@ class DocMeta:
 
 
 def text_hash(text: str) -> str:
-    """글의 해시 — 빈칸은 뺀다(PDF 에서 뽑은 글은 줄이 넘어간 자리의 빈칸이 다를 수 있다)."""
+    """글의 해시 — 빈칸은 뺀다(PDF 에서 추출한 글은 줄이 넘어간 자리의 빈칸이 다를 수 있다)."""
     return hashlib.sha256("".join((text or "").split()).encode("utf-8")).hexdigest()
 
 
@@ -96,9 +103,9 @@ async def _run(conn, sql: str, **binds) -> int:
         return cur.rowcount
 
 
-# ── 묶음과 사전 ──────────────────────────────────────────────────────────────
+# ── 문서 세트와 사전 ──────────────────────────────────────────────────────────────
 async def save_space(conn, key: str, prefix: str, label: str, cfg: dict, note: str | None = None) -> None:
-    """묶음을 넣거나 고친다. `cfg` = 묶음 설정(`space.toml` 의 모양 — company · scope · disjoint · org · role · topic · approval)."""
+    """문서 세트를 넣거나 고친다. `cfg` = 문서 세트의 설정(`space.toml` 의 모양 — company · scope · disjoint · org · role · topic · approval)."""
     company = cfg.get("company", {})
     row = {"key": key, "prefix": prefix, "label": label, "ck": company.get("key"), "cl": company.get("label"),
            "lic": _json(company.get("licenses")), "appr": _json(cfg.get("approval")), "note": note}
@@ -120,7 +127,7 @@ async def save_space(conn, key: str, prefix: str, label: str, cfg: dict, note: s
 
 
 async def read_names(conn, key: str) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """표의 사전 → (역할, 범위)의 열쇠 → 글에서 찾을 이름들. `extract_space` 에 그대로 준다."""
+    """테이블의 사전 → (역할, 범위)의 열쇠 → 글에서 찾을 이름들. `extract_space` 에 그대로 준다."""
     def names(rows):
         return {k: [label, *_unjson(al, [])] for k, label, al in rows}
 
@@ -130,8 +137,8 @@ async def read_names(conn, key: str) -> tuple[dict[str, list[str]], dict[str, li
 
 
 async def drop_space(conn, key: str) -> bool:
-    """묶음과 그 안의 문서 · 조문 · 뽑은 사실을 모두 지운다(그래프는 `di_graph.drop`). 있었으면 True."""
-    # 딸린 줄이 많은 쪽부터 지운다 — 묶음 한 줄을 지워 연쇄로 지우면 조문의 정체성과 조문이 서로를 붙든다
+    """문서 세트와 그 안의 문서 · 조문 · 추출한 사실을 모두 지운다(그래프는 `di_graph.drop`). 있었으면 True."""
+    # 딸린 줄이 많은 쪽부터 지운다 — 문서 세트 한 줄을 지워 연쇄로 지우면 조문 ID 와 조문이 서로를 붙든다
     await _run(conn, "DELETE FROM di_scenario WHERE space_key = :k", k=key)
     await _run(conn, "DELETE FROM di_revision WHERE space_key = :k", k=key)
     await _run(conn, "DELETE FROM di_doc WHERE space_key = :k", k=key)
@@ -141,32 +148,26 @@ async def drop_space(conn, key: str) -> bool:
 
 # ── 문서와 조문 ──────────────────────────────────────────────────────────────
 async def put_doc(conn, key: str, x: XDoc, meta: DocMeta | None = None, *, replace: bool = False) -> int:
-    """문서 한 판과 그 조문을 넣는다 → doc_id. 같은 판이 있으면 `replace=True` 일 때만 지우고 다시 넣는다."""
+    """문서 한 버전과 그 조문을 넣는다 → doc_id. 같은 버전이 있으면 `replace=True` 일 때만 지우고 다시 넣는다. 조문 ID 는 `put_diffs` 가 정한다."""
     meta = meta or DocMeta()
     if not x.all_units:
         raise StoreError(f"{x.title or x.code} ({x.version}) 에서 조문을 하나도 읽지 못했습니다.")
-    same = await _rows(conn, "SELECT version_label, title FROM di_doc WHERE space_key = :s AND doc_code = :c", s=key, c=x.code)
-    if any(v == x.version for v, _ in same):
+    if await _rows(conn, "SELECT doc_id FROM di_doc WHERE space_key = :s AND doc_code = :c AND version_label = :v", s=key, c=x.code, v=x.version):
         if not replace:
-            raise StoreError(f"이미 올라와 있는 판입니다: {x.title or x.code} ({x.version})")
+            raise StoreError(f"이미 올라와 있는 버전입니다: {x.title or x.code} ({x.version})")
         await _run(conn, "DELETE FROM di_doc WHERE space_key = :s AND doc_code = :c AND version_label = :v", s=key, c=x.code, v=x.version)
-    first = not any(v != x.version for v, _ in same)            # 계열에 다른 판이 없다 — 자리가 곧 정체성이다
     units = x.all_units
     hashes = {u.addr: text_hash(u.text) for u in units}
     with conn.cursor() as cur:
         out = cur.var(int)
         await cur.execute(
             "INSERT INTO di_doc (space_key, doc_code, version_label, title, short_title, aliases, kind, internal, numbering, partial, owner_org, scopes, "
-            "filename, pages, text_hash, aligned, notes) VALUES (:s, :c, :v, :title, :short, :al, :kind, :internal, :numbering, :partial, :owner, :scopes, "
-            ":filename, :pages, :hash, :aligned, :notes) RETURNING doc_id INTO :out",
+            "filename, pages, text_hash, notes) VALUES (:s, :c, :v, :title, :short, :al, :kind, :internal, :numbering, :partial, :owner, :scopes, "
+            ":filename, :pages, :hash, :notes) RETURNING doc_id INTO :out",
             {"s": key, "c": x.code, "v": x.version, "title": x.title, "short": x.short, "al": _json(meta.aliases), "kind": x.kind, "internal": int(x.internal),
              "numbering": x.numbering, "partial": int(meta.partial), "owner": meta.owner, "scopes": _json(meta.scopes), "filename": meta.filename or None,
-             "pages": x.pages, "hash": hashlib.sha256("".join(hashes.values()).encode()).hexdigest(), "aligned": int(first), "notes": _json(x.notes), "out": out})
+             "pages": x.pages, "hash": hashlib.sha256("".join(hashes.values()).encode()).hexdigest(), "notes": _json(x.notes), "out": out})
         doc_id = out.getvalue()[0]
-    if first:
-        have = {k for (k,) in await _rows(conn, "SELECT prov_key FROM di_prov WHERE space_key = :s AND doc_code = :c", s=key, c=x.code)}
-        await _many(conn, "INSERT INTO di_prov (space_key, doc_code, prov_key, first_version) VALUES (:s, :c, :k, :v)",
-                    [{"s": key, "c": x.code, "k": u.addr, "v": x.version} for u in units if u.addr not in have])
     await _many(conn,
                 "INSERT INTO di_clause (doc_id, addr, seq, kind, num_label, marker, title, part, chapter, section, subsection, body, page_from, text_hash, tomb) "
                 "VALUES (:d, :addr, :seq, :kind, :num, :marker, :title, :part, :chapter, :section, :subsection, :body, :page, :hash, :tomb)",
@@ -181,13 +182,10 @@ async def put_doc(conn, key: str, x: XDoc, meta: DocMeta | None = None, *, repla
         ids = dict(await _rows(conn, "SELECT addr, clause_id FROM di_clause WHERE doc_id = :d", d=doc_id))
         await _many(conn, "UPDATE di_clause SET parent_id = :p WHERE clause_id = :c",
                     [{"p": ids[x.by_addr[a].parent.addr], "c": ids[a]} for a in orphans])
-    if first:
-        await _run(conn, "UPDATE di_clause c SET prov_id = (SELECT p.prov_id FROM di_prov p WHERE p.space_key = :s AND p.doc_code = :c AND p.prov_key = c.addr) "
-                         "WHERE doc_id = :d", s=key, c=x.code, d=doc_id)
     return doc_id
 
 
-# ── 뽑은 사실 ────────────────────────────────────────────────────────────────
+# ── 추출한 사실 ────────────────────────────────────────────────────────────────
 def sentence_of(text: str, start: int, end: int, limit: int = 1000) -> str:
     """인용이 든 문장 — 「다. 」 로 끊는다. 너무 길면 인용의 둘레만."""
     a = text.rfind("다. ", 0, start)
@@ -201,11 +199,10 @@ def sentence_of(text: str, start: int, end: int, limit: int = 1000) -> str:
 
 
 async def put_facts(conn, key: str, got: dict[tuple[str, str], Extraction], lib: Library) -> dict[str, int]:
-    """묶음 전체의 규칙 층을 바꿔 넣는다 → 표마다 넣은 줄 수. `got` 은 그 묶음에 올라와 있는 문서 판 전부여야 한다."""
+    """문서 세트 전체의 규칙 층을 바꿔 넣는다 → 테이블마다 넣은 줄 수. `got` 은 거기 올라와 있는 문서 버전 전부여야 한다."""
     docs = {(c, v): d for d, c, v in await _rows(conn, "SELECT doc_id, doc_code, version_label FROM di_doc WHERE space_key = :s", s=key)}
     if set(docs) != set(got):
-        raise StoreError(f"뽑은 문서와 올라와 있는 문서가 다릅니다 — 표에만 있는 것 {sorted(set(docs) - set(got))}, 뽑은 것에만 있는 것 {sorted(set(got) - set(docs))}")
-    ver_of = {d: k for k, d in docs.items()}
+        raise StoreError(f"추출한 문서와 올라와 있는 문서가 다릅니다 — 테이블에만 있는 것 {sorted(set(docs) - set(got))}, 추출한 것에만 있는 것 {sorted(set(got) - set(docs))}")
     clause = {(d, a): i for i, d, a in await _rows(
         conn, "SELECT c.clause_id, c.doc_id, c.addr FROM di_clause c JOIN di_doc d ON d.doc_id = c.doc_id WHERE d.space_key = :s", s=key)}
     in_space = "doc_id IN (SELECT doc_id FROM di_doc WHERE space_key = :s)"
@@ -213,7 +210,7 @@ async def put_facts(conn, key: str, got: dict[tuple[str, str], Extraction], lib:
     n = dict.fromkeys(RELS, 0)
 
     def seen_from(code: str, version: str) -> int:
-        """그 문서의, 글을 쓴 때의 판."""
+        """그 문서의, 글을 쓴 때의 버전."""
         return docs[(code, lib.as_of(code, version).version)]
 
     # 인용
@@ -227,7 +224,7 @@ async def put_facts(conn, key: str, got: dict[tuple[str, str], Extraction], lib:
             dst = clause[(docs[(c.doc, c.version or lib.as_of(c.doc, version).version)], c.dst)] if c.status == "ok" and c.dst is not None else None
             src = clause[(d, c.src)]
             if (src, c.rel, dst or 0, c.doc or "-", c.cited_as) in off:
-                continue                                         # 사람이 뺀 것 — 다시 뽑아도 되살리지 않는다
+                continue                                         # 사람이 뺀 것 — 다시 추출해도 되살리지 않는다
             rows.append({"d": d, "src": src, "rel": c.rel, "st": c.status, "dc": c.doc, "dn": c.doc_name, "dst": dst, "ca": c.cited_as, "dv": c.version,
                          "a": c.start, "b": c.end, "why": c.why, "ev": sentence_of(ex.doc.by_addr[c.src].text, c.start, c.end)})
     n["di_link"] = await _many(
@@ -319,7 +316,7 @@ async def put_facts(conn, key: str, got: dict[tuple[str, str], Extraction], lib:
     n["di_clause_tag"] = await _many(
         conn, "INSERT INTO di_clause_tag (clause_id, tag_kind, tag_key, text, span_start, span_end, is_subject) VALUES (:c, :k, :key, :t, :a, :b, :sub)",
         [r for r in rows if (r["c"], r["k"], r["key"]) not in have])
-    await _many(conn, "UPDATE di_doc SET status = 'EXTRACTED' WHERE doc_id = :d", [{"d": d} for d in ver_of])
+    await _run(conn, "UPDATE di_doc SET status = 'EXTRACTED', aligned = 0 WHERE space_key = :s", s=key)       # 용어와 요건의 ID 는 다시 비교해야 정해진다
     await _run(conn, "UPDATE di_space SET graph_status = 'STALE' WHERE space_key = :s AND graph_status = 'READY'", s=key)
     return n
 
@@ -333,9 +330,97 @@ def _free(used: set[tuple[int, str]], doc_id: int, head: str) -> str:
     return f"{head}{i}"
 
 
+# ── 조문 ID 와 변경 이벤트 ───────────────────────────────────────────────────
+async def put_diffs(conn, key: str, diffs: dict[tuple[str, str], VersionDiff]) -> dict[str, int]:
+    """개정판 비교(`di_diff.diff_space`)의 결과를 저장한다 → 테이블마다 줄 수. `diffs` 는 문서 세트의 버전 전부여야 한다.
+
+    조문 ID(DI_PROV · DI_CLAUSE.prov_id), 용어와 요건의 ID(term_key · req_key), 개정(DI_REVISION)과 변경 이벤트(DI_CHANGE)의 규칙 층을 바꿔 넣는다.
+    사람이 넣은 개정의 이름과 시행일이 테이블에 있으면 그것이 글에서 읽은 것보다 앞선다(`VersionDiff.given` — 받은 `diffs` 에도 반영한다).
+    앞 버전이 달라졌으면(사이에 다른 버전을 올렸다) 그 개정의 이벤트는 LLM · 사람이 고친 것까지 지운다 — 다른 버전과 비교한 것이기 때문이다.
+    """
+    docs = {(c, v): d for d, c, v in await _rows(conn, "SELECT doc_id, doc_code, version_label FROM di_doc WHERE space_key = :s", s=key)}
+    if set(docs) != set(diffs):
+        raise StoreError(f"비교한 문서와 올라와 있는 문서가 다릅니다 — 테이블에만 있는 것 {sorted(set(docs) - set(diffs))}, 비교한 것에만 있는 것 {sorted(set(diffs) - set(docs))}")
+    ver_of = {d: k for k, d in docs.items()}
+    in_space = "doc_id IN (SELECT doc_id FROM di_doc WHERE space_key = :s)"
+
+    # 조문 ID — 처음 나온 버전과 함께
+    await _run(conn, "DELETE FROM di_change WHERE layer = 'RULE' AND revision_id IN (SELECT revision_id FROM di_revision WHERE space_key = :s)", s=key)
+    first: dict[tuple[str, str], str] = {}
+    for (code, version), vd in sorted(diffs.items()):
+        for name in vd.keys.values():
+            first.setdefault((code, name), version)
+    have = {(c, k): (i, v) for i, c, k, v in await _rows(conn, "SELECT prov_id, doc_code, prov_key, first_version FROM di_prov WHERE space_key = :s", s=key)}
+    await _many(conn, "DELETE FROM di_prov p WHERE prov_id = :i AND NOT EXISTS (SELECT 1 FROM di_change x WHERE x.prov_id = p.prov_id)",
+                [{"i": i} for k, (i, _) in have.items() if k not in first])          # LLM · 사람이 고친 이벤트가 가리키는 것은 남긴다
+    await _many(conn, "UPDATE di_prov SET first_version = :v WHERE prov_id = :i", [{"i": have[k][0], "v": v} for k, v in first.items() if k in have and have[k][1] != v])
+    await _many(conn, "INSERT INTO di_prov (space_key, doc_code, prov_key, first_version) VALUES (:s, :c, :k, :v)",
+                [{"s": key, "c": c, "k": k, "v": v} for (c, k), v in first.items() if (c, k) not in have])
+    prov = {(c, k): i for i, c, k in await _rows(conn, "SELECT prov_id, doc_code, prov_key FROM di_prov WHERE space_key = :s", s=key)}
+    clause, todo = {}, []
+    for i, d, addr, now in await _rows(conn, f"SELECT clause_id, doc_id, addr, prov_id FROM di_clause WHERE {in_space}", s=key):
+        clause[(d, addr)] = i
+        want = prov[(ver_of[d][0], diffs[ver_of[d]].keys[addr])]
+        if now != want:
+            todo.append({"p": want, "c": i})
+    await _many(conn, "UPDATE di_clause SET prov_id = :p WHERE clause_id = :c", todo)
+
+    # 용어와 요건의 ID
+    for table, id_col, col, sql, names in (
+            ("di_term", "term_id", "term_key", "SELECT t.term_id, t.doc_id, c.addr, t.label, t.term_key, t.layer FROM di_term t "
+             "JOIN di_clause c ON c.clause_id = t.def_clause_id JOIN di_doc d ON d.doc_id = t.doc_id WHERE d.space_key = :s", lambda vd: vd.terms),
+            ("di_req", "req_id", "req_key", "SELECT q.req_id, q.doc_id, c.addr, q.span_start, q.req_key, q.layer FROM di_req q "
+             "JOIN di_clause c ON c.clause_id = q.clause_id JOIN di_doc d ON d.doc_id = q.doc_id WHERE d.space_key = :s", lambda vd: vd.reqs)):
+        todo, taken = [], {}
+        for i, d, addr, what, now, layer in await _rows(conn, sql, s=key):
+            # 같은 자리의 같은 것이면 LLM 이나 사람이 고친 줄도 ID 를 받는다. 규칙이 추출하지 않은 것은 제 이름을 지킨다(사람이 뺀 뒤 사라진 규칙의 것만 비켜 놓는다)
+            want = names(diffs[ver_of[d]]).get((addr, what)) or (now if layer != "RULE" else f"~{i}")
+            if taken.setdefault((d, want), i) != i:              # 규칙의 이름은 `_w<n>` · `_q<n>` 이다 — LLM 과 사람이 더하는 것은 다른 꼬리를 쓴다
+                raise StoreError(f"규칙이 정한 ID 를 LLM 이나 사람이 더한 줄이 쓰고 있습니다({table}): {want}")
+            if want != now:
+                todo.append({"i": i, "k": want})
+        await _many(conn, f"UPDATE {table} SET {col} = '~' || {id_col} WHERE {id_col} = :i", [{"i": r["i"]} for r in todo])      # 서로 이름을 맞바꾸는 줄이 있어 두 번에 나눠 고친다
+        await _many(conn, f"UPDATE {table} SET {col} = :k WHERE {id_col} = :i", todo)
+
+    # 개정과 변경 이벤트
+    was = {r: (i, f, label, day, layer) for r, i, f, label, day, layer in await _rows(
+        conn, "SELECT rev_key, revision_id, from_doc_id, label, effective, layer FROM di_revision WHERE space_key = :s", s=key)}
+    revised = {vd.rev_key: vd for vd in diffs.values() if vd.prev is not None}
+    await _many(conn, "DELETE FROM di_revision WHERE revision_id = :i", [{"i": v[0]} for r, v in was.items() if r not in revised])
+    rows = []
+    for name, vd in sorted(revised.items()):
+        before, after = docs[(vd.code, vd.prev)], docs[(vd.code, vd.version)]
+        rid, from_doc, label, day, layer = was.get(name, (None,) * 5)
+        if layer == "HUMAN" and not vd.by_person:
+            vd.given(label, day)
+        row = {"f": before, "t": after, "label": vd.label, "day": vd.effective, "layer": "HUMAN" if vd.by_person else "RULE", "notes": _json(vd.notes)}
+        if rid is None:
+            with conn.cursor() as cur:
+                out = cur.var(int)
+                await cur.execute("INSERT INTO di_revision (space_key, rev_key, doc_code, from_doc_id, to_doc_id, label, effective, layer, notes) "
+                                  "VALUES (:s, :r, :c, :f, :t, :label, :day, :layer, :notes) RETURNING revision_id INTO :out",
+                                  row | {"s": key, "r": name, "c": vd.code, "out": out})
+                rid = out.getvalue()[0]
+        else:
+            if from_doc != before:
+                await _run(conn, "DELETE FROM di_change WHERE revision_id = :i", i=rid)
+            await _run(conn, "UPDATE di_revision SET from_doc_id = :f, to_doc_id = :t, label = :label, effective = :day, layer = :layer, notes = :notes "
+                             "WHERE revision_id = :i", **row, i=rid)
+        mended = {k for (k,) in await _rows(conn, "SELECT change_key FROM di_change WHERE revision_id = :i", i=rid)}      # LLM · 사람이 고친 것
+        rows += [{"r": rid, "k": c.key, "p": prov[(vd.code, c.unit)], "o": clause[(before, c.old)] if c.old else None, "n": clause[(after, c.new)] if c.new else None,
+                  "t": c.change_type, "a": _json(c.aspects), "rq": c.req, "tm": c.term, "ov": c.old_value, "nv": c.new_value, "ol": c.old_label, "nl": c.new_label,
+                  "day": c.effective, "whom": c.effective_for, "refs": _json(c.refers), "note": c.note[:NOTE_MAX] or None} for c in vd.changes if c.key not in mended]
+    await _many(conn, "INSERT INTO di_change (revision_id, change_key, prov_id, old_clause_id, new_clause_id, change_type, aspects, req_key, term_key, old_value, new_value, "
+                      "old_label, new_label, effective, effective_for, refers, note) "
+                      "VALUES (:r, :k, :p, :o, :n, :t, :a, :rq, :tm, :ov, :nv, :ol, :nl, :day, :whom, :refs, :note)", rows)
+    await _run(conn, "UPDATE di_doc SET aligned = 1 WHERE space_key = :s", s=key)
+    await _run(conn, "UPDATE di_space SET graph_status = 'STALE' WHERE space_key = :s AND graph_status = 'READY'", s=key)
+    return {"di_prov": len(prov), "di_revision": len(revised), "di_change": len(rows)}
+
+
 # ── 읽기 ─────────────────────────────────────────────────────────────────────
 async def read_docs(conn, key: str) -> list[XDoc]:
-    """표의 문서와 조문 → `di_split` 이 내는 것과 같은 나무(판마다)."""
+    """테이블의 문서와 조문 → `di_split` 이 내는 것과 같은 트리(버전마다)."""
     docs: dict[int, XDoc] = {}
     for d, code, version, title, short, kind, numbering, pages, notes in await _rows(
             conn, "SELECT doc_id, doc_code, version_label, title, short_title, kind, numbering, pages, notes FROM di_doc "
@@ -357,7 +442,7 @@ async def read_docs(conn, key: str) -> list[XDoc]:
 
 
 async def read_space(conn, key: str) -> dict[tuple[str, str], Extraction]:
-    """표의 규칙 층(사람이 뺀 것은 빼고) → 뽑은 것과 같은 모양."""
+    """테이블의 규칙 층(사람이 뺀 것은 빼고) → 추출한 것과 같은 모양."""
     out = {(x.code, x.version): Extraction(x) for x in await read_docs(conn, key)}
     sel = "JOIN di_doc d ON d.doc_id = c.doc_id AND d.space_key = :s"
     for code, version, src, dc, dn, dst, rel, ca, a, b, st, why, dv in await _rows(
@@ -399,22 +484,56 @@ async def read_space(conn, key: str) -> dict[tuple[str, str], Extraction]:
     return out
 
 
+async def read_diffs(conn, key: str) -> dict[tuple[str, str], VersionDiff]:
+    """저장한 비교 결과(용어 · 요건 · 변경 이벤트는 규칙 층) → `di_diff.diff_space` 와 같은 모양. 짝지은 방법(`matching`)은 저장하지 않는다."""
+    out: dict[tuple[str, str], VersionDiff] = {}
+    last: dict[str, str] = {}
+    by_doc = "JOIN di_doc d ON d.doc_id = {} AND d.space_key = :s"
+    for code, version in await _rows(conn, "SELECT doc_code, version_label FROM di_doc WHERE space_key = :s ORDER BY doc_code, version_label", s=key):
+        out[(code, version)] = VersionDiff(code, version, last.get(code), {})
+        last[code] = version
+    for code, version, addr, name in await _rows(
+            conn, f"SELECT d.doc_code, d.version_label, c.addr, p.prov_key FROM di_clause c {by_doc.format('c.doc_id')} JOIN di_prov p ON p.prov_id = c.prov_id", s=key):
+        out[(code, version)].keys[addr] = name
+    for code, version, addr, label, name in await _rows(
+            conn, "SELECT d.doc_code, d.version_label, c.addr, t.label, t.term_key FROM di_term t JOIN di_clause c ON c.clause_id = t.def_clause_id "
+                  f"{by_doc.format('t.doc_id')} WHERE t.layer = 'RULE'", s=key):
+        out[(code, version)].terms[(addr, label)] = name
+    for code, version, addr, start, name in await _rows(
+            conn, "SELECT d.doc_code, d.version_label, c.addr, q.span_start, q.req_key FROM di_req q JOIN di_clause c ON c.clause_id = q.clause_id "
+                  f"{by_doc.format('q.doc_id')} WHERE q.layer = 'RULE' AND q.active = 1", s=key):
+        out[(code, version)].reqs[(addr, start)] = name
+    revs: dict[int, VersionDiff] = {}
+    for i, code, version, label, day, layer, notes in await _rows(
+            conn, f"SELECT r.revision_id, d.doc_code, d.version_label, r.label, r.effective, r.layer, r.notes FROM di_revision r {by_doc.format('r.to_doc_id')}", s=key):
+        vd = revs[i] = out[(code, version)]
+        vd.label, vd.effective, vd.by_person, vd.notes = label, day, layer == "HUMAN", _unjson(notes, [])
+    for i, name, unit, kind, old, new, aspects, rq, tm, ov, nv, ol, nl, day, whom, refs, note in await _rows(
+            conn, "SELECT x.revision_id, x.change_key, p.prov_key, x.change_type, a.addr, b.addr, x.aspects, x.req_key, x.term_key, x.old_value, x.new_value, "
+                  "x.old_label, x.new_label, x.effective, x.effective_for, x.refers, x.note FROM di_change x JOIN di_revision r ON r.revision_id = x.revision_id "
+                  "JOIN di_prov p ON p.prov_id = x.prov_id LEFT JOIN di_clause a ON a.clause_id = x.old_clause_id LEFT JOIN di_clause b ON b.clause_id = x.new_clause_id "
+                  "WHERE r.space_key = :s AND x.layer = 'RULE' ORDER BY x.change_id", s=key):
+        revs[i].changes.append(Change(unit, kind, old, new, tuple(_unjson(aspects, [])), rq, tm, ov, nv, ol, nl, day, whom, tuple(_unjson(refs, [])), note or "", name))
+    return out
+
+
 async def counts(conn, key: str) -> dict[str, int]:
-    """묶음에 든 줄 수 — 표마다."""
+    """문서 세트에 든 줄 수 — 테이블마다."""
     by_clause = "clause_id IN (SELECT c.clause_id FROM di_clause c JOIN di_doc d ON d.doc_id = c.doc_id WHERE d.space_key = :s)"
     by_doc = "doc_id IN (SELECT doc_id FROM di_doc WHERE space_key = :s)"
     where = {"di_doc": "space_key = :s", "di_prov": "space_key = :s", "di_clause": by_doc, "di_link": by_doc, "di_term": by_doc,
              "di_term_rel": f"term_id IN (SELECT term_id FROM di_term WHERE {by_doc})", "di_term_use": by_clause, "di_req": by_doc,
-             "di_req_link": f"req_id IN (SELECT req_id FROM di_req WHERE {by_doc})", "di_clause_tag": by_clause}
+             "di_req_link": f"req_id IN (SELECT req_id FROM di_req WHERE {by_doc})", "di_clause_tag": by_clause, "di_revision": "space_key = :s",
+             "di_change": "revision_id IN (SELECT revision_id FROM di_revision WHERE space_key = :s)"}
     return {t: (await _rows(conn, f"SELECT COUNT(*) FROM {t} WHERE {w}", s=key))[0][0] for t, w in where.items()}
 
 
-# ── 견주기 ───────────────────────────────────────────────────────────────────
+# ── 비교 ───────────────────────────────────────────────────────────────────
 def differences(a: dict[tuple[str, str], Extraction], b: dict[tuple[str, str], Extraction]) -> list[str]:
-    """뽑은 것 둘이 다른 곳(없으면 빈 목록) — 넣은 것과 표에서 다시 읽은 것을 견줄 때 쓴다. 줄의 차례는 보지 않는다."""
+    """추출한 것 둘이 다른 곳(없으면 빈 목록) — 넣은 것과 테이블에서 다시 읽은 것을 비교할 때 쓴다. 줄의 차례는 보지 않는다."""
     out: list[str] = []
     if set(a) != set(b):
-        out.append(f"문서 판이 다르다: {sorted(set(a) ^ set(b))}")
+        out.append(f"문서 버전이 다르다: {sorted(set(a) ^ set(b))}")
 
     def unit(u: XUnit) -> tuple:
         return (u.addr, u.seg, u.kind, u.num, u.marker, u.title, u.page, u.text, u.part, u.chapter, u.section, u.subsection, u.tomb,
@@ -430,6 +549,21 @@ def differences(a: dict[tuple[str, str], Extraction], b: dict[tuple[str, str], E
                  "쓰임": lambda e: e.uses, "요건": lambda e: e.reqs, "역할과 범위": lambda e: e.mentions}
         for name, view in views.items():
             p, q = sorted(view(x), key=repr), sorted(view(y), key=repr)
+            if p != q:
+                first = next((f"{i} ≠ {j}" for i, j in zip(p, q, strict=False) if i != j), "")
+                out.append(f"{k[0]}@{k[1]} {name}: {len(p)}줄 대 {len(q)}줄 {first}"[:600])
+    return out
+
+
+def diff_differences(a: dict[tuple[str, str], VersionDiff], b: dict[tuple[str, str], VersionDiff]) -> list[str]:
+    """비교 결과 둘이 다른 곳(없으면 빈 목록) — 저장한 것과 테이블에서 다시 읽은 것을 비교할 때 쓴다."""
+    out = [f"문서 버전이 다르다: {sorted(set(a) ^ set(b))}"] if set(a) != set(b) else []
+    views = {"개정": lambda v: [(v.prev, v.label, v.effective, v.by_person, tuple(v.notes))], "조문 ID": lambda v: list(v.keys.items()),
+             "용어 ID": lambda v: list(v.terms.items()), "요건 ID": lambda v: list(v.reqs.items()),
+             "변경 이벤트": lambda v: [replace(c, note=c.note[:NOTE_MAX]) for c in v.changes]}
+    for k in sorted(set(a) & set(b)):
+        for name, view in views.items():
+            p, q = sorted(view(a[k]), key=repr), sorted(view(b[k]), key=repr)
             if p != q:
                 first = next((f"{i} ≠ {j}" for i, j in zip(p, q, strict=False) if i != j), "")
                 out.append(f"{k[0]}@{k[1]} {name}: {len(p)}줄 대 {len(q)}줄 {first}"[:600])

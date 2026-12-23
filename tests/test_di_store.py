@@ -1,11 +1,12 @@
-"""문서 변경 영향도 분석 — 뽑은 것을 표(`DI_*`)에 넣고 읽기(`app/di_store.py`). 앞의 것은 DB 없이, 뒤의 것은 실제 DB 에서(10초쯤).
+"""문서 변경 영향도 분석 — 추출한 것과 개정판 비교의 결과를 테이블(`DI_*`)에 저장하고 읽기(`app/di_store.py`). 앞의 것은 DB 없이, 뒤의 것은 실제 DB 에서(10초쯤).
 
-DB 테스트는 **테스트 전용 묶음 `pytest_store`** 만 만들고 지운다 — Mac 과 운영이 같은 DB 라 다른 묶음은 건드리지 않고, 끝에 그 줄 수가 그대로인지도 본다.
+DB 테스트는 **테스트 전용 문서 세트 `pytest_store`** 만 만들고 지운다 — Mac 과 운영이 같은 DB 라 다른 세트는 건드리지 않고, 끝에 그 줄 수가 그대로인지도 본다.
 한 번의 흐름(`_scenario`)을 돌려 결과를 모아 두고 테스트마다 그 결과를 본다(DB 를 여러 번 채우지 않게).
 
-지키는 것: ① 표본 원고에서 뽑은 것을 넣고 다시 읽으면 똑같다(조문의 나무 · 인용 · 용어 · 쓰임 · 요건 · 역할과 범위), 표의 글로 다시 뽑아도 같다
-② 두 번 넣어도 줄이 늘지 않고 용어와 요건의 번호가 그대로다 ③ 다시 뽑아도 LLM · 사람이 넣은 것은 남고, 사람이 뺀 것은 되살아나지 않는다
-④ 계열의 첫 판만 정체성이 정해진다 ⑤ 같은 판을 두 번 올리면 거부, 다시 올리기는 그 판만 갈아 끼운다 ⑥ 묶음을 지우면 아무것도 남지 않는다.
+지키는 것: ① 표본 원고에서 추출한 것을 넣고 다시 읽으면 똑같다(조문 트리 · 인용 · 용어 · 쓰임 · 요건 · 역할과 범위), 테이블의 글로 다시 추출해도 같다
+② 두 번 넣어도 줄이 늘지 않고 용어와 요건의 번호가 그대로다 ③ 다시 추출해도 LLM · 사람이 넣은 것은 남고, 사람이 뺀 것은 되살아나지 않는다
+④ 조문 ID 는 비교를 저장해야 정해지고(aligned), 저장한 ID 와 변경 이벤트를 읽으면 똑같다. 다시 비교해도 사람이 넣은 시행일과 LLM 이 고친 이벤트가 남는다
+⑤ 같은 버전을 두 번 올리면 거부, 다시 올리기는 그 버전만 갈아 끼운다 ⑥ 문서 세트를 지우면 아무것도 남지 않는다.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from app import di_diff as D
 from app import di_extract as X
 from app import di_split as S
 from app import di_store as T
@@ -49,7 +51,8 @@ class TestPure:
 async def _scenario() -> dict:
     corpus = Corpus.load(str(SAMPLE))
     got, lib = X.extract_space(X.xdocs_of(corpus), roles=X.names_of(corpus.roles), scopes=X.names_of(corpus.scopes))
-    out: dict = {"got": got}
+    diffs = D.diff_space(got, lib)
+    out: dict = {"got": got, "diffs": diffs}
     conn = await connect_standalone(call_timeout_ms=60000)
 
     async def one(sql, **b):
@@ -76,9 +79,8 @@ async def _scenario() -> dict:
         roles, scopes = await T.read_names(conn, KEY)
         out["again"] = X.extract_space(await T.read_docs(conn, KEY), roles=roles, scopes=scopes)[0]
         out["counts"] = await T.counts(conn, KEY)
-        out["aligned"] = {(c, v): (a, n, p) for c, v, a, n, p in await T._rows(
-            conn, "SELECT d.doc_code, d.version_label, d.aligned, COUNT(*), COUNT(c.prov_id) FROM di_doc d JOIN di_clause c ON c.doc_id = d.doc_id "
-                  "WHERE d.space_key = :k GROUP BY d.doc_code, d.version_label, d.aligned", k=KEY)}
+        aligned = ("SELECT d.aligned, COUNT(*), COUNT(c.prov_id) FROM di_doc d JOIN di_clause c ON c.doc_id = d.doc_id WHERE d.space_key = :k GROUP BY d.aligned")
+        out["aligned_before"] = await T._rows(conn, aligned, k=KEY)
 
         # ② 한 번 더
         before = sorted(await T._rows(conn, ids, k=KEY))
@@ -109,7 +111,58 @@ async def _scenario() -> dict:
         }
         await conn.rollback()
 
-        # ⑤ 같은 판 — 거부 · 갈아 끼우기. 긴 글(별표 하나가 4만 자)도
+        # ④ 조문 ID 와 변경 이벤트
+        vd = diffs[("XS", "2027-01-04")]
+        vd.given("2차 개정", "2027-02-01")                                        # 사람이 넣은 것
+        out["stored"] = await T.put_diffs(conn, KEY, diffs)
+        await conn.commit()
+        out["aligned"] = await T._rows(conn, aligned, k=KEY)
+        out["diffs_back"] = await T.read_diffs(conn, KEY)
+        out["still_same"] = T.differences(got, await T.read_space(conn, KEY))
+        out["prov_first"] = dict(await T._rows(conn, "SELECT prov_key, first_version FROM di_prov WHERE space_key = :k AND doc_code = 'XS'", k=KEY))
+        out["old_new"] = await one("SELECT a.addr, b.addr, p.prov_key FROM di_change x JOIN di_prov p ON p.prov_id = x.prov_id JOIN di_clause a ON a.clause_id = x.old_clause_id "
+                                   "JOIN di_clause b ON b.clause_id = x.new_clause_id WHERE p.space_key = :k AND x.change_key = 'a30_i4_num'", k=KEY)
+        #    다시 비교 — LLM 이 고친 이벤트, 사람이 넣은 시행일
+        await T._run(conn, "UPDATE di_change SET layer = 'LLM', aspects = '[\"DutyAdded\"]' WHERE change_key = 'a12_p1_mod' AND revision_id IN "
+                           "(SELECT revision_id FROM di_revision WHERE space_key = :k)", k=KEY)
+        rev_ids = "SELECT rev_key, revision_id FROM di_revision WHERE space_key = :k"
+        was = dict(await T._rows(conn, rev_ids, k=KEY))
+        await T.put_facts(conn, KEY, got, lib)                                    # 다시 추출하면 aligned = 0 으로 돌아간다
+        out["aligned_after_facts"] = await T._rows(conn, "SELECT DISTINCT aligned FROM di_doc WHERE space_key = :k", k=KEY)
+        again = D.diff_space(got, lib)                                            # 사람이 넣은 것을 모르는 새 비교
+        await T.put_diffs(conn, KEY, again)
+        out["rev_ids_kept"] = was == dict(await T._rows(conn, rev_ids, k=KEY))
+        out["mended"] = await T._rows(conn, "SELECT x.layer, x.aspects, COUNT(*) OVER () FROM di_change x JOIN di_revision r ON r.revision_id = x.revision_id "
+                                            "WHERE r.space_key = :k AND x.change_key = 'a12_p1_mod'", k=KEY)
+        out["given"] = (again[("XS", "2027-01-04")].label, again[("XS", "2027-01-04")].effective)
+        out["counts_again"] = await T.counts(conn, KEY)
+        #    규칙이 쓰는 이름을 다른 층이 쓰고 있으면 거부한다
+        tid, tkey = await one("SELECT t.term_id, t.term_key FROM di_term t JOIN di_doc d ON d.doc_id = t.doc_id WHERE d.space_key = :k ORDER BY t.term_id FETCH FIRST 1 ROW ONLY", k=KEY)
+        await T._run(conn, "UPDATE di_term SET layer = 'HUMAN' WHERE term_id = :i", i=tid)
+        await T.put_facts(conn, KEY, got, lib)
+        await T.put_diffs(conn, KEY, D.diff_space(got, lib))                      # 사람이 고친 용어라도 같은 자리의 같은 이름이면 ID 를 받는다
+        out["human_term"] = (await one("SELECT term_key FROM di_term WHERE term_id = :i", i=tid))[0] == tkey
+        await T._run(conn, "UPDATE di_term SET layer = 'LLM', label = '딴 용어' WHERE term_id = :i", i=tid)
+        await T.put_facts(conn, KEY, got, lib)
+        try:
+            await T.put_diffs(conn, KEY, D.diff_space(got, lib))
+            out["clash"] = None
+        except T.StoreError as e:
+            out["clash"] = str(e)
+        await conn.rollback()
+        #    가운데 버전을 지우면 마지막 버전은 첫 버전과 비교한 것이 된다 — LLM 이 고친 것도 옛 비교의 것이라 지운다
+        await T._run(conn, "UPDATE di_change SET layer = 'LLM' WHERE change_key = 'a12_p3_mod' AND revision_id IN (SELECT revision_id FROM di_revision WHERE space_key = :k)", k=KEY)
+        await T._run(conn, "DELETE FROM di_doc WHERE space_key = :k AND doc_code = 'XS' AND version_label = '2026-07-01'", k=KEY)
+        fewer = {k: v for k, v in got.items() if k != ("XS", "2026-07-01")}
+        less, lib2 = X.extract_space([e.doc for e in fewer.values()], roles=roles, scopes=scopes)
+        await T.put_facts(conn, KEY, less, lib2)
+        less_diffs = D.diff_space(less, lib2)
+        await T.put_diffs(conn, KEY, less_diffs)
+        out["middle_gone"] = T.diff_differences(less_diffs, await T.read_diffs(conn, KEY))
+        out["middle_from"] = await one("SELECT f.version_label, r.label FROM di_revision r JOIN di_doc f ON f.doc_id = r.from_doc_id WHERE r.space_key = :k AND r.doc_code = 'XS'", k=KEY)
+        await conn.rollback()
+
+        # ⑤ 같은 버전 — 거부 · 갈아 끼우기. 긴 글(별표 하나가 4만 자)도
         k = ("M02", next(v for c, v in got if c == "M02"))
         try:
             await T.put_doc(conn, KEY, got[k].doc)
@@ -118,6 +171,7 @@ async def _scenario() -> dict:
             out["dup"] = str(e)
         await T.put_doc(conn, KEY, got[k].doc, replace=True)
         await T.put_facts(conn, KEY, got, lib)
+        await T.put_diffs(conn, KEY, D.diff_space(got, lib))
         out["after_replace"] = T.differences(got, await T.read_space(conn, KEY))
         out["counts3"] = await T.counts(conn, KEY)
         long = S.split(from_text("긴 서식\n[별표 1] 표\n" + "가나다 " * 10000 + "\n"), code="LONG", title="긴 서식", short="", kind="InternalForm",
@@ -130,6 +184,11 @@ async def _scenario() -> dict:
             out["mismatch"] = None
         except T.StoreError as e:
             out["mismatch"] = str(e)
+        try:
+            await T.put_diffs(conn, KEY, D.diff_space(got, lib))
+            out["mismatch2"] = None
+        except T.StoreError as e:
+            out["mismatch2"] = str(e)
         await conn.rollback()
         out["after_rollback"] = await T.counts(conn, KEY)
     finally:
@@ -155,16 +214,37 @@ def run():
 class TestStore:
     def test_what_comes_back_is_what_went_in(self, run):
         assert T.differences(run["got"], run["back"]) == []
-        assert T.differences(run["got"], run["again"]) == []          # 표의 글과 사전으로 다시 뽑아도 같다
+        assert T.differences(run["got"], run["again"]) == []          # 테이블의 글과 사전으로 다시 추출해도 같다
         assert run["counts"]["di_doc"] == 14 and run["counts"]["di_link"] == sum(len(e.cites) for e in run["got"].values())
 
-    def test_only_the_first_version_has_its_identity(self, run):
-        first: dict[str, str] = {}
-        for code, version in sorted(run["got"]):
-            first.setdefault(code, version)
-        for (code, version), (aligned, n, with_prov) in run["aligned"].items():
-            assert (aligned, with_prov) == ((1, n) if first[code] == version else (0, 0)), (code, version)
-        assert run["counts"]["di_prov"] == sum(n for a, n, _ in run["aligned"].values() if a)
+    def test_ids_are_set_when_the_diff_is_stored(self, run):
+        assert [(a, p) for a, _, p in run["aligned_before"]] == [(0, 0)] and run["counts"]["di_prov"] == 0      # 비교 전에는 조문 ID 가 없다
+        ((aligned, n, with_id),) = run["aligned"]
+        assert aligned == 1 and n == with_id == run["counts"]["di_clause"]
+        assert run["aligned_after_facts"] == [(0,)]
+
+    def test_stored_diff_comes_back(self, run):
+        assert T.diff_differences(run["diffs"], run["diffs_back"]) == []
+        assert run["still_same"] == []                                # 용어와 요건의 이름만 바뀌고 추출한 것은 그대로다
+        assert run["stored"] == {"di_prov": len({(c, k) for (c, _), v in run["diffs"].items() for k in v.keys.values()}), "di_revision": 3,
+                                 "di_change": sum(len(v.changes) for v in run["diffs"].values())}
+        assert run["prov_first"]["a30_i4"] == "2025-01-01" and run["prov_first"]["a30_i4v2"] == "2027-01-04"
+        assert run["old_new"] == ("a30_i4", "a30_i5", "a30_i4")
+
+    def test_person_and_llm_survive_a_new_diff(self, run):
+        assert run["rev_ids_kept"]                                    # 시나리오가 개정의 번호를 가리킨다 — 다시 비교해도 번호를 지킨다
+        assert run["given"] == ("2차 개정", "2027-02-01")
+        ((layer, aspects, n),) = run["mended"]
+        assert (layer, aspects, n) == ("LLM", ["DutyAdded"], 1)       # 같은 이름의 규칙 이벤트를 다시 넣지 않는다
+        assert run["counts_again"]["di_change"] == run["stored"]["di_change"]
+
+    def test_names_held_by_another_layer_are_refused(self, run):
+        assert run["human_term"]
+        assert run["clash"] and "di_term" in run["clash"]
+
+    def test_removing_a_version_in_between(self, run):
+        assert run["middle_gone"] == []
+        assert run["middle_from"] == ("2025-01-01", "2차 개정")
 
     def test_twice_is_the_same(self, run):
         assert run["same_ids"]
@@ -179,16 +259,16 @@ class TestStore:
         assert run["kept"]["link_twin"] == (0,)
 
     def test_same_version_is_refused_or_replaced(self, run):
-        assert run["dup"] and "이미 올라와 있는 판" in run["dup"]
+        assert run["dup"] and "이미 올라와 있는 버전" in run["dup"]
         assert run["after_replace"] == []
-        assert run["counts3"] == run["counts"]
+        assert run["counts3"] == run["counts_again"]
 
     def test_long_text_and_mismatch(self, run):
         assert run["long_len"] > 32767 and run["long"]
-        assert run["mismatch"] and "LONG" in run["mismatch"]
+        assert run["mismatch"] and "LONG" in run["mismatch"] and run["mismatch2"] and "LONG" in run["mismatch2"]
 
     def test_nothing_is_written_without_commit(self, run):
-        assert run["after_rollback"] == run["counts"]
+        assert run["after_rollback"] == run["counts_again"]
 
     def test_drop_leaves_nothing_and_touches_nothing_else(self, run):
         assert run["dropped"] and set(run["left"].values()) == {0} and run["left_dict"] == [0] * 5
