@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import os
 
+import di_infer
 import pytest
 
 from app import di_graph as G
@@ -518,6 +519,20 @@ class TestRows:
         internal = _internal(di)
         kept = {key: len(P.internal_rows(di["q"][key], internal)) for key in ("impact", "impact_content", "direct", "term_users", "term_renamed", "renumbered_cited")}
         assert kept == {"impact": 59, "impact_content": 53, "direct": 19, "term_users": 7, "term_renamed": 2, "renumbered_cited": 2}
+
+
+class TestWithoutTheDatabase:
+    """DB 없이 답을 내는 도우미(`tests/di_infer.py`)가 DB 와 같은 답을 내는가 — 영향 분석 엔진과 개정 검토 의견의 테스트가 그 답을 쓴다."""
+
+    def test_every_answer_is_the_same(self, di):
+        graph = di_infer.Graph(di_sample.build(SP.key))
+        assert [k for k, rows in di["q"].items() if graph.rows(k) != sorted(set(rows))] == []
+
+    def test_one_step_relations_are_the_same(self, di):
+        """추론한 것까지 같고, LLM 이 읽은 관계에 기대는지도 같다(두 길로 나온 하나는 DB 가 어느 근거를 적을지 정해져 있지 않다)."""
+        key = lambda e: (_n(e.src), e.rel, _n(e.dst))      # noqa: E731
+        mine, db = ({key(e): e.via_llm for e in edges} for edges in (di_infer.Graph(di_sample.build(SP.key)).edges, di["edges"]))
+        assert set(mine) == set(db) and {k for k in db if mine[k] != db[k]} <= {TWO_WAYS}
 
 
 class TestPaths:

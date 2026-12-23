@@ -3,8 +3,8 @@
     DI_GRAPH_TEST=1 ./venv/bin/python -m pytest tests/test_di_sync.py -q
 
 지어낸 표본 원고(`sql/seed/doc_impact_sample`)를 추출하고 비교해 **테스트 전용 문서 세트**(`pytest_sync`, 그래프 `PYTEST_SYNC_…`)에 넣고, 앱이 하는 순서대로 반영한다:
-처음 만들기 → 다시 불러 보기(할 일 없음) → LLM 이 읽은 요건 둘을 테이블에 더하고 반영(더한 만큼만 추론) → 사람이 변경 이벤트를 고치고 반영(변경 층만) →
-잘못된 요청(실패로 적힌다) → 다시 반영 → 지우기. 테스트들은 그동안 읽어 둔 것만 본다. 다른 문서 세트와 표본 그래프(`RDF_SAMPLE`)는 건드리지 않는다.
+처음 만들기 → 다시 불러 보기(할 일 없음) → LLM 이 읽은 요건 둘을 테이블에 더하고 반영(더한 만큼만 추론) → 그 그래프로 영향 분석(`app/di_analyze.py`) →
+사람이 변경 이벤트를 고치고 반영(변경 층만) → 잘못된 요청(실패로 적힌다) → 다시 반영 → 지우기. 테스트들은 그동안 읽어 둔 것만 본다. 다른 문서 세트와 표본 그래프(`RDF_SAMPLE`)는 건드리지 않는다.
 어휘나 질의를 고쳤을 때 돌리는 `tests/test_di_graph.py` 와는 따로다 — 이것은 매핑 · 저장 · 동기화를 고쳤을 때 돌린다.
 """
 from __future__ import annotations
@@ -15,9 +15,11 @@ from pathlib import Path
 
 import pytest
 
+from app import di_analyze as A
 from app import di_diff as D
 from app import di_extract as X
 from app import di_graph as G
+from app import di_impact as E
 from app import di_mapping as M
 from app import di_paths as P
 from app import di_queries as Q
@@ -55,6 +57,14 @@ async def _look(conn) -> dict:
             "state": await S.graph_state(conn, KEY)}
 
 
+async def _refused(call) -> str:
+    try:
+        await call
+    except A.AnalyzeError as e:
+        return str(e)
+    return ""
+
+
 async def _scenario() -> dict:
     corpus = Corpus.load(str(SAMPLE))
     got, lib = X.extract_space(X.xdocs_of(corpus), roles=X.names_of(corpus.roles), scopes=X.names_of(corpus.scopes))
@@ -72,6 +82,7 @@ async def _scenario() -> dict:
         await T.put_diffs(conn, KEY, diffs)
         await conn.commit()
 
+        out["too_early"] = await _refused(A.run(KEY))
         out["built"] = await S.sync_space(KEY)
         out["first"] = await _look(conn)
         out["again"] = await S.sync_space(KEY)
@@ -89,12 +100,16 @@ async def _scenario() -> dict:
         await conn.commit()
         out["more"] = await S.sync_space(KEY)
         out["second"] = await _look(conn)
+        out["analysis"], out["material"] = await A.run(KEY)
+        out["one_revision"], _ = await A.run(KEY, ["d:rev_XB_20270104"], material=out["material"])
+        out["no_such_revision"] = await _refused(A.run(KEY, ["d:rev_none"], material=out["material"]))
 
         # 사람이 변경 이벤트를 고친다 — 추론을 다시 하지 않는다
         await T.touch(conn, KEY)
         await T._run(conn, "UPDATE di_change SET layer = 'HUMAN', effective = '2027-07-01' WHERE change_key = 'a30_i4_num' AND revision_id IN "
                            "(SELECT revision_id FROM di_revision WHERE space_key = :k)", k=KEY)
         await conn.commit()
+        out["behind"] = (await A.run(KEY))[0].cautions                         # 그래프가 테이블보다 낡았다
         out["swap"] = await S.sync_space(KEY)
         out["third"] = await _look(conn)
 
@@ -173,6 +188,24 @@ class TestSync:
         # 「받는 내부 요건이 없다」 는 답은 이어지기 전에는 거짓이다
         gap = {k: {r[2][2:] for r in run[k]["q"]["gap"]} for k in ("first", "second")}
         assert gap["first"] - gap["second"] == {"XB_a2-10_p1"}
+
+    def test_analysis_of_the_synced_graph(self, run):
+        """그래프의 답과 테이블의 글로 돌린 분석 — LLM 이 이어 둔 두 요건은 고칠 것으로, 번호가 바뀐 인용은 규칙만으로."""
+        r, m = run["analysis"], run["material"]
+        assert [q["key"] for q in m.queries] == list(E.NEEDS) and all(q["sparql"] and q["sql"] for q in m.queries)
+        found = {(f.unit[2:], f.kind, f.facts.get("verdict", "")): f for i in r.items for f in i.findings for f in (f, *f.also)}
+        assert {("G03_a7_p1", "value", "short"), ("M02_n12-1", "value", "short"), ("R01_a52_i2", "number", ""), ("M01_n20", "number", "")} <= set(found)
+        value = found[("G03_a7_p1", "value", "short")]
+        assert value.ai and value.action == E.REVISE and (value.facts["was"], value.facts["mine"], value.facts["theirs"]) == ("3", "3", "7")
+        assert not found[("R01_a52_i2", "number", "")].ai and m.book.name("d:R01_a52_i2") == "「내부통제기준」 제52조제2호"
+        # 고른 개정만 보면 다른 개정에서 온 것은 나오지 않는다
+        kinds = {f.kind for i in run["one_revision"].items for f in i.findings}
+        assert "value" in kinds and "number" not in kinds and {c.revision for c in run["one_revision"].changes} == {"d:rev_XB_20270104"}
+
+    def test_the_state_of_the_graph_is_told_with_the_result(self, run):
+        assert "아직 없습니다" in run["too_early"] and "그래프에 없는 개정" in run["no_such_revision"]
+        assert [c["code"] for c in run["material"].cautions] == ["rules_only"]          # 요건 둘을 손으로 이었을 뿐 LLM 추출은 돌리지 않았다
+        assert [c["code"] for c in run["behind"]][:2] == ["stale", "rules_only"]
 
     def test_an_edited_change_event_only_swaps_the_change_layer(self, run):
         swap = run["swap"]

@@ -16,9 +16,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import di_infer
 import pytest
 from di_fake_llm import sample_reader
 
+from app import di_book as B
 from app import di_diff as D
 from app import di_extract as X
 from app import di_llm as L
@@ -112,6 +114,7 @@ async def _graph_side(conn, snap_of_rules: M.Snapshot) -> dict:
     out["row"] = (row.status, row.note, row.onto_version, bool(row.built_at), row.running_for)
     out["edges"] = await T.read_edges(conn, KEY)
     out["roles"] = await T.read_graph_roles(conn, KEY)
+    out["book"] = await B.read_book(conn, KEY)
     out["base_again"] = M.choose_versions(await T.read_snapshot(conn, KEY))[0]
     # 만드는 사이에 테이블이 바뀌었다
     await T.claim_graph(conn, KEY, 3600)
@@ -154,6 +157,7 @@ async def _llm_side(conn, corpus: Corpus, got: dict, lib, diffs: dict, metas: di
     before = await T.counts(conn, KEY)
     out["stored"] = await T.put_llm(conn, KEY, reading, got, lib, diffs)
     have = await T.read_snapshot(conn, KEY)
+    out["llm_flag"] = (await T.graph_row(conn, KEY)).llm
     out["same"], out["apart"] = have != want(reading) and M.differences(want(reading), have) == [], M.differences(want(L.Reading()), have)
     out["seats"] = await T.read_graph_roles(conn, KEY) == seats
     await T.clear_graph(conn, KEY)
@@ -389,8 +393,25 @@ class TestStore:
         assert g["llm_req"] == ("Duty", None, "광고 일정의 확보", "LLM", [("defersTo", "G03", "LLM")])
         assert run["loose"] and "비교를 마치지 않은" in run["loose"]     # 조문 ID 가 정해지지 않은 채로는 그래프로 바꾸지 않는다
 
+    def test_names_and_texts_for_the_analysis(self, run):
+        """영향 분석이 읽는 조항의 이름과 글(`di_book.read_book`) — 원고에서 바로 만든 것과 같다. 번호, 조의 제목, 윗단위, 개정된 버전의 번호까지."""
+        mine, corpus = run["graph"]["book"], Corpus.load(str(SAMPLE))
+        want = di_infer.book(corpus, at={code: d.version for code, d in mine.docs.items()})
+        assert {c: (d.title, d.short, d.kind, d.owner, d.version, d.revised) for c, d in mine.docs.items()} == {c: (d.title, d.short, d.kind, d.owner, d.version, d.revised) for c, d in want.docs.items()}
+        shape = lambda u: (u.label, u.new_label, u.title, u.kind, u.parent, u.added, D.plain(u.text))      # noqa: E731
+        assert {n: shape(u) for n, u in mine.units.items()} == {n: shape(u) for n, u in want.units.items()}
+        for doc in mine.docs:                                         # 글의 차례
+            line = lambda b, doc=doc: [u.node for u in sorted(b.units.values(), key=lambda u: u.seq) if u.doc == doc and not u.added]      # noqa: E731
+            assert line(mine) == line(want), doc
+        rules = {k for k, p in want.links.items() if p.layer == "RULE"}   # 근거 문장과 인용 문구 — 글에 번호로 적힌 관계
+        other = {("d:R01_a52_i2", "cites", "d:XS_a30_i4"), ("d:XS_a20_p1", "basedOn", "d:XR_a4-5_p1")}      # 관계의 종류를 규칙이 다르게 본 둘 — 짝은 있다
+        assert len(rules) == 18 and rules - set(mine.links) == other and {(a, b) for a, _, b in other} <= {(a, b) for a, _, b in mine.links}
+        assert all(D.plain(mine.links[k].sentence) in D.plain(want.links[k].sentence) for k in rules - other)
+        assert {t.label for t in mine.terms.values()} == {t.label for t in want.terms.values()} and mine.names.items() >= want.names.items()
+
     def test_what_the_llm_read_comes_back(self, run):
         g = run["llm"]
+        assert g["llm_flag"] is True
         assert run["metas"] and g["same"] and g["seats"] and g["same_without_graph"] and g["by_hand"][0] == 0
         assert g["apart"] and all("units" in line or "reqs" in line or "terms" in line or "revision" in line for line in g["apart"])      # LLM 층이 없는 것과는 다르다
         assert g["stored"]["di_link"] > 0 and g["stored"]["di_clause_tag"] > 0 and g["stored"]["di_req"] == g["more"]["di_req"] > 0

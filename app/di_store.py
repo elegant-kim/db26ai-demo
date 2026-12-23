@@ -735,15 +735,16 @@ class GraphRow:
     onto_version: str
     built_at: str                # UTC, ISO 8601
     running_for: int | None      # BUILDING 이면 시작한 뒤 흐른 시간(초)
+    llm: bool = False            # LLM 으로 추출한 것이 들어 있다
 
 
 async def graph_row(conn, key: str) -> GraphRow:
     rows = await _rows(conn, "SELECT space_key, graph_prefix, label, graph_status, graph_note, onto_version, TO_CHAR(graph_built_at, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), "
-                             "ROUND((CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - CAST(graph_started_at AS DATE)) * 86400) FROM di_space WHERE space_key = :k", k=key)
+                             "ROUND((CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - CAST(graph_started_at AS DATE)) * 86400), llm_extract FROM di_space WHERE space_key = :k", k=key)
     if not rows:
         raise StoreError(f"없는 문서 세트입니다: {key}")
-    k, prefix, label, status, note, onto, built, secs = rows[0]
-    return GraphRow(k, prefix, label, status, note or "", onto or "", built or "", int(secs) if status == "BUILDING" and secs is not None else None)
+    k, prefix, label, status, note, onto, built, secs, llm = rows[0]
+    return GraphRow(k, prefix, label, status, note or "", onto or "", built or "", int(secs) if status == "BUILDING" and secs is not None else None, bool(llm))
 
 
 async def claim_graph(conn, key: str, stale_after_s: int, force: bool = False) -> GraphRow:
