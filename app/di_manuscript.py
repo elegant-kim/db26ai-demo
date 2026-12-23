@@ -72,6 +72,7 @@ from pathlib import Path
 
 from app import di_onto as O
 from app.di_facts import Facts
+from app.di_split import bullet, cite_label
 
 CITE_RELS = (*O.CITED_RELS, "citesDocument")
 ASPECTS = tuple(n for n, _ in O.ENUMS["aspect"])
@@ -94,7 +95,6 @@ _RE_SUBSUB = re.compile(r"^(\d+)\)\s+(.*)$")
 _RE_ADDENDUM = re.compile(r"^부칙(?:\s*<([^>]*)>)?\s*$")
 _RE_ANNEX = re.compile(r"^\[(별표|별지|서식)\s*(\d+)\]\s*(.*)$")
 _RE_DECIMAL = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+(?:\[([^\]]*)\]\s*)?(.*)$")
-_RE_BULLET = re.compile(r"^[-•]\s+(.*)$")
 _RE_MARK = re.compile(r"\{\{\s*(\w+)\s*([^|{}]*?)\s*(?:\|([^{}]*))?\}\}")
 _RE_SEG = re.compile(r"^[a-z]+\d[0-9a-z\-]*$")
 _RE_CODE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
@@ -570,14 +570,14 @@ class _Reader:
             self.open[f"d{depth}"] = u
             self.close(*(f"d{k}" for k in range(depth + 1, 5)), "SubItem")
             return True
-        m = _RE_BULLET.match(s)
-        if m:
+        dot = bullet(s)
+        if dot:
             parent = self.numbered() or self.box
             if parent is None:
                 self.errors.append(f"{self.doc.where(line)} 글머리표가 붙을 단위가 없습니다")
                 return True
             k = self.bullets[id(parent)] = self.bullets.get(id(parent), 0) + 1
-            self.add(f"u{k}", _KIND_BY_DEPTH[min(len(parent.ancestors()) + 1, 4)], f"글머리표 {k}", "-", "", parent, line, m.group(1), None, "")
+            self.add(f"u{k}", _KIND_BY_DEPTH[min(len(parent.ancestors()) + 1, 4)], f"글머리표 {k}", dot[0], "", parent, line, dot[1], None, "")
             self.close("SubItem")
             return True
         return self.sub_lines(s, line)
@@ -634,6 +634,8 @@ def parse(text: str, path: str = "") -> Doc:
             r.cur.raw = f"{r.cur.raw} {s}".strip()
     for u in doc.all_units:
         _read_marks(doc, u, errors)
+    for u in reversed(doc.all_units):                            # 아랫단위까지 모두 삭제된 항(「② 삭제 <…> 1. 삭제 <…>」)도 삭제다
+        u.tomb = bool(_RE_TOMB.match(u.raw)) and all(c.tomb for c in u.children)
     if not doc.tops:
         errors.append(f"{path}: 조문이 하나도 없습니다")
     if errors:
@@ -644,8 +646,6 @@ def parse(text: str, path: str = "") -> Doc:
 def _read_marks(doc: Doc, u: Unit, errors: list[str]) -> None:
     """단위의 글과 머리 표시에서 표시를 읽는다. 글 안의 자리는 `Corpus` 가 문구를 정한 뒤에 잡는다."""
     where = doc.where(u.line)
-    if _RE_TOMB.match(u.raw) and not u.children:
-        u.tomb = True
     for m in _RE_MARK.finditer(u.raw):
         mark = _parse_mark(m.group(1), m.group(2), m.group(3), u.line, where, errors)
         if mark is None:
@@ -708,21 +708,6 @@ def _addr_of(token: str, where: str, errors: list[str]) -> str | None:
 def _chain(u: Unit) -> list[Unit]:
     """맨 윗단위부터 이 단위까지."""
     return [*reversed(u.ancestors()), u]
-
-
-def cite_label(u: Unit) -> str:
-    """인용할 때 적는 번호: `제7조제1항제2호가목` · `12.1` · `부칙 제1조` · `별표 1`. 글머리표는 윗단위의 번호다."""
-    chain = [x for x in _chain(u) if not x.seg.startswith("u")]
-    if not chain:
-        return ""
-    head = chain[0]
-    if head.kind in ("Addendum", "Annex"):
-        rest = "".join(x.num for x in chain[1:])
-        return head.num + (f" {rest}" if rest else "")
-    if head.seg.startswith("n"):                # 「12.1」 꼴 — 가장 깊은 번호 하나가 온전한 이름이다
-        nums = [x for x in chain if x.seg.startswith("n")]
-        return nums[-1].num + "".join(x.num for x in chain[chain.index(nums[-1]) + 1:])
-    return "".join(x.num for x in chain)
 
 
 def cite_text(src: Unit, tgt: Unit, same_doc: bool) -> str:

@@ -75,7 +75,8 @@ def _rules():
         tail = t[m.end():m.end() + 16]
         if m.group(2) in ("이내",):
             return ("Deadline", "AtMost", _num(m.group(1)), "Year", False)
-        if re.search(_KEEP, tail) or re.search(_KEEP, t[max(0, m.start() - 14):m.start()]):
+        listed = re.match(rf"[^.]{{0,40}}?\d\s?년\s?(?:간|이상)[^.]{{0,16}}{_KEEP}", t[m.end():m.end() + 70])       # 「광고물은 5년 이상, 전자 기록은 3년 이상 보존」
+        if re.search(_KEEP, tail) or re.search(_KEEP, t[max(0, m.start() - 14):m.start()]) or listed:
             return ("Retention", "AtLeast", _num(m.group(1)), "Year", False)
         return ("Retention", "AtLeast", _num(m.group(1)), "Year", False) if m.group(2) == "간" else None
 

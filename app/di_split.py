@@ -37,12 +37,19 @@ _RE_SUBSUB = re.compile(r"^(\d+)\)\s+(.*)$")
 _RE_ADDENDUM = re.compile(r"^부\s*칙(?:\s*[<(〈]([^>)〉]*)[>)〉])?\s*$")
 _RE_ANNEX = re.compile(r"^[\[<〈【]\s*(별표|별지|서식)\s*(?:제\s*)?(\d+)\s*호?(?:\s*서식)?\s*[\]>〉】]\s*(.*)$")
 _RE_DECIMAL = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+(.*)$")
-_RE_BULLET = re.compile(r"^[-•∙○●▪■□◦]\s+(.*)$")
+_RE_BULLET = re.compile(r"^([-•∙○●▪■□◦￭])\s+(.*)$")
+_RE_DOT_BULLET = re.compile(r"^([ㆍ·‧])\s?(\S.*)$")            # 가운뎃점 글머리 — 넘어온 줄의 머리(「이자 · 배당」)일 수 있어 새 문단에서만 본다
 _RE_TOMB = re.compile(r"^삭\s*제(\s*[<(〈][^>)〉]*[>)〉])?\.?$")
 _RE_DATE_TAIL = re.compile(r"^\d{1,2}\.\s*(?:\d{1,2}\.?)?\s*[>〉),]")          # 「2021.」 뒤에서 넘어온 「3. 25.>」
 _RE_SENTENCE_END = re.compile(r"(?:[다요음함임됨]\.|[.!?:;])\s*(?:<[^>]*>)?$")
 _TITLE_MAX = 60
 _TOP_JUMP = 60            # 「12.」 꼴의 맨 윗번호가 한 번에 이보다 많이 뛰면 번호가 아니다(연도 「2026.」)
+
+
+def bullet(s: str, wrapped: bool = False) -> tuple[str, str] | None:
+    """글머리표로 시작하는 줄 → (기호, 글). 아니면 None."""
+    m = _RE_BULLET.match(s) or (None if wrapped else _RE_DOT_BULLET.match(s))
+    return (m.group(1), m.group(2)) if m else None
 
 
 @dataclass(eq=False)
@@ -104,6 +111,24 @@ class XDoc:
     @property
     def internal(self) -> bool:
         return self.kind.startswith("Internal")
+
+
+def cite_label(u) -> str:
+    """인용할 때 적는 번호: `제7조제1항제2호가목` · `12.1` · `부칙 제1조` · `별표 1`. 글머리표는 윗단위의 번호다.
+
+    원고 도구의 단위(`di_manuscript.Unit`)도 같은 이름의 속성(seg · kind · num · ancestors)을 가져서 이 함수를 함께 쓴다.
+    """
+    chain = [x for x in (*reversed(u.ancestors()), u) if not x.seg.startswith("u")]
+    if not chain:
+        return ""
+    head = chain[0]
+    if head.kind in ("Addendum", "Annex"):
+        rest = "".join(x.num for x in chain[1:])
+        return head.num + (f" {rest}" if rest else "")
+    if head.seg.startswith("n"):                # 「12.1」 꼴 — 가장 깊은 번호 하나가 온전한 이름이다
+        nums = [x for x in chain if x.seg.startswith("n")]
+        return nums[-1].num + "".join(x.num for x in chain[chain.index(nums[-1]) + 1:])
+    return "".join(x.num for x in chain)
 
 
 def _follows(prev: tuple | None, cur: tuple) -> bool:
@@ -360,13 +385,13 @@ class _Splitter:
             self.open[f"d{depth}"] = u
             self.close(*(f"d{k}" for k in range(depth + 1, 5)), "SubItem")
             return True
-        m = _RE_BULLET.match(s)
-        if m:
+        dot = bullet(s, strict)
+        if dot:
             parent = self.numbered() or self.box
             if parent is None:
                 return False
             k = self.bullets[id(parent)] = self.bullets.get(id(parent), 0) + 1
-            self.add(f"u{k}", _KIND_BY_DEPTH[min(len(parent.ancestors()) + 1, 4)], f"글머리표 {k}", "-", "", parent, line, m.group(1), None, "")
+            self.add(f"u{k}", _KIND_BY_DEPTH[min(len(parent.ancestors()) + 1, 4)], f"글머리표 {k}", dot[0], "", parent, line, dot[1], None, "")
             self.close("SubItem")
             return True
         return self.sub_lines(s, line, strict)
@@ -387,7 +412,8 @@ def _settle(doc: XDoc) -> None:
             u.marker = f"{u.num} {u.title}"
         else:
             u.text = f"{u.head} {body}".strip()
-        u.tomb = bool(_RE_TOMB.match(u.text)) and not u.children
+    for u in reversed(doc.all_units):                            # 아랫단위까지 모두 삭제된 항(「② 삭제 <…> 1. 삭제 <…>」)도 삭제다
+        u.tomb = bool(_RE_TOMB.match(u.text)) and all(c.tomb for c in u.children)
 
 
 def split(lines: list[Line], *, code: str, title: str = "", short: str = "", kind: str = "", version: str = "", pages: int = 0,

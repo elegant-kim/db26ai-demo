@@ -1,8 +1,10 @@
 """문서 변경 영향도 분석 — 글에서 용어를 뽑는다(정의 · 따르는 용어 · 쓰는 자리)와, 사전으로 맞추는 역할 · 적용 범위. 설계 `docs/design/10` 4.5 · 6.1.
 DB · LLM 을 쓰지 않는다.
 
-용어의 정의는 두 꼴이다:
+용어의 정의는 세 꼴이다:
   · 정의 조의 호 — `"투자광고"란 … 말한다` · `"○○"이라 함은 …`(단위의 첫머리).
+  · 이름 뒤 괄호의 정의 — `상담 창구(고객을 직접 만나는 자리를 말한다. 이하 이 장에서 같다)`. 「포함한다 · 제외한다 · 한한다. 이하 같다」 는 흔한 낱말의 범위를
+    고치는 것이라(「회사(해외 지점은 제외한다. 이하 같다)」) 용어로 보지 않는다.
   · 본문 안의 약칭 — `…(이하 "디지털 채널"이라 한다)` · `(이하 이 장에서 "투자광고"라 한다)`. 문서 이름의 약칭(`(이하 "법"이라 한다)`)은 용어가 아니다
     (인용 풀기가 쓴다 — `di_cite.declared_aliases`).
 통하는 자리(문서 전체 · 편 · 장 · 절 · 관 · 조)는 「이하 이 장에서」 가 정한다 — 안 적었으면 문서 전체다.
@@ -27,6 +29,9 @@ from app.di_split import XDoc, XUnit
 
 _DEF_HEAD = re.compile(r"^(?:이\s?[가-힣]{1,3}에서\s)?[\"“”]([^\"“”]{1,40})[\"“”]\s?(?:\([^)]{0,40}\)\s?)?(?:이란|란|이라\s?함은|라\s?함은|이라\s?하면|라\s?하면)[\s,]")
 _DEF_HEAD_SCOPE = re.compile(r"^이\s?(편|장|절|관|조)에서\s")
+_DEF_PAREN = re.compile(r"(?:말한다|말하며|의미한다|의미하며|뜻한다|뜻하며)\s?[.,]?\s?이하\s?(?:이\s?(?P<scope>편|장|절|관|조|항|호)\s?에서\s?)?같다\s?\.?\s?\)")
+_NAME_BEFORE = re.compile(r"([가-힣A-Za-z0-9·ㆍ]+(?:\s[가-힣A-Za-z0-9·ㆍ]+){0,3})\s?$")
+_NOT_NAME = re.compile(r"(?:은|는|이|가|을|를|의|에|로|서|도|며|고|한|된|할|인|따라|다|및|또는|과|와|각|해당|다음|경우|위하여)$")     # 이름의 앞에서 끊어 주는 말
 _QUOTED = re.compile(r"「[^」]*」|\"[^\"]*\"|“[^”]*”|‘[^’]*’")
 _SCOPE_OF = {"편": "part", "장": "chapter", "절": "section", "관": "subsection", "조": "article"}
 _SCOPE_RANK = {"article": 0, "subsection": 1, "section": 2, "chapter": 3, "part": 4, "doc": 5}
@@ -57,26 +62,96 @@ class TermUse:
     home: str = ""           # 그 용어를 정의한 단위의 자리(정의한 문서에서) — 한 문서에 같은 이름이 둘이어도 가른다
 
 
+def _open_paren(text: str, close: int) -> int:
+    """닫는 괄호의 짝이 되는 여는 괄호의 자리(없으면 -1)."""
+    depth = 0
+    for i in range(close, -1, -1):
+        depth += (text[i] == ")") - (text[i] == "(")
+        if depth == 0:
+            return i
+    return -1
+
+
+def _paren_defs(u: XUnit, whole: str) -> list[tuple[str, str, int]]:
+    """이름 뒤 괄호의 정의 → (이름, 통하는 자리, 이름의 시작). 그 항 · 호 안에서만 통하는 것은 다른 조문이 쓸 수 없어 뺀다."""
+    out = []
+    for m in _DEF_PAREN.finditer(u.text):
+        a = _open_paren(u.text, m.end() - 1)
+        w = _NAME_BEFORE.search(u.text[:a]) if a > 0 and m.group("scope") not in ("항", "호") else None
+        if w is None:
+            continue
+        words = w.group(1).split()
+        k = len(words) - 1
+        while k > 0 and not _NOT_NAME.search(words[k - 1]):
+            k -= 1
+        names = [" ".join(words[i:]) for i in range(k, len(words))]              # 긴 것부터 — 「홍보 영상 목록」 → 「영상 목록」 → 「목록」
+        name = next((x for x in names if whole.count(x) > 1), names[-1])         # 다른 데서도 그렇게 부르는 가장 긴 이름
+        if len(names) > 1 and name == names[-1] and len(name) <= 2:              # 「방법」 · 「관리」 처럼 혼자서는 이름이 못 되는 말
+            name = names[-2]
+        out.append((name, _SCOPE_OF.get(m.group("scope") or "", "doc"), u.text.rindex(name, 0, a)))
+    return out
+
+
+def definiens(text: str, d: TermDef) -> str:
+    """용어가 가리키는 것을 적은 글 — 이름과 「이하 … 같다 · 라 한다」 는 뺀다. 버전 비교에서 뜻이 바뀌었는지 볼 때 쓴다.
+
+    괄호의 정의는 괄호 안, 정의 조의 호는 이름을 뺀 전부, 본문 안의 약칭은 그 문장에서 약칭 앞까지(문장의 주제 「회사는」 뒤부터).
+    """
+    rest = text[d.end:].lstrip()
+    if d.how == "definition" and rest.startswith("(") and not _DEF_HEAD.match(text):
+        a = len(text) - len(rest)
+        for m in _DEF_PAREN.finditer(text, a):
+            if _open_paren(text, m.end() - 1) == a:
+                return re.sub(r"\s?(?:을|를)$", "", _DECL.sub("", text[a + 1:m.start()]).strip())
+    if d.how == "definition":
+        return text[:d.start] + text[d.end:]
+    ends = [m.end() for m in re.finditer(r"(?<=[가-힣)]\.)\s", text[:d.start])]
+    a = ends[-1] if ends else 0
+    paren = text.rfind("(", a, d.start)
+    seg = _DECL.sub("", text[a:paren if paren >= 0 else d.start])
+    return seg[_topic_end(seg):].strip()
+
+
+# 문장의 주제(「회사는」 · 「증권은」)인가, 꾸미는 말(「준하는」 · 「받은」)인가 — 앞 글자로 가린다. 어느 쪽인지 모를 글자는 꾸미는 말로 본다
+_VERB_BEFORE_NEUN = set("하되있없받않주두지리치키기나내루우추시보쓰르으누꾸담넘남맡얻갖맞찾닫놓오가이히끼피미비크트뜨끄짓잇듣걷묻싣깨세매배대재채먹막적찍읽붙맺")
+_VERB_BEFORE_EUN = set("받얻같많적높낮좁넓않맞남맡찾닫놓짧굳잃입잡묶뽑깊쌓넣옳젊심싣읽먹막찍붙맺")
+
+
+def _topic_end(seg: str) -> int:
+    """마지막 주제(「…은 · 는」)가 끝난 자리 — 없으면 0."""
+    at = 0
+    for m in re.finditer(r"([가-힣])(은|는)\s", seg):
+        if m.group(1) not in (_VERB_BEFORE_EUN if m.group(2) == "은" else _VERB_BEFORE_NEUN) or seg[:m.end()].rstrip().endswith("경우는"):
+            at = m.end()
+    return at
+
+
 def extract_defs(doc: XDoc, lib: Library) -> list[TermDef]:
     """문서 한 판이 정의한 용어(따르는 용어는 아직 비어 있다 — `link_terms` 가 채운다)."""
     doc_aliases = {(a.home.addr, a.alias) for a in declared_aliases(doc, lib)}
     out: list[TermDef] = []
     seen: set[tuple[str, str]] = set()
+    formal: set[str] = set()                                   # 정의 조의 호가 정한 이름
+    whole = "\n".join(u.text for u in doc.units)
     for u in doc.units:
         m = _DEF_HEAD.match(u.text)
         if m:
             sm = _DEF_HEAD_SCOPE.match(u.text)
             label = re.sub(r"\s?\([^)]*\)$", "", m.group(1).strip()) or m.group(1).strip()      # "침입차단시스템(Firewall)" → 괄호 앞까지
+            formal.add(label)
             if (u.addr, label) not in seen:
                 seen.add((u.addr, label))
                 out.append(TermDef(doc.code, label, u.addr, _SCOPE_OF[sm.group(1)] if sm else "doc", "definition", m.start(1), m.start(1) + len(label)))
+        for label, scope, at in _paren_defs(u, whole):
+            if (u.addr, label) not in seen:
+                seen.add((u.addr, label))
+                out.append(TermDef(doc.code, label, u.addr, scope, "definition", at, at + len(label)))
         for m in _DECL.finditer(u.text):
             label = m.group("alias").strip()
             if (u.addr, label) in doc_aliases or (u.addr, label) in seen:
                 continue
             seen.add((u.addr, label))
             out.append(TermDef(doc.code, label, u.addr, decl_scope(m), "abbrev", m.start("alias"), m.end("alias")))
-    formal = {d.label for d in out if d.how == "definition"}
     # 「…광고(이하 이 장에서 "투자광고"라 한다)」 뒤에 「"투자광고"란 …」 이 따로 있으면 정의는 뒤의 것이다 — 앞의 것은 그 용어를 쓴 자리다
     return [d for d in out if d.how == "definition" or d.label not in formal]
 

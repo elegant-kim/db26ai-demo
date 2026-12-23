@@ -15,6 +15,7 @@ from app import di_cite as C
 from app import di_extract as X
 from app import di_reqs as R
 from app import di_split as S
+from app import di_terms as T
 from app.di_pdftext import Line, clean, from_text
 
 SAMPLE = Path(__file__).resolve().parent.parent / "sql" / "seed" / "doc_impact_sample"
@@ -169,6 +170,15 @@ class TestSplit:
         assert d.by_addr["a1"].text.endswith("(이하 \"법\"이라 한다) 제3조에 따라 정한다.")
         assert d.by_addr["a2"].text.endswith("<개정 2021. 3. 25.>")
 
+    def test_bullets(self):
+        text = "평가 안내서(예시)\n1. 평가\n1.1 다음의 경우에는 평가하지 아니할 수 있다.\nㆍ 만기가 정해진 경우\nㆍ투자자가 모두 동의한 경우\n- 비용이 큰 경우\n1.2 평가는 해마다 한다.\n"
+        d = xdoc(text, "XG", "SROGuideline")
+        assert [(u.addr, u.marker, u.text) for u in d.units if "_u" in u.addr] == [
+            ("n1-1_u1", "ㆍ", "만기가 정해진 경우"), ("n1-1_u2", "ㆍ", "투자자가 모두 동의한 경우"), ("n1-1_u3", "-", "비용이 큰 경우")]
+        lines = [Line("1. 평가", wrapped=False), Line("1.1 이자", wrapped=False), Line("ㆍ 배당은 뺀다.", wrapped=True)]        # 넘어온 줄의 가운뎃점은 글머리가 아니다
+        d = S.split(lines, code="XG", kind="SROGuideline", version="1", numbering="decimal")
+        assert [u.addr for u in d.units] == ["n1", "n1-1"] and d.units[-1].text.replace(" ", "") == "이자ㆍ배당은뺀다."
+
     def test_table_of_contents_is_dropped(self):
         text = "가나 표준규정(예시)\n제1조(목적)\n제2조(정의)\n제1조(목적) 이 규정은 기준을 정한다.\n제2조(정의) 용어의 뜻은 법에 따른다.\n"
         d = xdoc(text, "XA", "SROStandard")
@@ -180,6 +190,12 @@ class TestSplit:
         d = xdoc(text, "XA", "SROStandard")
         assert [u.addr for u in d.units] == ["a1", "a3"]
         assert d.by_addr["a2"].tomb
+
+    def test_paragraph_deleted_with_everything_below(self):
+        text = "가나 표준규정(예시)\n제1조(목적) ① 이 규정은 기준을 정한다.\n② 삭제 <2026. 1. 1.>\n1. 삭제 <2026. 1. 1.>\n2. 삭제 <2026. 1. 1.>\n③ 삭제\n1. 남은 호\n"
+        d = xdoc(text, "XA", "SROStandard")
+        assert [u.addr for u in d.all_units if u.tomb] == ["a1_p2", "a1_p2_i1", "a1_p2_i2"]           # 호까지 모두 지워진 항만 — 남은 호가 있으면 항도 산 것이다
+        assert [u.addr for u in d.units] == ["a1", "a1_p1", "a1_p3", "a1_p3_i1"]
 
     def test_clean_strips_control_characters(self):
         assert clean("제1조\x08(목적)\u200b  이   규정") == "제1조(목적) 이 규정"
@@ -274,6 +290,26 @@ class TestTerms:
         assert [(d.label, d.how) for d in got["R1"].defs] == [("심사 대상물", "abbrev")]      # 문서의 약칭 「표준규정」 은 용어가 아니다
         assert got["XA"].defs[1].using == ("광고물",)                                          # 정의에 쓴 같은 문서의 용어
 
+    @pytest.mark.parametrize("text, want", [
+        ("회사는 상담 창구(고객을 직접 만나는 자리를 말한다. 이하 이 장에서 같다)에 안내문을 둔다. 상담 창구의 안내문은 해마다 고친다.", [("상담 창구", "chapter")]),
+        ("회사는 해마다 홍보 영상 목록(동영상의 이름과 길이를 적은 표를 말한다. 이하 같다)을 만든다. 홍보 영상 목록은 대장에 붙인다.", [("홍보 영상 목록", "doc")]),
+        ("회사(해외 지점은 제외한다. 이하 같다)는 안내문을 둔다.", []),                                  # 흔한 낱말의 범위를 고치는 것 — 용어가 아니다
+        ("상담 창구(고객을 직접 만나는 자리를 말한다. 이하 이 항에서 같다)에 안내문을 둔다.", []),       # 그 항에서만 통하는 것은 다른 조문이 쓸 수 없다
+        ("상담 창구(고객을 직접 만나는 자리(전화 상담은 뺀다)를 말하며, 이하 이 조에서 같다)에 둔다.", [("상담 창구", "article")]),
+    ])
+    def test_definition_in_brackets(self, text, want):
+        d = xdoc(f"가나 표준규정(예시)\n제1장 총칙\n제1조(안내) {text}\n", "XA", "SROStandard")
+        got = X.extract_space([d])[0][("XA", d.version)]
+        assert [(t.label, t.scope) for t in got.defs] == want
+        assert all(t.how == "definition" and d.by_addr["a1"].text[t.start:t.end] == t.label for t in got.defs)
+
+    def test_definiens(self):
+        text = "회사는 상담 창구(고객을 직접 만나는 자리를 말한다. 이하 이 장에서 같다)에 안내문(이하 \"고지문\"이라 한다)을 둔다."
+        d = xdoc(f"가나 표준규정(예시)\n제1조(안내) {text}\n", "XA", "SROStandard")
+        by = {t.label: t for t in X.extract_space([d])[0][("XA", d.version)].defs}
+        assert T.definiens(text, by["상담 창구"]) == "고객을 직접 만나는 자리"
+        assert T.definiens(text, by["고지문"]).endswith("에 안내문")
+
     def test_adopts(self, space):
         got, _ = space
         d = next(d for d in got["G1"].defs if d.label == "광고물")
@@ -331,6 +367,13 @@ class TestReqs:
         (q,) = [q for q in R.extract_reqs(d) if not q.implicit]
         assert (q.kind, q.direction, q.value, q.unit_of) == want
         assert d.by_addr["a1"].text[q.start:q.end] == q.text
+
+    @pytest.mark.parametrize("text, want", [
+        ("광고물은 6년 이상, 전자 기록은 3년 이상 보존하여야 한다.", [("Retention", 6), ("Retention", 3)]),       # 앞의 것은 뒤의 술어를 같이 쓴다
+        ("경력이 6년 이상, 교육을 40시간 이상 받은 사람으로 한다.", [])])
+    def test_listed_years(self, text, want):
+        d = xdoc("가나 표준규정(예시)\n제1조(기준) " + text + "\n", "XA", "SROStandard")
+        assert [(q.kind, q.value) for q in R.extract_reqs(d)] == want
 
     def test_dates_and_numbers_that_are_not_requirements(self):
         d = xdoc("가나 표준규정(예시)\n제1조(기준) 회사는 제3조에 따라 보고한다. <개정 2021. 3. 25.>\n"
