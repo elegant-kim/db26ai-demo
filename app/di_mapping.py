@@ -436,7 +436,7 @@ class _Mapper:
             self.events(prev, new)
         twice = f.drop_overlap()
         if twice:
-            self.skipped["규칙 추출과 중복된 LLM 추출 관계"] += twice
+            self.skipped["본문 명시와 중복된 내용 판단 관계"] += twice
         notes = [f"{_MISS[k]} {len(xs)}건: {', '.join(xs[:6])}{' …' if len(xs) > 6 else ''}" for k, xs in sorted(self.misses.items())]
         return Mapped(f, self.base, self.upto, [new.revision.key for _, new in steps], notes, dict(self.skipped))
 

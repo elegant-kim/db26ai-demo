@@ -29,10 +29,9 @@ TOO_LONG = "실행 제한 시간을 초과하여 중단되었습니다"
 _KIND_ORDER = {n: i for i, (n, _, _) in enumerate(O.NORM_CLASSES)}
 
 
-_LINKED = " AND x.active = 1 AND x.status = 'ok' AND x.rel_type <> 'partial' AND x.layer = "
-_COUNTED = (                     # 버전마다 세는 것 — 조, 조항 전부, 규칙이 추출한 관계, LLM 이 추출한 관계, 용어, 요건
+_COUNTED = (                     # 버전마다 세는 것 — 조, 조항 전부, 추출한 관계(무엇으로 추출했는지는 가르지 않는다), 용어, 요건
     ("di_clause", " AND x.tomb = 0 AND x.parent_id IS NULL AND x.kind <> 'Addendum'"), ("di_clause", " AND x.tomb = 0"),
-    ("di_link", _LINKED + "'RULE'"), ("di_link", _LINKED + "'LLM'"), ("di_term", ""), ("di_req", " AND x.active = 1"),
+    ("di_link", " AND x.active = 1 AND x.status = 'ok' AND x.rel_type <> 'partial'"), ("di_term", ""), ("di_req", " AND x.active = 1"),
 )
 
 
@@ -45,9 +44,9 @@ async def documents(conn, key: str) -> list[dict]:
               "(SELECT COUNT(*) FROM doc_chunks k WHERE k.doc_id = d.vec_doc_id) "
               "FROM di_doc d LEFT JOIN di_org o ON o.space_key = d.space_key AND o.org_key = d.owner_org WHERE d.space_key = :s ORDER BY d.doc_code, d.version_label", s=key)
     out: dict[str, dict] = {}
-    for code, version, title, kind, internal, owner, partial, pages, role, vec, tops, clauses, rule, llm, terms, reqs, chunks in rows:
+    for code, version, title, kind, internal, owner, partial, pages, role, vec, tops, clauses, links, terms, reqs, chunks in rows:
         doc = out.setdefault(code, {"code": code, "title": title, "kind": kind, "kind_label": O.label_of(kind), "internal": bool(internal), "owner": owner or "", "partial": bool(partial), "versions": []})
-        doc["versions"].append({"version": version, "role": role or "", "pages": pages, "articles": tops, "clauses": clauses, "links": rule, "links_llm": llm, "terms": terms, "reqs": reqs,
+        doc["versions"].append({"version": version, "role": role or "", "pages": pages, "articles": tops, "clauses": clauses, "links": links, "terms": terms, "reqs": reqs,
                                 "vec_doc_id": vec, "chunks": chunks})
     return sorted(out.values(), key=lambda d: (d["internal"], _KIND_ORDER.get(d["kind"], 99), d["code"]))
 
@@ -204,8 +203,8 @@ async def model(conn, sp: G.Space) -> dict:
     return {
         "version": O.tbox_version(), "rulebase": G.RULEBASE, "ready": bool(have) and ex["inferred"] == "VALID",
         "classes": [{"name": n, "label": lab, "parent": parents.get(n, ""), "count": total(n)} for n, lab in labels.items()],
-        "relations": [{"name": p.name, "label": p.label, "parent": p.parent or "", "subject": ENDS[p.name][0], "object": ENDS[p.name][1], "layer": p.layer, "layer_label": O.LAYER_LABELS[p.layer], "note": p.note, "asserted": sum(c.get(p.name, 0) for c in asserted.values()),
-                       "llm": asserted.get("LLM", Counter()).get(p.name, 0), "inferred": inferred.get(p.name, 0)} for p in O.PROPS],
+        "relations": [{"name": p.name, "label": p.label, "parent": p.parent or "", "subject": ENDS[p.name][0], "object": ENDS[p.name][1], "layer": "REL" if p.layer == "LLM" else p.layer, "layer_label": "관계" if p.layer in ("REL", "LLM") else O.LAYER_LABELS[p.layer], "note": p.note, "asserted": sum(c.get(p.name, 0) for c in asserted.values()),
+                       "inferred": inferred.get(p.name, 0)} for p in O.PROPS],
         "chains": [{"result": prop, "result_label": O.PROP[prop].label, "steps": [{"name": s, "label": O.PROP[s].label} for s in steps], "inferred": inferred.get(prop, 0)} for prop, steps, _ in O.CHAINS],
         "axioms": [{"type": "TransitiveProperty", "label": "추이적", "of": [{"name": n, "label": O.PROP[n].label} for n in O.TRANSITIVE]},
                    {"type": "SymmetricProperty", "label": "대칭", "of": [{"name": n, "label": O.PROP[n].label} for n in O.SYMMETRIC]},

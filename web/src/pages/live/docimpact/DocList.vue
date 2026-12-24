@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 문서 목록 — 버전마다 조항 · 용어 · 주요 요건 · 청크 · 추출 규칙(조항이 맺은 관계, 추출한 도구는 가르지 않는다) 수. 문서를 고르면 조 목록이, 조를 고르면 조항 상세 창이 열린다. 고른 문서는 `&doc=`. */
+/** 문서 목록 — 버전마다 조항 · 용어 · 주요 요건 · 청크 · 추출 관계 수(무엇으로 추출했는지는 가르지 않는다). 문서를 고르면 조 목록이, 조를 고르면 조항 상세 창이 열린다. 고른 문서는 `&doc=`. */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Files, ListTree } from 'lucide-vue-next'
@@ -46,7 +46,7 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
       <div v-else class="overflow-x-auto">
         <table>
           <thead>
-            <tr><th>문서</th><th>버전</th><th class="num">조항 수</th><th class="num">용어 수</th><th class="num">주요 요건 수</th><th class="num">청크 개수</th><th class="num">추출 규칙 수</th></tr>
+            <tr><th>문서</th><th>버전</th><th class="num">조항 수</th><th class="num">용어 수</th><th class="num">주요 요건 수</th><th class="num">청크 개수</th><th class="num">추출 관계 수</th></tr>
           </thead>
           <tbody v-for="g in groups" :key="g.label">
             <tr><td colspan="7" class="group">{{ g.label }}</td></tr>
@@ -54,7 +54,7 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
               <tr v-for="(v, i) in d.versions" :key="v.version" class="row" :class="{ on: picked === d.code }" @click="pick(d.code)">
                 <td><template v-if="i === 0"><button type="button" class="title">{{ d.title }}</button><span class="kind">{{ d.kind_label }}{{ d.owner ? `, ${d.owner}` : '' }}{{ d.partial ? ', 발췌' : '' }}</span></template></td>
                 <td class="nw">{{ v.version }}<span v-if="d.versions.length > 1" class="kind">{{ ROLE[v.role] ?? '' }}</span></td>
-                <td class="num">{{ n(v.clauses) }}</td><td class="num">{{ n(v.terms) }}</td><td class="num">{{ n(v.reqs) }}</td><td class="num">{{ n(v.chunks) }}</td><td class="num">{{ n(v.links + v.links_llm) }}</td>
+                <td class="num">{{ n(v.clauses) }}</td><td class="num">{{ n(v.terms) }}</td><td class="num">{{ n(v.reqs) }}</td><td class="num">{{ n(v.chunks) }}</td><td class="num">{{ n(v.links) }}</td>
               </tr>
             </template>
           </tbody>

@@ -103,7 +103,7 @@ def _cautions(row: T.GraphRow) -> list[dict]:
     if row.onto_version != O.tbox_version():
         out.append({"code": "vocabulary", "text": "온톨로지 버전 불일치 — RDF 그래프 동기화 필요"})
     if not row.llm:
-        out.append({"code": "rules_only", "text": "규칙으로 추출한 관계만 포함된 그래프 — 영향 조항 누락 가능, 미반영 의무와 수치 판정은 참고용"})
+        out.append({"code": "rules_only", "text": "본문 명시 관계만 포함된 그래프 — 영향 조항 누락 가능, 미반영 의무와 수치 판정은 참고용"})
     return out
 
 

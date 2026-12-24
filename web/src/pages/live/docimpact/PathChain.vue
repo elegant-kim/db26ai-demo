@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 영향 경로 — 내규 조항에서 변경된 외부 조항까지, 칸마다 관계와 그 근거(본문 명시 · LLM 추출 · 추론 · 조항 계층). */
+/** 영향 경로 — 내규 조항에서 변경된 외부 조항까지, 칸마다 관계와 그 근거(본문 명시 · 내용 판단 · 추론 · 조항 계층). */
 import { ArrowDown } from 'lucide-vue-next'
 import Badge from '@/components/ui/Badge.vue'
 import { BASIS_LABEL, BASIS_TONE, type PathStep } from '@/lib/docimpact'
@@ -26,7 +26,6 @@ function basis(p: PathStep): string {
         <span class="rel">{{ p.reversed ? `← ${p.rel_name}` : p.rel_name }}</span>
         <Badge :tone="BASIS_TONE[p.basis]">{{ BASIS_LABEL[p.basis] }}</Badge>
         <span v-if="!compact && p.rule" class="rule">{{ p.rule }}</span>
-        <span v-if="!compact && p.basis === 'ai' && p.share" class="rule">신뢰도 {{ Math.round(p.share * 100) }}%</span>
       </div>
       <p v-if="!compact && basis(p)" class="basis">{{ basis(p) }}</p>
       <button type="button" class="node" @click="emit('open', p.to)">{{ p.to_name }}</button>

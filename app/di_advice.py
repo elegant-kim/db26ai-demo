@@ -1437,7 +1437,7 @@ class Writer:
                 out.append({"text": f"삭제 대상 조항({r.label})을 인용한 내규의 연동 개정 필요 — {', '.join(self.book.name(u) for u in who)}.", "by": "rule"})
         for f in b.todo:
             if f.ai and f.kind in ("value", "term", "covered"):
-                out.append({"text": f"LLM 추출 관계에 근거한 판정 — {self.book.name(f.unit)}, {self.book.name(f.target, new=True)}. 두 조항의 규율 대상 동일 여부 확인 필요.",
+                out.append({"text": f"내용으로 판단한 관계에 근거한 판정 — {self.book.name(f.unit)}, {self.book.name(f.target, new=True)}. 두 조항의 규율 대상 동일 여부 확인 필요.",
                             "by": "rule"})
         for f in b.todo:
             if f.kind == "value" and f not in b.rest:

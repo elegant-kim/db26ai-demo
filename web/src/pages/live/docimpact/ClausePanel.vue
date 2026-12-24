@@ -107,7 +107,7 @@ onDeactivated(() => s.hide())                         // 페이지가 KeepAlive 
                 <tbody>
                   <tr v-for="q in c.requirements" :key="q.node">
                     <td class="nw">{{ q.unit_name.replace(/^「[^」]*」 /, '') }}</td><td>{{ q.label }}</td><td class="nw">{{ q.kind }}</td><td class="nw">{{ q.amount ? `${q.amount} ${q.direction}` : '—' }}</td>
-                    <td><div v-for="f in q.follows" :key="f.node"><button type="button" class="ref" @click="s.show(f.node)">{{ f.name }}</button><span class="mut mx-1.5">{{ f.amount || f.label }}</span><Badge :tone="f.ai ? 'warm' : 'positive'">{{ f.ai ? 'LLM 추출' : '규칙 추출' }}</Badge></div><span v-if="!q.follows.length" class="mut">—</span></td>
+                    <td><div v-for="f in q.follows" :key="f.node"><button type="button" class="ref" @click="s.show(f.node)">{{ f.name }}</button><span class="mut mx-1.5">{{ f.amount || f.label }}</span></div><span v-if="!q.follows.length" class="mut">—</span></td>
                   </tr>
                 </tbody>
               </table>

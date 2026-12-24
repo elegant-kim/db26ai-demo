@@ -34,7 +34,7 @@ const closed = (c: ChangeEvent) => shut.value[c.key] ?? twin(c)
             <p v-if="c.old_text || c.new_text" class="text"><TextDiff :before="c.old_text" :after="c.new_text" /></p>
             <div class="sub">
               <button type="button" class="ref" @click="emit('open', c.unit)">조항 상세</button>
-              <span v-if="c.note">판정 근거: {{ c.note }} <Badge v-if="c.note_ai" tone="warm">LLM 추출</Badge></span>
+              <span v-if="c.note">판정 근거: {{ c.note }}</span>
               <span v-if="c.actor.length">수범자 {{ c.actor.join(', ') }}</span>
               <span v-for="e in c.effective_for" :key="e.scope">{{ e.scope }} 시행 {{ e.date }}</span>
               <span v-if="c.not_applicable" style="color: var(--accent-warm);">당사 해당 없음 — {{ c.not_applicable }}</span>

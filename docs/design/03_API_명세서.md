@@ -201,7 +201,7 @@
 | `POST` | `/api/live/spaces/{space}/ask` | LiveAskRequest | 질의 분석 — 자연어 질문이 어느 개정 조항의 무엇을 묻는지, 어느 내규의 이름을 들었는지 LLM 이 식별. {kind, kind_label, cards[], docs[{code, title}], ms, error} | `app/routers/live.py:163` |
 | `GET` | `/api/live/spaces/{space}/clause/{node}` | — | 조항 상세 — 전문(개정 전후), 나가고 들어오는 관계와 근거, 요건, 용어 | `app/routers/live.py:265` |
 | `POST` | `/api/live/spaces/{space}/compare` | LiveCompareRequest | 질문을 방식 하나로 실행 — SSE(event: step, done, error). done = {answers[개정 조항마다 답, 조회 조항, 단계별 쿼리와 리턴 결과], text, table, run_id, elapsed_ms} | `app/routers/live.py:169` |
-| `GET` | `/api/live/spaces/{space}/docs` | — | 문서 목록 — 문서마다 종류, 소관, 버전별 조항, 관계(규칙 추출, LLM 추출), 용어, 요건, 청크 수 | `app/routers/live.py:246` |
+| `GET` | `/api/live/spaces/{space}/docs` | — | 문서 목록 — 문서마다 종류, 소관, 버전별 조항, 용어, 요건, 청크, 추출 관계 수 | `app/routers/live.py:246` |
 | `GET` | `/api/live/spaces/{space}/docs/{code}` | — | 문서 하나의 조 목록 — 조마다 참조, 피참조 관계 수와 이번 개정의 변경 | `app/routers/live.py:254` |
 | `GET` | `/api/live/spaces/{space}/graph` | — | RDF 그래프의 상태 — 그래프별 트리플 수, 추론 상태, 생성 문장, SPARQL 예시 | `app/routers/live.py:288` |
 | `POST` | `/api/live/spaces/{space}/graph/sparql` | LiveSparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200건, 60초까지) — 결과와 names(내부 이름의 조항 이름). 문장 오류와 시간 초과는 200 에 ok: false | `app/routers/live.py:305` |

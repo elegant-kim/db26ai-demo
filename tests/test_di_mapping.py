@@ -180,7 +180,7 @@ class TestLayers:
 
     def test_the_rule_wins_when_both_found_it(self):
         m = M.to_facts(add_ref(pair(), "G", "a2", M.Ref("basedOn", "K", "a3_p1", "LLM")))
-        assert not m.facts.counts()["LLM"] and m.skipped["규칙 추출과 중복된 LLM 추출 관계"] == 1
+        assert not m.facts.counts()["LLM"] and m.skipped["본문 명시와 중복된 내용 판단 관계"] == 1
         assert not G.overlaps(m.facts.layers())
 
     def test_a_duty_read_by_the_llm_keeps_its_skeleton_in_the_llm_layer(self):

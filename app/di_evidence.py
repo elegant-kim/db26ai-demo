@@ -171,6 +171,6 @@ def steps(ran: Sequence[dict], rows: dict[str, list[tuple]], result: E.Result, m
         {"key": "graph", "label": "SPARQL 실행", "ms": gather_ms, "detail": f"{len(ran)}건을 {workers}개 세션에서 병렬 실행, {sum(q['count'] for q in ran):,}행 리턴", "how": HOW["graph"], "queries": used,
          "all": [{"key": q["key"], "title": q["title"], "ms": q["elapsed_ms"], "count": q["count"]} for q in ran]},
         {"key": "path", "label": "영향 경로 탐색", "ms": analyze_ms, "how": HOW["path"],
-         "detail": f"영향 조항 {len(reached)}건" + (f" — {', '.join(f'{h}단계 {n}건' for h, n in sorted(hops.items()))}" if hops else "") + f", LLM 추출 관계 경유 {sum(bool(r.get('ai')) for r in reached.values())}건"},
+         "detail": f"영향 조항 {len(reached)}건" + (f" — {', '.join(f'{h}단계 {n}건' for h, n in sorted(hops.items()))}" if hops else "") + f", 내용으로 판단한 관계 경유 {sum(bool(r.get('ai')) for r in reached.values())}건"},
         {"key": "judge", "label": "조치 판정", "ms": 0, "how": HOW["judge"], "detail": ", ".join(f"{lab} {done[a]}건" for a, lab in E.ACTIONS.items() if done[a]) or "해당 조항 없음"},
     ]

@@ -27,7 +27,7 @@ REL_NAMES = {
     "dependsOnDefinition": "용어 정의 참조", "cites": "인용", "inheritsContent": "내용 의존 상속", "inheritsDefinition": "정의 의존 상속", "inheritsCite": "인용 상속",
     "usesTerm": "용어 사용", "adoptsTerm": "용어 대응", P.DOWN: "하위 조항",
 }
-BASIS_NAMES = {"text": "본문 명시", "ai": "LLM 추출", "inferred": "추론", "structure": "조항 계층"}
+BASIS_NAMES = {"text": "본문 명시", "ai": "내용 판단", "inferred": "추론", "structure": "조항 계층"}
 # 검사(`di_advice.check` …)에 걸린 것의 종류 — 화면의 꼬리표
 ISSUE_NAMES = {
     "lost": "현행 문구 누락", "cite": "인용 오류", "habit": "인용 방식", "source": "근거 조항 미기재", "number": "근거 없는 수치", "value": "기준 수치 미충족", "broken": "문장 오류",
@@ -155,7 +155,7 @@ def view(result: E.Result, book: Book) -> dict:
         "type": c.type, "type_label": CHANGE_TYPES[c.type], "aspects": [O.label_of(a) for a in c.aspects], "revision": c.revision, "source": c.source,
         "source_name": name(c.source, title=True), "old_text": t.old_text if (t := book.changes.get(c.key)) else "", "new_text": t.new_text if t else "",
         "effective": c.effective, "effective_for": [{"scope": who(k), "date": v} for k, v in c.effective_for.items()], "actor": [who(r) for r in c.actor],
-        "not_applicable": c.not_applicable, "note": note_text(t.note) if t else "", "note_ai": bool(t) and t.layer == "LLM", "reach": len(result.reach.get(c.key, ())),
+        "not_applicable": c.not_applicable, "note": note_text(t.note) if t else "", "reach": len(result.reach.get(c.key, ())),
         "items": touched.get(c.key, 0),
     } for c in result.changes]
     gaps = [{

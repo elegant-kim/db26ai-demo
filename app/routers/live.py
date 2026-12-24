@@ -244,7 +244,7 @@ async def live_report(space: str):
 # ── 문서 · 온톨로지 · RDF 그래프 ─────────────────────────────────────────────
 @router.get("/spaces/{space}/docs")
 async def live_docs(space: str):
-    """문서 목록 — 문서마다 종류, 소관, 버전별 조항, 관계(규칙 추출, LLM 추출), 용어, 요건, 청크 수"""
+    """문서 목록 — 문서마다 종류, 소관, 버전별 조항, 용어, 요건, 청크, 추출 관계 수"""
     async def docs(pool):
         return {"docs": await _in_space(pool, space, di_docs.documents)}
     return await _run(docs)

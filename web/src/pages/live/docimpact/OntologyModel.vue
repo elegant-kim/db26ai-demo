@@ -50,7 +50,7 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <Card class="lg:col-span-8 min-w-0" title="클래스와 프로퍼티" :icon="Network">
         <template #actions>
-          <span class="key"><i class="solid"></i>적재</span><span class="key"><i class="dash"></i>추론</span>
+          <span class="key">숫자: 인스턴스 수, 트리플 수</span><span class="key"><i class="solid"></i>적재</span><span class="key"><i class="dash"></i>추론</span>
         </template>
         <OntologyDiagram :model="model" :selected="selected" @select="(v: string) => (selected = v)" />
       </Card>
@@ -69,13 +69,13 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
           </table>
         </template>
         <template v-else-if="rel">
-          <div class="flex items-center gap-2"><h3>{{ rel.label }}</h3><Badge :tone="rel.layer === 'INF' ? 'info' : rel.layer === 'LLM' ? 'warm' : 'default'">{{ rel.layer_label }}</Badge></div>
+          <div class="flex items-center gap-2"><h3>{{ rel.label }}</h3><Badge :tone="rel.layer === 'INF' ? 'info' : 'default'">{{ rel.layer_label }}</Badge></div>
           <code>:{{ rel.name }}</code>
           <dl>
             <dt>주어 → 목적어</dt><dd>{{ end(rel.subject) }} → {{ end(rel.object) }}</dd>
             <template v-if="rel.note"><dt>정의</dt><dd>{{ rel.note }}</dd></template>
             <template v-if="rel.parent"><dt>상위 프로퍼티</dt><dd><button type="button" class="ref" @click="selected = rel!.parent">{{ rels[rel.parent]?.label }}</button></dd></template>
-            <dt>적재</dt><dd>{{ n(rel.asserted) }}<template v-if="rel.llm"> (LLM 추출 {{ fmtNum(rel.llm) }})</template></dd>
+            <dt>적재</dt><dd>{{ n(rel.asserted) }}</dd>
             <dt>추론</dt><dd>{{ n(rel.inferred) }}</dd>
           </dl>
           <template v-if="chainsOf(rel.name).length"><h4>프로퍼티 체인</h4><p v-for="(c, i) in chainsOf(rel.name)" :key="i" class="chain">{{ c.steps.map((x) => x.label).join(' ∘ ') }}</p></template>
@@ -83,7 +83,7 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
             <h4>하위 프로퍼티</h4>
             <table>
               <tbody>
-                <tr v-for="r in below(rel.name)" :key="r.name" @click="selected = r.name"><td :style="{ paddingLeft: `${depth(r, rel.name) * 14}px` }"><button type="button" class="ref">{{ r.label }}</button></td><td class="to">{{ r.layer === 'INF' ? '추론' : r.layer === 'LLM' ? 'LLM 추출' : '적재' }}</td><td class="num">{{ n(r.asserted + r.inferred) }}</td></tr>
+                <tr v-for="r in below(rel.name)" :key="r.name" @click="selected = r.name"><td :style="{ paddingLeft: `${depth(r, rel.name) * 14}px` }"><button type="button" class="ref">{{ r.label }}</button></td><td class="to">{{ r.layer === 'INF' ? '추론' : '적재' }}</td><td class="num">{{ n(r.asserted + r.inferred) }}</td></tr>
               </tbody>
             </table>
           </template>
@@ -109,10 +109,10 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
       <template #actions><Segmented size="sm" :options="[{ value: 'all', label: '전체' }, { value: 'asserted', label: '적재' }, { value: 'inferred', label: '추론' }]" :model-value="source" @update:model-value="(v: string) => (source = v as Source)" /></template>
       <div class="scroll">
         <table class="props">
-          <thead><tr><th>프로퍼티</th><th>이름</th><th>주어 → 목적어</th><th>구분</th><th>정의</th><th class="num">적재</th><th class="num">LLM 추출</th><th class="num">추론</th></tr></thead>
+          <thead><tr><th>프로퍼티</th><th>이름</th><th>주어 → 목적어</th><th>구분</th><th>정의</th><th class="num">적재</th><th class="num">추론</th></tr></thead>
           <tbody>
             <tr v-for="r in listed" :key="r.name" :class="{ on: selected === r.name }" @click="selected = r.name">
-              <td class="nw" :style="{ paddingLeft: `${10 + depth(r) * 16}px` }">{{ r.label }}</td><td><code>:{{ r.name }}</code></td><td class="nw to">{{ end(r.subject) }} → {{ end(r.object) }}</td><td class="nw">{{ r.layer_label }}</td><td class="to">{{ r.note }}</td><td class="num">{{ n(r.asserted) }}</td><td class="num">{{ n(r.llm) }}</td><td class="num">{{ n(r.inferred) }}</td>
+              <td class="nw" :style="{ paddingLeft: `${10 + depth(r) * 16}px` }">{{ r.label }}</td><td><code>:{{ r.name }}</code></td><td class="nw to">{{ end(r.subject) }} → {{ end(r.object) }}</td><td class="nw">{{ r.layer_label }}</td><td class="to">{{ r.note }}</td><td class="num">{{ n(r.asserted) }}</td><td class="num">{{ n(r.inferred) }}</td>
             </tr>
           </tbody>
         </table>

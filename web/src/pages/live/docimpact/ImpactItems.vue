@@ -61,7 +61,7 @@ const paths = ref<Record<string, boolean>>({})
 
       <h4>사유</h4>
       <div v-for="(f, i) in item.findings" :key="`${item.node}${i}`" class="finding">
-        <div class="flex flex-wrap items-center gap-2"><Badge :tone="ACTION_TONE[f.action]">{{ f.kind_label }}</Badge><button type="button" class="unit" @click="emit('open', f.unit)">{{ f.name }}</button><Badge v-if="f.ai" tone="warm">LLM 추출 관계 경유</Badge></div>
+        <div class="flex flex-wrap items-center gap-2"><Badge :tone="ACTION_TONE[f.action]">{{ f.kind_label }}</Badge><button type="button" class="unit" @click="emit('open', f.unit)">{{ f.name }}</button><Badge v-if="f.ai" tone="warm">내용 판단 관계 경유</Badge></div>
         <p>{{ f.why }}</p>
         <template v-if="f.path.length">
           <button type="button" class="toggle" :aria-expanded="paths[item.node + i] ?? i === 0" @click="paths[item.node + i] = !(paths[item.node + i] ?? i === 0)">영향 경로 {{ f.path.length }}단계 {{ (paths[item.node + i] ?? i === 0) ? '접기' : '보기' }}</button>

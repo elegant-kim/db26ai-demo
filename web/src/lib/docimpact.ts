@@ -93,7 +93,7 @@ export interface Item {
 }
 export interface ChangeEvent {
   key: string; unit: string; name: string; old_name: string; title: string; type: string; type_label: string; aspects: string[]; revision: string; source: string; source_name: string
-  old_text: string; new_text: string; effective: string; effective_for: { scope: string; date: string }[]; actor: string[]; not_applicable: string; note: string; note_ai: boolean
+  old_text: string; new_text: string; effective: string; effective_for: { scope: string; date: string }[]; actor: string[]; not_applicable: string; note: string
   reach: number; items: number
 }
 export interface Place { node: string; name: string; unit: string; unit_name: string; score: number; reasons: { code: string; unit: string; unit_name: string; text: string }[] }
@@ -121,7 +121,7 @@ export interface DraftSet { items: Record<string, Draft>; ripples: { lower_unit:
 export interface ImpactResponse { run: RunHead | null; view: ImpactView | null; outdated?: boolean; advice: DraftSet | null; advice_run: (RunHead & { outdated: boolean }) | null }
 
 // ── 문서 · 온톨로지 · 그래프 ─────────────────────────────────────────────────
-export interface DocVersion { version: string; role: string; pages: number | null; articles: number; clauses: number; links: number; links_llm: number; terms: number; reqs: number; vec_doc_id: number | null; chunks: number }
+export interface DocVersion { version: string; role: string; pages: number | null; articles: number; clauses: number; links: number; terms: number; reqs: number; vec_doc_id: number | null; chunks: number }
 export interface DocRow { code: string; title: string; kind: string; kind_label: string; internal: boolean; owner: string; partial: boolean; versions: DocVersion[] }
 export interface DocDetail {
   code: string; title: string; kind_label: string; internal: boolean; owner: string; version: string; revised: string
@@ -136,7 +136,7 @@ export interface ClauseDetail {
   terms: { label: string; node: string; name: string }[]; defines: { label: string; matches: { label: string; node: string; name: string }[]; uses: { label: string; node: string; name: string }[] }[]
 }
 export interface OntoClass { name: string; label: string; parent: string; count: number }
-export interface OntoRelation { name: string; label: string; parent: string; subject: string; object: string; layer: string; layer_label: string; note: string; asserted: number; llm: number; inferred: number }
+export interface OntoRelation { name: string; label: string; parent: string; subject: string; object: string; layer: string; layer_label: string; note: string; asserted: number; inferred: number }
 export interface Ontology {
   version: string; rulebase: string; ready: boolean; classes: OntoClass[]; relations: OntoRelation[]
   chains: { result: string; result_label: string; steps: { name: string; label: string }[]; inferred: number }[]
@@ -198,7 +198,7 @@ type Tone = 'default' | 'primary' | 'positive' | 'negative' | 'warm' | 'info' | 
 export const ACTION_TONE: Record<string, Tone> = { revise: 'negative', add: 'primary', review: 'warm', follow: 'info', refer: 'default', keep: 'positive' }
 export const PICK_TONE: Record<Pick['action'], Tone> = { fix: 'negative', check: 'info' }
 export const CHANGE_TONE: Record<string, Tone> = { 신설: 'positive', 개정: 'warm', 삭제: 'negative', '번호 변경': 'info' }
-export const BASIS_LABEL: Record<Basis, string> = { text: '본문 명시', ai: 'LLM 추출', inferred: '추론', structure: '조항 계층' }
+export const BASIS_LABEL: Record<Basis, string> = { text: '본문 명시', ai: '내용 판단', inferred: '추론', structure: '조항 계층' }
 export const BASIS_TONE: Record<Basis, Tone> = { text: 'positive', ai: 'warm', inferred: 'info', structure: 'default' }
 
 /** 「2026-12-23T10:58:46Z」 · Oracle 의 UTC 글 → 현지 시각. 시간대가 없으면 UTC 로 본다 */
