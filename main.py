@@ -1,8 +1,11 @@
 import asyncio
+import os
 from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -26,6 +29,22 @@ from app.vector_search import init_vector_tables, warm_embedding_pool
 app = FastAPI(title="Oracle AI Database 26ai 데모")
 # 오류문에 실린 API 키(provider=google 의 `?key=`)를 응답에서 가린다 — 2026-11-28 실측 누출, app/redact.py
 app.add_middleware(RedactSecretsMiddleware)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(request, exc: RequestValidationError):
+    """요청 모델 검사 실패(422)도 앱의 오류 모양 `{success: false, error}` 로 답한다 — 화면이 한 가지 모양만 읽게.
+
+    FastAPI 기본은 `{detail: [...]}` 뿐이라 화면에 배열이 그대로 보였다. `detail` 은 그대로 두어 옛 읽기도 깨지지 않는다.
+    """
+    parts = []
+    for err in exc.errors():
+        where = ".".join(str(x) for x in err.get("loc", []) if x != "body")
+        parts.append(f"{where}: {err.get('msg', '')}" if where else str(err.get("msg", "")))
+    detail = jsonable_encoder(exc.errors(), custom_encoder={bytes: lambda b: b.decode("utf-8", "replace")})
+    for item in detail:
+        item.pop("ctx", None)   # ctx 에는 직렬화되지 않는 예외 객체가 들어오기도 한다
+    return JSONResponse(status_code=422, content={"success": False, "error": "입력값이 올바르지 않습니다 — " + " · ".join(parts), "detail": detail})
 
 # ── 프론트 서빙 (Phase 6-1, 2026-09-05 — 레거시 3파일 삭제, SPA 단일 서빙) ──
 #   /api/*   → 라우터 (아래 include_router — 가장 먼저 매칭)
@@ -83,6 +102,11 @@ async def startup():
                     print("✓ Vector Search 테이블이 초기화되었습니다.")
                 except Exception as e:
                     print(f"⚠ Vector Search 테이블 초기화 실패 (무시됨): {e}")
+                if os.getenv("WARM_POOL", "on").lower() == "off":
+                    # 확인용으로 따로 띄운 서버는 예열을 끈다 — 같은 DB 에 서버가 둘이면 커넥션마다 임베딩 모델을 올리다
+                    # PGA 한도(ORA-04036)에 걸린다(개발노하우 3.4). 끄면 그 서버의 첫 벡터 질의가 접속마다 수 초 느리다.
+                    print("· 커넥션 풀 워밍 생략: WARM_POOL=off")
+                    return
                 set_warming(met)
                 try:
                     r = await warm_embedding_pool(pool)

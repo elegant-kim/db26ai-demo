@@ -854,3 +854,38 @@ class TestProductivityUnits:
         assert text == 'event: step\ndata: {"no": 1}\n\nevent: progress\ndata: {"p": 50}\n\nevent: done\ndata: {"ok": true}\n\n'
         text = asyncio.run(collect(bad))
         assert text.startswith('event: step\n') and 'event: error\ndata: {"message": "ORA-00001: 실패\\n둘째 줄"}' in text and "event: done" not in text
+
+
+class TestSqlSafe:
+    """SQL 에 문자열로 끼우는 이름의 검사(app/sqlsafe.py) — bind 를 못 쓰는 자리의 관문."""
+
+    def test_식별자는_대문자로_돌려주고_나머지는_거부한다(self):
+        from app.sqlsafe import ident
+        assert ident("customers_dv") == "CUSTOMERS_DV" and ident(" Sys$x#1 ") == "SYS$X#1"
+        for bad in ["", None, "1abc", "a b", "a;drop table t", "a'--", 'a"b', "a.b", "가나다", "a" * 129, "x) UNION SELECT"]:
+            with pytest.raises(ValueError):
+                ident(bad)
+
+    def test_목록에_있는_이름만_받는다(self):
+        from app.sqlsafe import one_of
+        assert one_of("customers_dv", ["CUSTOMERS_DV", "ORDERS_DV"]) == "CUSTOMERS_DV"
+        with pytest.raises(ValueError):
+            one_of("user_tables", ["CUSTOMERS_DV"])
+
+    def test_리터럴은_따옴표를_겹친다(self):
+        from app.sqlsafe import literal
+        assert literal("it's") == "it''s" and literal(None) == ""
+
+
+class TestValidationErrorShape:
+    """요청 모델 검사 실패(422)도 `{success: false, error}` 모양이다 — 화면이 배열을 그대로 보이지 않게."""
+
+    def test_422_는_앱의_오류_모양이다(self):
+        from fastapi.testclient import TestClient
+
+        import main
+        c = TestClient(main.app)   # lifespan 을 돌리지 않는다 — DB 에 붙지 않는다
+        r = c.post("/api/productivity/lockfree", json={"balance": 0})
+        assert r.status_code == 422, r.text
+        d = r.json()
+        assert d["success"] is False and "balance" in d["error"] and isinstance(d["detail"], list), d
