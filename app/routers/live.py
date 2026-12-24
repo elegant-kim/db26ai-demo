@@ -62,6 +62,7 @@ class LiveCompareRequest(BaseModel):
     method: str = "nlp"                  # nlp · vector · ontology
     cards: list[str] = []                # 개정된 외부 조항(그래프의 이름)
     kind: str = "fix"                    # 질의 분석이 정한 질문의 종류
+    docs: list[str] = []                 # 대상 내규(문서 코드) — 비우면 내규 전체
     near_run: int | None = None          # 온톨로지 — 검토 후보를 가져올 벡터 방식의 실행 번호
 
 
@@ -160,7 +161,7 @@ async def live_space(space: str):
 
 @router.post("/spaces/{space}/ask")
 async def live_ask(space: str, req: LiveAskRequest):
-    """질의 분석 — 자연어 질문이 어느 개정 조항의 무엇을 묻는지 LLM 이 식별. {kind, kind_label, cards[], ms, error}"""
+    """질의 분석 — 자연어 질문이 어느 개정 조항의 무엇을 묻는지, 어느 내규의 이름을 들었는지 LLM 이 식별. {kind, kind_label, cards[], docs[{code, title}], ms, error}"""
     return await _run(di_live.ask, space, req.question)
 
 
@@ -170,7 +171,7 @@ async def live_compare(space: str, req: LiveCompareRequest):
     pool = await get_pool()
     if pool is None:
         return _fail(503, NO_DB)
-    return _stream(lambda tell: di_live.compare(pool, space, method=req.method, question=req.question, cards=req.cards, kind=req.kind, near_run=req.near_run, tell=tell))
+    return _stream(lambda tell: di_live.compare(pool, space, method=req.method, question=req.question, cards=req.cards, kind=req.kind, docs=req.docs, near_run=req.near_run, tell=tell))
 
 
 @router.get("/spaces/{space}/runs")

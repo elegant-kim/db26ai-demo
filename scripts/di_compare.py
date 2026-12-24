@@ -21,13 +21,14 @@ import json
 import sys
 import time
 import tomllib
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import di_advice as V  # noqa: E402
 from app import di_analyze as A  # noqa: E402
+from app import di_ask as K  # noqa: E402
 from app import di_compare as C  # noqa: E402
 from app import di_compare_score as S  # noqa: E402
 from app import di_nlsql as N  # noqa: E402
@@ -76,6 +77,8 @@ async def main() -> int:
     t0 = time.time()
     try:
         async with ChatPool(args.parallel, {"temperature": 0, "max_tokens": 12000}, call_timeout_ms=LLM_TIMEOUT_MS) as chat:
+            gist = await K.gists(cards, chat.ask) if {C.NLP, C.VECTOR} & set(args.methods) else {}
+            cards = [replace(c, gist=gist.get(c.node, "")) for c in cards]
             tool = N.NlSql(args.space, owner, chat.ask, only_one, nodes)
             makers = {C.NLP: lambda c: C.nlp(c, book, chat.ask, tool, question=args.question), C.VECTOR: lambda c: C.vector(c, book, chat.ask, find, question=args.question)}
             todo = [(k, i, c) for k in makers if k in args.methods for i in range(args.runs) for c in cards]

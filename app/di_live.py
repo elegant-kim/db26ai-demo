@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app import di_advice as V
 from app import di_analyze as A
@@ -37,6 +37,7 @@ from app import di_vector as Z
 from app.database import connect_standalone
 from app.di_book import Book
 from app.llm_client import ChatPool
+from app.redact import redact
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ SECOND_AFTER = (8, 25)          # 초. 낮은 강도의 질문은 1~3초, 나머
 FINDS = 3                        # 한꺼번에 실행할 벡터 검색과 생성된 SQL 의 수 — 풀(5개)을 다 쥐지 않는다
 SQL_TIMEOUT_MS = 60_000          # 앱이 쓰지 않은 문장(LLM 이 만든 SQL, 화면에서 입력한 SPARQL)의 실행 제한
 QUESTION_MAX = 400
+FOCUS = "질문에 지정된 내규의 조항만 결과에 포함"
 Tell = Callable[[dict], None]
 
 
@@ -65,6 +67,7 @@ class Context:
     where: Z.Locator
     depth: int                                 # 조항 사이의 경로를 따라갈 걸음 수(그래프에서 잰 값)
     tag: tuple = field(default=())
+    gisting: asyncio.Task | None = None        # 개정 조항의 요지를 만드는 작업
 
     @property
     def revisions(self) -> set[str]:
@@ -123,6 +126,29 @@ async def context(pool, key: str) -> Context:
         return got
 
 
+async def _make_gists(cards: Sequence[C.Card]) -> dict[str, str]:
+    try:
+        async with ChatPool(10, LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:       # 질문 다섯 + 늦을 때 하나씩 더. 접속은 쓸 때만 열린다
+            return await K.gists(cards, chat.ask)
+    except Exception as e:      # 요지 없이도 질의 분석은 된다 — 조항의 글만 보고 고른다
+        logger.warning("[live] 개정 조항의 요지를 만들지 못했다: %s", redact(str(e))[:300])
+        return {}
+
+
+async def _briefed(c: Context) -> list[C.Card]:
+    """개정 조항들 — 요지를 붙여서. 요지는 질의 분석과, 자연어와 벡터 방식의 LLM 이 함께 읽는다."""
+    gist = await asyncio.shield(_gists(c))                         # 이 요청이 끊겨도 만들던 것은 끝까지 만든다
+    return [replace(x, gist=gist.get(x.node, "")) for x in c.cards]
+
+
+def _gists(c: Context) -> asyncio.Task:
+    """개정 조항마다의 요지를 한 번만 만든다(LLM, 10초 안팎) — 첫 화면이 미리 시작하고 질의 분석이 기다린다. 만들지 못했으면 다음에 다시 만든다."""
+    old = c.gisting
+    if old is None or old.done() and (old.cancelled() or not old.result()):
+        c.gisting = asyncio.create_task(_make_gists(c.cards))
+    return c.gisting
+
+
 async def names(pool, key: str, nodes: Iterable[str]) -> dict[str, str]:
     """트리플과 SPARQL 의 결과에 함께 보일 이름. 그래프가 준비되지 않은 문서 세트면 빈 것 — 결과는 그대로 보인다."""
     try:
@@ -133,8 +159,8 @@ async def names(pool, key: str, nodes: Iterable[str]) -> dict[str, str]:
     return X.names(c.book, c.result.changes, nodes)
 
 
-def _pick(c: Context, nodes: Sequence[str]) -> list[C.Card]:
-    chosen = [x for x in c.cards if x.node in set(nodes)]
+def _pick(cards: Iterable[C.Card], nodes: Sequence[str]) -> list[C.Card]:
+    chosen = [x for x in cards if x.node in set(nodes)]
     if not chosen:
         raise LiveError("분석할 개정 조항을 선택하세요")
     return chosen
@@ -159,6 +185,7 @@ async def space(pool, key: str) -> dict:
         c = await context(pool, key)
     except LiveError as e:
         return {**out, "ready": False, "reason": str(e), "cautions": [], "revisions": [], "cards": [], "methods": C.METHODS}
+    _gists(c)
     v = W.view(c.result, c.book)
     return {**out, "ready": True, "reason": "", "cautions": v["cautions"], "revisions": v["revisions"], "cards": [_card(x, c.book) for x in c.cards], "methods": C.METHODS, "articles": len(Z.tops_of(c.book))}
 
@@ -173,25 +200,51 @@ def _question(text: str) -> str:
     return text
 
 
+def _doc_names(docs: Iterable[str], book: Book) -> list[dict]:
+    return [{"code": d, "title": book.docs[d].title} for d in docs]
+
+
 async def ask(pool, key: str, question: str) -> dict:
     question = _question(question)
     c = await context(pool, key)
-    async with ChatPool(4, LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:
-        got = await K.understand(question, c.cards, chat.ask)
-    return got.view()
+    cards = await _briefed(c)
+    rules = {d.code: d.title for d in sorted(c.book.docs.values(), key=lambda d: d.code) if d.internal}
+    async with ChatPool(10, LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:
+        got = await K.understand(question, cards, chat.ask, rules)
+    return {**got.view(), "docs": _doc_names(got.docs, c.book)}
 
 
-async def compare(pool, key: str, *, method: str, question: str, cards: Sequence[str], kind: str = "fix", near_run: int | None = None, tell: Tell | None = None) -> dict:
-    """질문을 방식 하나로. 개정 조항이 여럿이면 조항마다 함께 돌린다."""
+def _focus(answer: C.Answer, docs: set[str], book: Book) -> C.Answer:
+    """대상 내규의 조항만 남긴 답. 조회된 조항(found)과 앞의 단계는 실행한 그대로 두고, 무엇을 걸렀는지를 단계로 남긴다."""
+    if docs:
+        kept = [p for p in answer.picks if book.unit(p.node).doc in docs]
+        answer.steps = [*answer.steps, {"key": "focus", "label": "대상 내규 필터", "ms": 0, "detail": f"선정 조항 {len(answer.picks)}건 중 {len(kept)}건", "how": FOCUS}]
+        answer.picks, answer.near = kept, [p for p in answer.near if book.unit(p.node).doc in docs]
+    return answer
+
+
+def _group(group: dict | None, docs: set[str], book: Book) -> dict | None:
+    """정답표도 대상 내규의 조항만 — 세 방식에 같은 잣대를 쓴다."""
+    if not group or not docs:
+        return group
+    here = lambda n: book.unit(f"d:{n}").doc in docs      # noqa: E731
+    return {**group, **{k: {n: x for n, x in group.get(k, {}).items() if here(n)} for k in (C.FIX, C.CHECK)}, "ok": {"nodes": [n for n in group.get("ok", {}).get("nodes", []) if here(n)]}}
+
+
+async def compare(pool, key: str, *, method: str, question: str, cards: Sequence[str], kind: str = "fix", docs: Sequence[str] = (), near_run: int | None = None, tell: Tell | None = None) -> dict:
+    """질문을 방식 하나로. 개정 조항이 여럿이면 조항마다 함께 돌린다. docs = 대상 내규(비우면 내규 전체) — 세 방식의 답과 정답 대조를 그 내규로 좁힌다."""
     if method not in C.METHODS:
         raise LiveError(f"지원하지 않는 방식입니다: {method}")
     question, kind = _question(question), kind if kind in K.KINDS else "fix"
     c, t0 = await context(pool, key), time.time()
-    chosen, table, text = _pick(c, cards), None, ""
-    told = lambda card: (lambda d: tell({"card": card.node, **d})) if tell else None      # noqa: E731
+    chosen, table, text = _pick(c.cards, cards), None, ""
+    only = {d for d in docs if d in c.book.docs and c.book.docs[d].internal}
+    seen = lambda d: {**d, "picks": [p for p in d["picks"] if c.book.unit(p["node"]).doc in only]} if only and d.get("picks") else d      # noqa: E731
+    told = lambda card: (lambda d: tell({"card": card.node, **seen(d)})) if tell else None      # noqa: E731
     if method == C.ONTOLOGY:
-        answers, text, table = await _ontology(pool, key, c, chosen, kind, near_run, tell)
+        answers, text, table = await _ontology(pool, key, c, chosen, kind, only, near_run, tell)
     else:
+        chosen = _pick(await _briefed(c), cards)
         async with ChatPool(max(8, 3 * len(chosen)), LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:       # 연관 조항의 판정은 개정 대상마다 하나 — 접속은 쓸 때만 열린다
             gate = asyncio.Semaphore(FINDS)
             if method == C.NLP:
@@ -208,13 +261,14 @@ async def compare(pool, key: str, *, method: str, question: str, cards: Sequence
                         return await Z.search(conn, key, queries, c.where)
 
                 answers = list(await asyncio.gather(*(C.vector(x, c.book, chat.ask, find, question=question, tell=told(x)) for x in chosen)))
+        answers = [_focus(a, only, c.book) for a in answers]
     ms, failed = int((time.time() - t0) * 1000), sum(bool(a.error) for a in answers)
     async with pool.acquire() as conn:
         truth = await J.truth(conn, key)
         groups = S.groups(truth) if truth else {}
-        views = [{**C.view(a, x, c.book), "score": J.score(a, groups.get(x.node))} for a, x in zip(answers, chosen, strict=True)]
+        views = [{**C.view(a, x, c.book), "score": J.score(a, _group(groups.get(x.node), only, c.book))} for a, x in zip(answers, chosen, strict=True)]
         listed = {n for a in views if a["score"] for k in ("fix", "check", "wrong", "missed_fix", "missed_check") for n in a["score"][k]}       # 정답표에만 있는 조항도 화면이 이름으로 보인다
-        out = {"question": question, "kind": kind, "kind_label": K.KINDS[kind], "method": method, "method_label": C.METHODS[method], "cards": [x.node for x in chosen], "text": text, "table": table,
+        out = {"question": question, "kind": kind, "kind_label": K.KINDS[kind], "method": method, "method_label": C.METHODS[method], "cards": [x.node for x in chosen], "docs": _doc_names(sorted(only), c.book), "text": text, "table": table,
                "answers": views, "names": {n: {"name": c.book.name(n), "title": c.book.unit(n).title} for n in sorted(listed) if n in c.book.units}, "calls": sum(a.calls for a in answers), "elapsed_ms": ms}
         status = "ERROR" if failed == len(answers) and not any(a.picks for a in answers) else "PARTIAL" if failed else "OK"
         run_id = await R.save(conn, key, R.COMPARE, out, method=method, question=question, subject=out["cards"], status=status, elapsed_ms=ms, graph_built_at=c.row.built_at)
@@ -222,7 +276,7 @@ async def compare(pool, key: str, *, method: str, question: str, cards: Sequence
     return {**out, "run_id": run_id, "status": status}
 
 
-async def _ontology(pool, key: str, c: Context, chosen: list[C.Card], kind: str, near_run: int | None, tell: Tell | None) -> tuple[list[C.Answer], str, dict | None]:
+async def _ontology(pool, key: str, c: Context, chosen: list[C.Card], kind: str, docs: set[str], near_run: int | None, tell: Tell | None) -> tuple[list[C.Answer], str, dict | None]:
     mine = {k for x in chosen for k in x.changes}
     sp = Y.space_of(c.row)
     extra = D.extra([x for x in c.result.changes if x.key in mine], sp.iri, c.depth)
@@ -243,9 +297,10 @@ async def _ontology(pool, key: str, c: Context, chosen: list[C.Card], kind: str,
     near = {a["card"]: C.Answer(C.VECTOR, a["card"], [C.Pick(p["node"], p["action"], p["why"], p["change"], similarity=p["similarity"]) for p in a["picks"]])
             for a in (looked.payload["answers"] if looked and looked.method == C.VECTOR else [])}
     shared = m.elapsed_ms + analyze_ms
-    answers = [C.ontology(x, result, m.book, advices, near.get(x.node), shared_ms=shared,
-                          steps=D.steps(m.queries, m.answers.rows, result, set(x.changes), m.book, gather_ms=m.elapsed_ms, analyze_ms=analyze_ms, workers=A.WORKERS, kind=kind)) for x in chosen]
-    text, table = K.compose(kind, chosen, answers, result, m.book, m.answers.rows.get(D.AFTER, []))
+    answers = [_focus(C.ontology(x, result, m.book, advices, near.get(x.node), shared_ms=shared,
+                                 steps=D.steps(m.queries, m.answers.rows, result, set(x.changes), m.book, gather_ms=m.elapsed_ms, analyze_ms=analyze_ms, workers=A.WORKERS, kind=kind)), docs, m.book)
+               for x in chosen]
+    text, table = K.compose(kind, chosen, answers, result, m.book, m.answers.rows.get(D.AFTER, []), sorted(docs))
     if tell:
         for x, a in zip(chosen, answers, strict=True):
             for s in a.steps:

@@ -21,6 +21,7 @@ const line = computed(() => props.pick.path.map((p) => ({ rel: p.rel_name, to: p
       <span v-if="method === 'vector' && pick.rank" class="rank">{{ pick.rank }}위 · {{ pick.similarity?.toFixed(3) }}</span>
     </div>
     <p v-if="pick.why" class="why">{{ pick.why }}</p>
+    <p v-if="pick.via_name" class="why">선행 개정 조항과 연결 — {{ pick.via_name }}</p>
     <div v-if="pick.change" class="change">
       <span>개정 내용</span>{{ pick.change }}
       <button v-if="pick.draft" type="button" :aria-expanded="text" @click="text = !text">{{ text ? '개정안 닫기' : '개정안' }}</button>

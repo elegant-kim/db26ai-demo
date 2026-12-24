@@ -5,7 +5,7 @@ import { errorMessage } from '@/lib/api'
 import { fmtMs } from '@/lib/format'
 import {
   METHOD_IDS, askQuestion, getClause, getImpact, getRun, getRuns, getSpace, pinRun, runImpact, spaceUrl,
-  type AskKind, type Asked, type ClauseDetail, type CompareResult, type ImpactResponse, type MethodId, type RunHead, type SpaceInfo, type Step,
+  type AskKind, type Asked, type ClauseDetail, type CompareResult, type DocRef, type ImpactResponse, type MethodId, type RunHead, type SpaceInfo, type Step,
 } from '@/lib/docimpact'
 
 /** 방식 하나의 실행 — 도는 동안은 단계(steps)가 개정 조항마다 쌓이고, 끝나면 결과(result)가 든다. saved = 저장된 결과를 연 것이면 실행 일시, graph = 결과가 쓴 그래프의 생성 일시 */
@@ -40,6 +40,7 @@ function create(space: string) {
     const asking = ref(false)
     const askError = ref('')
     const cards = ref<string[]>([])                    // 분석할 개정 조항 — 질의 분석이 고르고 사용자가 바꾼다
+    const docs = ref<DocRef[]>([])                     // 대상 내규 — 질문이 이름을 든 것. 비어 있으면 내규 전체
     const kind = ref<AskKind>('fix')
     const active = ref<MethodId>('nlp')
     const link = ref('')                               // 마지막으로 적용한 주소의 값(q · run · runs · method)
@@ -64,11 +65,11 @@ function create(space: string) {
         const got = await askQuestion(space, q)
         if (my !== turn) return false
         if (question.value.trim() === q) question.value = got.question      // 서버는 빈칸을 줄인다 — 다르면 실행할 때마다 다시 분석한다
-        asked.value = got; kind.value = got.kind; cards.value = got.cards
+        asked.value = got; kind.value = got.kind; cards.value = got.cards; docs.value = got.docs ?? []
         askError.value = got.error
       } catch (e) {
         if (my !== turn) return false
-        asked.value = null; cards.value = []; askError.value = errorMessage(e, '질의를 분석하지 못했습니다.')
+        asked.value = null; cards.value = []; docs.value = []; askError.value = errorMessage(e, '질의를 분석하지 못했습니다.')
       }
       asking.value = false
       return !askError.value
@@ -79,6 +80,8 @@ function create(space: string) {
       if (kind.value === 'none') kind.value = 'fix'
       reset()
     }
+    /** 대상 내규를 해제한다 — 답의 범위가 달라지므로 앞의 실행 결과를 비운다 */
+    function dropDoc(code: string) { docs.value = docs.value.filter((d) => d.code !== code); reset() }
     async function run(method: MethodId) {
       active.value = method
       if (runs.value[method].status === 'running') return
@@ -90,7 +93,7 @@ function create(space: string) {
       const ctrl = aborts[method] = new AbortController()
       const near = method === 'ontology' && runs.value.vector.result ? runs.value.vector.result.run_id : null
       try {
-        await postSse(spaceUrl(space, '/compare'), { question: question.value, method, cards: cards.value, kind: kind.value, near_run: near }, (type, d) => {
+        await postSse(spaceUrl(space, '/compare'), { question: question.value, method, cards: cards.value, kind: kind.value, docs: docs.value.map((d) => d.code), near_run: near }, (type, d) => {
           if (ctrl.signal.aborted) return
           if (type === 'step') {
             const key = String(d.card || cards.value[0])
@@ -125,8 +128,8 @@ function create(space: string) {
         if (my !== turn) return false
         reset()                                        // 읽은 뒤에 비운다 — 읽지 못하면 화면의 결과를 그대로 둔다
         for (const { run: head, result: r } of got) {
-          question.value = r.question; kind.value = r.kind; cards.value = r.cards
-          asked.value = { question: r.question, kind: r.kind, kind_label: r.kind_label, cards: r.cards, ms: 0, error: '' }
+          question.value = r.question; kind.value = r.kind; cards.value = r.cards; docs.value = r.docs ?? []
+          asked.value = { question: r.question, kind: r.kind, kind_label: r.kind_label, cards: r.cards, docs: r.docs ?? [], ms: 0, error: '' }
           runs.value[r.method] = { ...idle(), status: r.status === 'ERROR' ? 'error' : 'done', result: r, saved: head.created_at, graph: head.graph_built_at, steps: Object.fromEntries(r.answers.map((a) => [a.card, a.steps])) }
         }
         if (got.length) active.value = METHOD_IDS.find((m) => runs.value[m].result) ?? active.value
@@ -212,7 +215,7 @@ function create(space: string) {
     }
 
     return {
-      space, info, error, loading, load, cardOf, question, asked, asking, askError, cards, kind, active, link, runs, running, outdated, ask, setCards, run, stop, reset,
+      space, info, error, loading, load, cardOf, question, asked, asking, askError, cards, docs, kind, active, link, runs, running, outdated, ask, setCards, dropDoc, run, stop, reset,
       history, historyError, loadHistory, pin, open, impact, impactBusy, impactError, progress, loadImpact, analyze, draft,
       trail, clause, clauseError, show, back, hide, syncSteps, syncing, syncResult, syncError, sync,
     }

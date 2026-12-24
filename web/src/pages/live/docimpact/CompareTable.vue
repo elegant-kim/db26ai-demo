@@ -83,6 +83,7 @@ const SEEN: Record<MethodId, (c: CellView) => string> = {
   vector: (c) => (c.given ? `조회됨 (${c.rank}위), 미선정` : `${c.rank}위, LLM 입력 제외`),
   ontology: (c) => c.note || '영향 범위 포함, 조치 없음',
 }
+const note = (p: Pick) => p.change || p.why || (p.via_name ? `선행 개정 조항과 연결 — ${p.via_name}` : '')
 const UNSEEN: Record<MethodId, string> = { nlp: '미조회', vector: '미조회', ontology: '관계 없음' }
 </script>
 
@@ -118,7 +119,7 @@ const UNSEEN: Record<MethodId, string> = { nlp: '미조회', vector: '미조회'
               <template v-else-if="r.cells[m].pick">
                 <span class="tag" :class="r.cells[m].state"><component :is="truth && r.cells[m].mark === 'wrong' ? XIcon : Check" :size="12" :stroke-width="2.5" />{{ r.cells[m].pick!.action_label }}</span>
                 <span v-if="truth && r.cells[m].mark === 'wrong'" class="flag">오검출</span>
-                <p v-if="r.cells[m].pick!.change || r.cells[m].pick!.why" class="note">{{ r.cells[m].pick!.change || r.cells[m].pick!.why }}</p>
+                <p v-if="note(r.cells[m].pick!)" class="note">{{ note(r.cells[m].pick!) }}</p>
               </template>
               <template v-else><span class="gone">{{ r.cells[m].state === 'seen' ? SEEN[m](r.cells[m]) : UNSEEN[m] }}</span><span v-if="truth && r.cells[m].mark === 'miss'" class="flag">누락</span></template>
             </td>

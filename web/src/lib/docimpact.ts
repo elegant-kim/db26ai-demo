@@ -30,7 +30,9 @@ export interface SpaceInfo {
 
 // ── 세 방식 비교 ─────────────────────────────────────────────────────────────
 export type AskKind = 'fix' | 'gap' | 'number' | 'order' | 'conflict' | 'none'
-export interface Asked { question: string; kind: AskKind; kind_label: string; cards: string[]; ms: number; error: string }
+/** 질문이 이름을 든 내규 — 세 방식의 답과 정답 대조를 그 내규로 좁힌다. 비어 있으면 내규 전체 */
+export interface DocRef { code: string; title: string }
+export interface Asked { question: string; kind: AskKind; kind_label: string; cards: string[]; docs: DocRef[]; ms: number; error: string }
 
 export type Basis = 'text' | 'ai' | 'inferred' | 'structure'
 /** 영향 경로의 한 칸 — 어느 조항이 무슨 관계로 어디에 이어지고, 그 근거가 무엇인가 */
@@ -61,6 +63,7 @@ export type StepResult =
 export interface Step {
   key: string; label: string; status?: 'running' | 'done'; failed?: boolean; card?: string; ms?: number; detail?: string; how?: string
   query?: { lang: 'sql' | 'sparql' | 'text'; text: string; binds?: { q?: string[]; [k: string]: unknown }; model?: string }
+  gist?: string                            // LLM 의 입력에 든 개정 요지(LLM 작성)
   terms?: string[]; result?: StepResult; queries?: GraphQuery[]; all?: { key: string; title: string; ms: number; count: number }[]
   picks?: EarlyPick[]; text?: string      // 첫 판정에서 고른 것 — 연관 조항을 찾는 동안 먼저 보인다
 }
@@ -71,7 +74,7 @@ export interface Answer {
 }
 export interface AnswerTable { columns: string[]; rows: Cell[][] }
 export interface CompareResult {
-  question: string; kind: AskKind; kind_label: string; method: MethodId; method_label: string; cards: string[]; text: string; table: AnswerTable | null
+  question: string; kind: AskKind; kind_label: string; method: MethodId; method_label: string; cards: string[]; docs?: DocRef[]; text: string; table: AnswerTable | null
   answers: Answer[]; calls: number; elapsed_ms: number; run_id: number; status: RunStatus
   names?: Record<string, { name: string; title: string }>       // 정답표에만 있는 조항의 이름
 }

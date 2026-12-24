@@ -134,11 +134,12 @@ class TestCards:
 # ── ② 자연어 처리만 ──────────────────────────────────────────────────────────
 class TestNlp:
     def test_select_ai_gets_the_question_and_what_the_tables_hold(self):
-        sql = Sql("G03_a7_p1")
-        asyncio.run(C.nlp(card(), book(), LLM(lambda p: {"items": []}).ask, sql, question="심사 신청은 며칠 전까지 해야 하나?"))
+        sql, asked = Sql("G03_a7_p1"), replace(card(), gist="요지: 심사 결과를 기다리는 기한")
+        got = asyncio.run(C.nlp(asked, book(), LLM(lambda p: {"items": []}).ask, sql, question="심사 신청은 며칠 전까지 해야 하나?"))
         [prompt] = sql.asked
-        assert card().text in prompt and "심사 신청은 며칠 전까지 해야 하나?" in prompt and "SPACE_KEY 는 'sample'" in prompt
-        said, tops = card().text, Z.tops_of(book())
+        assert asked.brief in prompt and "- 요지: 심사 결과를 기다리는 기한" in prompt and [s.get("gist") for s in got.steps] == [asked.gist, None, None]
+        assert "심사 신청은 며칠 전까지 해야 하나?" in prompt and "SPACE_KEY 는 'sample'" in prompt
+        said, tops = asked.brief, Z.tops_of(book())
         assert not [t for u in tops for x in book().body(u.node) if len(t := plain(x.text)) > 20 and t in prompt and t not in said]      # 내규의 글은 새지 않는다
 
     def test_only_what_the_sql_returned_is_read(self):
@@ -172,7 +173,7 @@ class TestNlp:
         got = asyncio.run(C.nlp(card(), book(), llm.ask, sql, tell=told.append))
         assert [(p.node, p.action, p.via) for p in got.picks] == [("d:G03_a7", "fix", ""), ("d:G03_a11", "check", ""), ("d:M02_n12", "check", "d:G03_a7")]      # 이미 고른 것은 그대로
         [_, follow] = sql.asked
-        assert "9영업일 전까지" in follow and "[고칠 조항]\n투자광고 심의 지침 제7조(심사 신청)" in follow and card().text not in follow
+        assert "9영업일 전까지" in follow and "[고칠 조항]\n투자광고 심의 지침 제7조(심사 신청)" in follow and card().rows[0]["new"] not in follow
         [_, prompt] = llm.asked
         listed = prompt.split("[다른 내규 조항]")[1]
         assert "제7조(심사 신청)" not in listed and "12. 광고 일정 수립" in listed and "제11조(긴급 광고의 특례)" in listed      # 고칠 조항 자신은 다시 묻지 않는다
@@ -286,7 +287,9 @@ class TestVector:
     def test_only_the_found_articles_are_read(self):
         find = finder(["M02_n12", "G03_a7"], ["G03_a7", "G03_a11", "M02_n12"])
         llm = LLM(lambda p: {"items": [{"id": number(p, "제7조(심사 신청)"), "action": "check", "why": "기한"}]})
-        got = asyncio.run(C.vector(card(), book(), llm.ask, find, shown=2))
+        asked = replace(card(), gist="요지: 심사 결과를 기다리는 기한")
+        got = asyncio.run(C.vector(asked, book(), llm.ask, find, shown=2))
+        assert all(asked.brief in p for p in llm.asked[:2]) and got.steps[0]["gist"] == asked.gist and "요지" not in " ".join(find.asked[0])      # 요지는 LLM 에게만 — 검색은 개정된 글과 재작성한 질의로
         rewritten, own = find.asked[0]
         assert rewritten == "협회 심사결과를 통보받는 기한" and "7영업일 이내에" in own                    # 다듬은 문장이 먼저, 바뀐 글 그대로도 함께
         assert got.seen == ["d:M02_n12", "d:G03_a7"]                                              # 다듬은 문장의 순위에 무게를 둘 준다
@@ -299,6 +302,14 @@ class TestVector:
         done = got.steps[1]
         assert done["query"]["lang"] == "sql" and "VECTOR_DISTANCE" in done["query"]["text"] and done["query"]["binds"]["q"] == find.asked[0]
         assert [r["rank"] for r in done["result"]["rows"]] == [1, 2, 3] and all(r["name"] and "similarity" in r for r in done["result"]["rows"])
+
+    def test_every_change_gets_its_own_query(self):
+        """개정 사항마다 쓴 문장으로 하나씩 찾는다 — 한 문장이면 나머지 개정에 걸리는 조항이 상위에서 빠진다. 줄 머리의 번호와 글머리표는 뺀다."""
+        find = finder(["M02_n12"], ["G03_a11"], ["G03_a7"])
+        got = asyncio.run(C.vector(card(), book(), LLM(lambda p: {"items": []}, rewrite="1. 협회에 자료를 내는 절차\n\n- 「긴급 광고의 승인」\n").ask, find, shown=2))
+        assert find.asked[0][:2] == ["협회에 자료를 내는 절차", "긴급 광고의 승인"] and len(find.asked[0]) == 3
+        assert got.steps[0]["detail"] == "협회에 자료를 내는 절차\n긴급 광고의 승인" and got.steps[1]["detail"].startswith("질의 3개")
+        assert sorted(got.seen) == ["d:G03_a11", "d:M02_n12"] and got.calls == 2                      # 문장마다 무게가 둘 — 개정된 글만으로 찾은 것보다 앞선다
 
     @staticmethod
     def _follow(answer):
@@ -320,6 +331,14 @@ class TestVector:
         assert got.calls == 3 and got.seen == ["d:G03_a7", "d:G03_a11", "d:M02_n15"] and not got.error
         [looked] = got.steps[-1]["result"]["rows"]
         assert got.steps[-1]["key"] == "next" and looked["node"] == "d:G03_a7" and [r["node"] for r in looked["rows"]] == ["d:G03_a11", "d:M02_n15"]
+
+    def test_a_name_is_not_a_reason(self):
+        """사유 자리에 조항 이름만 적은 것은 비운다. 이름이 든 문장은 그대로다."""
+        why = {"names": "투자광고 심의 지침 제11조(긴급 광고의 특례)", "says": "투자광고 심의 지침 제11조(긴급 광고의 특례)의 기한이 따라 바뀐다"}
+        for key, want in (("names", ""), ("says", "투자광고 심의 지침 제11조(긴급 광고의 특례)의 기한이 따라 바뀐다")):
+            llm = self._follow(lambda p, key=key: {"items": [{"id": number(p, "제11조(긴급 광고의 특례)"), "why": why[key]}]})
+            got = asyncio.run(C.vector(card(), book(), llm.ask, finder(["G03_a7"], then=[["G03_a7", "G03_a11"]]), shown=1))
+            assert [(p.node, p.why, p.via) for p in got.picks][1:] == [("d:G03_a11", want, "d:G03_a7")], key
 
     def test_a_lost_follow_up_question_is_said(self):
         got = asyncio.run(C.vector(card(), book(), self._follow(RuntimeError("DPY-4024: 시간")).ask, finder(["G03_a7", "G03_a11"])))

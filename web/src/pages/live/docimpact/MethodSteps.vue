@@ -60,6 +60,7 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
 
         <div v-if="heavy(s) && !closed[key(s)]" class="body">
           <p v-if="s.how" class="how"><span>처리 방식</span>{{ s.how }}</p>
+          <p v-if="s.gist" class="how"><span>개정 요지</span>{{ s.gist.replace(/^요지: /, '') }}<Badge tone="warm" class="ml-1.5">LLM 작성</Badge></p>
           <p v-if="s.key === 'rewrite' && s.detail" class="quote">{{ s.detail }}</p>
           <div v-if="s.terms?.length" class="terms"><span>검색어</span><i v-for="t in s.terms" :key="t">{{ t }}</i></div>
 
@@ -177,7 +178,7 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
 .body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; min-width: 0; }
 .how { margin: 0; font-size: 13px; line-height: 1.65; color: var(--text-secondary); }
 .how > span, .terms > span, .binds > span { margin-right: 8px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
-.quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent-info); border-radius: 0 var(--radius-control) var(--radius-control) 0; background: var(--bg-surface); font-size: 13.5px; line-height: 1.65; color: var(--text-primary); }
+.quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent-info); border-radius: 0 var(--radius-control) var(--radius-control) 0; background: var(--bg-surface); font-size: 13.5px; line-height: 1.65; color: var(--text-primary); white-space: pre-line; }
 .terms { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .terms i { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--accent-warm-soft); color: var(--accent-warm); font-style: normal; font-size: 12px; font-weight: 500; }
 .binds { display: flex; font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }

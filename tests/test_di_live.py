@@ -31,6 +31,7 @@ from app import di_impact as E
 from app import di_live as L
 from app import di_nlsql as N
 from app import di_onto as O
+from app import di_prompts as P
 from app import di_queries as Q
 from app import di_report as W
 from app import di_scenario as J
@@ -181,64 +182,127 @@ class TestGeneratedSql:
 # ── ② 질의 분석 ──────────────────────────────────────────────────────────────
 class TestAsk:
     NAMES = {"R1": "XB_a2-1", "R2": "XB_a2-8b2", "R3": "XB_a2-10", "R4": "XS_a30"}
+    RULES = {"G03": "투자광고 심의 지침", "M02": "마케팅 업무 매뉴얼", "R01": "내부통제기준", "R07": "외화자산 내부통제기준"}
+    WHOLE = ["XB_a2-1", "XB_a2-8b2", "XB_a2-10", "XS_a30"]
 
-    def _settle(self, question, kind, articles):
-        got = K.settle(question, kind, articles, {k: card(n) for k, n in self.NAMES.items()})
+    def _settle(self, question, kind, articles, titles=()):
+        got = K.settle(question, kind, articles, {k: card(n) for k, n in self.NAMES.items()}, titles)
         return got[0], [n[2:] for n in got[1]]
 
     @pytest.mark.parametrize("question, kind, articles, want", [
         ("심사 기한이 늘었다는데 어디를 고쳐야 해?", "fix", ["R3"], ("fix", ["XB_a2-10"])),
         ("새 의무가 우리 내규에 있나?", "gap", ["[r2]"], ("gap", ["XB_a2-8b2"])),
-        ("새 의무가 다 반영돼 있나?", "gap", ["all"], ("gap", ["XB_a2-1", "XB_a2-8b2", "XB_a2-10", "XS_a30"])),
+        ("새 의무가 다 반영돼 있나?", "gap", ["all"], ("gap", ["XB_a2-8b2", "XS_a30"])),                       # 새로 생긴 것이 있는 조항만
+        ("점검이 의무가 됐는데 어디를 고쳐야 하나?", "gap", ["R2"], ("fix", ["XB_a2-8b2"])),                    # 있는지를 묻지 않았다
+        ("심사 기한이 우리 지침에 반영돼 있나?", "gap", ["R3"], ("fix", ["XB_a2-10"])),                        # 값만 바뀐 조항이다
         ("번호가 밀려 잘못 인용한 곳은?", "number", [], ("number", ["XS_a30"])),                                # 번호가 바뀐 조항은 규칙이 안다
-        ("이사회에 올릴 것은?", "order", ["R1"], ("order", ["XB_a2-1", "XB_a2-8b2", "XB_a2-10", "XS_a30"])),
-        ("내부 승인만 받던 광고는 어떻게 되나?", "order", ["R1"], ("fix", ["XB_a2-1"])),                       # 업무의 승인을 물은 것이다
-        ("우리 규정끼리 값이 다른 곳은?", "conflict", ["R3"], ("conflict", ["XB_a2-1", "XB_a2-8b2", "XB_a2-10", "XS_a30"])),
-        ("휴가 규정도 바꿔야 하나?", "fix", [], ("none", [])), ("뭐라도", "모르는 종류", ["R9", "R1"], ("fix", ["XB_a2-1"]))])
+        ("이사회에 올릴 것은?", "order", ["R1"], ("order", WHOLE)), ("누가 승인하나?", "order", ["R1"], ("order", WHOLE)),
+        ("노트북 반출은 누구 승인을 받나?", "order", [], ("none", [])),                                          # 개정과 관계없는 업무의 승인이다
+        ("내부 승인만 받던 광고는 어떻게 되나?", "order", ["R1"], ("fix", ["XB_a2-1"])),
+        ("우리 규정끼리 값이 다른 곳은?", "conflict", ["R3"], ("conflict", WHOLE)), ("심사 기한은?", "conflict", ["R3"], ("fix", ["XB_a2-10"])),
+        ("휴가 규정도 바꿔야 하나?", "fix", [], ("none", [])), ("뭐라도", "모르는 종류", ["R9", "R1"], ("fix", ["XB_a2-1"])),
+        # 번호로 적은 조항은 규칙이 안다
+        ("제2-10조만 보면?", "fix", ["R1"], ("fix", ["XB_a2-10"])), ("2-8조의2 때문에 고칠 곳은?", "fix", ["all"], ("fix", ["XB_a2-8b2"])),
+        ("제30조를 인용한 곳은 괜찮나?", "number", [], ("number", ["XS_a30"])), ("제2-10조 개정 내용은?", "number", [], ("fix", ["XB_a2-10"])),
+        # 외부 규정의 이름만 말하면 그 규정의 조항
+        ("협회 표준기준(예시) 개정으로 무엇이 바뀌나?", "fix", ["all"], ("fix", ["XS_a30"])), ("이번 개정으로 무엇이 바뀌나?", "fix", ["ALL"], ("fix", WHOLE))])
     def test_what_is_asked_about(self, question, kind, articles, want):
         assert self._settle(question, kind, articles) == want
 
-    def test_two_questions_are_asked_apart(self):
-        asked = []
+    def test_a_question_that_names_only_a_rule_is_about_the_whole_revision(self):
+        assert self._settle("투자광고 심의 지침은 어디를 고치나?", "fix", [], ["투자광고 심의 지침"]) == ("fix", self.WHOLE)
+        assert self._settle("투자광고 심의 지침의 신청 기한은?", "fix", ["R3"], ["투자광고 심의 지침"]) == ("fix", ["XB_a2-10"])
+        assert self._settle("마케팅 업무 매뉴얼 제2-10조는?", "fix", ["R1"], ["마케팅 업무 매뉴얼"]) == ("fix", ["XB_a2-1"])        # 내규의 이름 뒤의 번호는 그 내규의 것이다
 
-        async def ask(prompts, effort):
-            asked.extend(prompts)
-            return ['{"kind": "fix"}', '```json\n{"articles": ["R3"]}\n```']
+    @pytest.mark.parametrize("question, said, want", [
+        ("투자광고 심의 지침에서 고칠 곳은?", [], ["G03"]), ("투자 광고심의지침 은요?", [], ["G03"]), ("마케팅 업무 메뉴얼 담당입니다", [], ["M02"]),
+        ("외화자산 내부통제기준은 괜찮나?", ["R01"], ["R07"]), ("내부통제기준 개정안이 필요한가?", [], ["R01"]), ("협회 표준내부통제기준이 바뀌었다", [], []),
+        ("심의 지침은 어디를 고치나?", ["G03"], ["G03"]), ("우리 지침은 어디를 고치나?", ["G03"], []), ("심의 업무는 어떻게 바뀌나?", ["G03"], []),       # LLM 이 골랐어도 이름의 말이 질문에 있을 때만
+        ("투자광고 심의 지침하고 마케팅 업무 매뉴얼 둘 다", [], ["G03", "M02"]), ("지침", ["G03"], [])])
+    def test_the_named_rules(self, question, said, want):
+        assert K.spoken(question, self.RULES, said) == want
+
+    def test_the_numbers_of_the_revised_provisions(self):
         cards = [card(n) for n in self.NAMES.values()]
-        got = asyncio.run(K.understand("심사 기한이 늘었나?", cards, ask))
-        assert (got.kind, got.cards, got.error) == ("fix", ["d:XB_a2-10"], "") and got.view()["kind_label"] == "개정 대상"
-        assert len(asked) == 2 and cards[0].text not in asked[0] and cards[0].text in asked[1]        # 종류를 물을 때는 외부 조항을 보이지 않는다
+        assert K.pointed("제2-1조와 제2-8조의 2, 2-10조", cards) == ["d:XB_a2-1", "d:XB_a2-8b2", "d:XB_a2-10"]
+        assert K.pointed("30조 원 규모의 펀드, 제2-8조", cards) == []                                          # 금액이고, 「제2-8조」 는 「제2-8조의2」 가 아니다
+
+    def test_the_majority_of_the_answers(self):
+        for answers, want in (([["R1"], ["R1", "R2"], ["R2", "R1"]], ["R1", "R2"]), ([[], [], ["R1"]], []), ([["R1"], ["R2"], ["R3"]], ["R1"]), ([[], ["R2"], ["R1"]], ["R2"]), ([["R1"]], ["R1"]),
+                              ([["R1", "R1"], ["R2"], ["R2"]], ["R2"])):
+            assert K._majority(answers) == want
+
+    @staticmethod
+    def _answers(asked, kind="fix", articles='{"articles": ["R3"]}', rules='{"rules": []}'):
+        async def ask(prompts, effort):
+            asked.append((effort, list(prompts)))
+            return [f'{{"kind": "{kind}"}}' if P.ASK_KIND in p else rules if P.ASK_RULES in p else f"```json\n{articles}\n```" for p in prompts]
+        return ask
+
+    def test_the_questions_are_asked_apart(self):
+        asked, cards = [], [dataclasses.replace(card(n), gist="요지: 심사 기한" if n == "XB_a2-10" else "") for n in self.NAMES.values()]
+        got = asyncio.run(K.understand("심의 지침의 심사 기한은?", cards, self._answers(asked, rules='{"rules": ["D1"]}'), self.RULES))
+        assert (got.kind, got.cards, got.docs, got.error) == ("fix", ["d:XB_a2-10"], ["G03"], "") and got.view()["kind_label"] == "개정 대상"
+        [(effort, prompts)] = asked
+        kind, articles, rules = prompts[0], prompts[1], prompts[-1]
+        assert effort == "low" and len(prompts) == 2 + K.VOTES and set(prompts[1:-1]) == {articles}                 # 개정 조항은 여러 번 물어 과반을 쓴다
+        assert cards[0].text not in kind and all(c.full.split("\n")[1] in articles for c in cards) and articles.count("  요지: 심사 기한") == 1 and "투자광고 심의 지침" in articles
+        assert "[D1] 투자광고 심의 지침" in rules and cards[0].text not in rules
+        asked.clear()
+        assert asyncio.run(K.understand("심사 기한이 늘었나?", cards, self._answers(asked), self.RULES)).docs == [] and len(asked[0][1]) == 1 + K.VOTES       # 내규의 이름에 쓰는 말이 없다
 
     def test_no_answer_is_an_error(self):
         async def ask(prompts, effort):
-            return [RuntimeError("DPY-4024: 시간"), '{"articles": ["R1"]}']
+            return [RuntimeError("DPY-4024: 시간"), *['{"articles": ["R1"]}'] * (len(prompts) - 1)]
         got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask))
         assert got.error.startswith("DPY-4024") and not got.cards
 
-    @pytest.mark.parametrize("bad", ["", "잘 모르겠습니다", '["R1"]', "{}", '{"articles": "R1"}', '{"articles": null}'])
+    @pytest.mark.parametrize("bad", ["", "잘 모르겠습니다", '["R1"]', "{}", '{"articles": "R1"}', '{"articles": null}', '{"articles": ["R7", "제2-1조"]}'])
     def test_an_answer_that_cannot_be_read_is_not_none(self, bad):
         """2026-12-24: 모양이 틀린 답을 「관련 개정 없음」 으로 읽고 있었다. 한 번 더 묻고, 그래도 읽지 못하면 오류다."""
         turns = []
 
-        def ask_with(*second):
+        def ask_with(first, *second):
             async def ask(prompts, effort):
                 turns.append(len(prompts))
-                return ['{"kind": "fix"}', bad] if len(turns) == 1 else list(second)
+                return first if len(turns) == 1 else list(second)
             return ask
-        got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with('{"articles": ["R1"]}')))
-        assert (got.kind, got.cards, got.error, turns) == ("fix", ["d:XB_a2-1"], "", [2, 1])              # 읽은 것은 다시 묻지 않는다
+        good, votes = '{"articles": ["R1"]}', K.VOTES
+        got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with(['{"kind": "fix"}', *[bad] * votes], good)))
+        assert (got.kind, got.cards, got.error, turns) == ("fix", ["d:XB_a2-1"], "", [1 + votes, 1])      # 읽은 것은 다시 묻지 않는다
         turns.clear()
-        got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with(bad)))
-        assert "해석하지 못했습니다" in got.error and got.kind != "none" and turns == [2, 1]
+        got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with(['{"kind": "fix"}', good, *[bad] * (votes - 1)])))
+        assert (got.cards, got.error, turns) == (["d:XB_a2-1"], "", [1 + votes])                          # 하나라도 읽었으면 그것으로
+        turns.clear()
+        got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with(['{"kind": "fix"}', *[bad] * votes], bad)))
+        assert "해석하지 못했습니다" in got.error and got.kind != "none" and turns == [1 + votes, 1]
+
+    def test_the_gist_of_each_revised_provision(self):
+        """바뀐 글만으로는 무엇에 관한 조항인지 모르는 일이 있다 — 바뀌지 않은 앞머리를 함께 주고, 업무와 장면을 미리 풀어 둔다."""
+        cards, turns = [card("XB_a2-1"), card("XB_a2-10")], []
+
+        async def ask(prompts, effort):
+            turns.append((effort, len(prompts)))
+            assert all(c.full in p for c, p in zip(cards if len(turns) == 1 else cards[1:], prompts, strict=True))
+            return ['{"work": "용어의 뜻", "before": "", "after": "넓어졌다", "scenes": ["블로그 글 올리기", " ", 3]}', "모르겠습니다"][-len(prompts):]
+        got = asyncio.run(K.gists(cards, ask))
+        assert got == {"d:XB_a2-1": "요지: 용어의 뜻. 개정 전 — 정한 것 없음. 개정 후 — 넓어졌다. 실무 장면 — 블로그 글 올리기, 3"} and turns == [("medium", 2), ("medium", 1)]
+
+    def test_a_revised_provision_with_the_text_it_hangs_on(self):
+        c, whole = card("XB_a2-1"), card("XB_a2-10")
+        assert dataclasses.replace(c, gist="요지: 뜻").brief == f"{c.full}\n- 요지: 뜻" and c.brief == c.full
+        assert "- 유지 제2-1조\n  글: 이 규정에서 사용하는 용어의 뜻은" in c.full and "유지" not in c.text and c.full.endswith(c.lead[-1][1].split("\n")[-1])
+        assert f"(약칭 {c.short})" in c.full.split("\n")[0] and not whole.lead and "유지" not in whole.full
+        assert all(top not in {r["new"] for r in x.rows} for w in ("sample", "trip") for x in material(w)[3] for _, top in x.lead)      # 바뀐 글을 두 번 싣지 않는다
 
 
 # ── ③ 온톨로지 방식의 답 ─────────────────────────────────────────────────────
 class TestAnswer:
     @staticmethod
-    def _say(kind, nodes, which="sample"):
+    def _say(kind, nodes, which="sample", docs=()):
         r, a, b, cards, _ = material(which)
         mine = [c for c in cards if c.node[2:] in nodes] if nodes else cards
-        return K.compose(kind, mine, [C.ontology(c, r, b) for c in mine], r, b, a.rows[D.AFTER])
+        return K.compose(kind, mine, [L._focus(C.ontology(c, r, b), set(docs), b) for c in mine], r, b, a.rows[D.AFTER], docs)
 
     def test_the_new_deadline_is_calculated_from_the_facts(self):
         """5영업일 = 협회 3 + 내부 검토 2 였다 — 협회가 7이 되면 9. 개정안의 셈(`di_advice`)과 같은 값이어야 한다."""
@@ -259,11 +323,28 @@ class TestAnswer:
         said, table = self._say("number", ["XS_a30"])
         assert {x[0]["n"][2:] for x in table["rows"]} == {"M01_n20", "R01_a52_i2"} and all(x[1]["t"] != x[2]["t"] for x in table["rows"])
         said, table = self._say("gap", ["XB_a2-8b2"])
-        assert "미반영" in said and [x[1]["t"] for x in table["rows"]].count("미반영") == sum(g.unit.startswith("d:XB_a2-8b2") for g in r.gaps)
+        assert "미반영" in said and "개정 대상은" in said and [x[1]["t"] for x in table["rows"]].count("미반영") == sum(g.unit.startswith("d:XB_a2-8b2") for g in r.gaps)
         for kind in ("order", "conflict", "number", "gap", "fix"):
             said, table = self._say(kind, [])
             assert said and not leaks(said) and not leaks(json.dumps([[c["t"] for c in x] for x in table["rows"]], ensure_ascii=False))
             assert all(len(x) == len(table["columns"]) for x in table["rows"])
+
+    def test_the_answer_for_one_rule(self):
+        """질문이 내규의 이름을 들면 그 내규의 조항만 답한다 — 없으면 없다고 말한다."""
+        r, _, b, _, _ = material()
+        of = lambda table, k=0: {b.unit(x[k]["n"]).doc for x in table["rows"]}      # noqa: E731
+        said, table = self._say("fix", ["XB_a2-10"], docs=["G03"])
+        assert said.startswith("「투자광고 심의 지침」의 개정 대상은 1개 조") and [x[0]["n"] for x in table["rows"]] == ["d:G03_a7_p1"]
+        said, table = self._say("number", ["XS_a30"], docs=["R01"])
+        assert said.startswith("「내부통제기준」의 조항 가운데") and "1건" in said and of(table) == {"R01"}
+        said, table = self._say("order", [], docs=["G03", "R01"])
+        assert said.startswith("「투자광고 심의 지침」, 「내부통제기준」의 정비 대상은 이사회 승인") and sum(int(x[2]["t"][:-3]) for x in table["rows"]) == sum(b.unit(n).doc in ("G03", "R01") for p in r.phases for n in p["items"])
+        for side in (r.conflicts[0].lower, r.conflicts[0].upper):                                    # 이름을 든 내규가 상위 조항 쪽일 수도 있다
+            said, table = self._say("conflict", [], docs=[b.unit(side["unit"]).doc])
+            assert said.startswith(f"「{b.docs[b.unit(side['unit']).doc].title}」 관련 기준 수치 불일치는 내규 조항 1건") and table
+        assert self._say("gap", ["XB_a2-8b2"], docs=["G09"])[0].endswith("「사모펀드 운용 지침」에는 이 개정에 따라 개정하거나 확인할 조항이 없습니다.")      # 새 의무가 있는지는 내규 전체에서 본다
+        for kind, want in (("fix", "이 개정에 따라 개정하거나 확인할 조항이 없습니다."), ("order", "정비 대상 조항이 없습니다."), ("conflict", "상위 조항과 일치하지 않는 기준 수치가 없습니다."), ("number", "개정 전 번호로 인용한 조항이 없습니다.")):
+            assert self._say(kind, ["XS_a30"], docs=["G09"]) == (f"「사모펀드 운용 지침」에는 {want}", None)
 
     def test_duties_are_counted_not_the_clauses_that_carry_them(self):
         """2026-12-24: 의무 하나를 내규 두 조가 정해 둔 것을 「5건 중 3건 반영」 이라고 세고 있었다(의무는 4건, 반영은 2건)."""
@@ -533,6 +614,70 @@ class TestService:
         assert live.saved[-1].subject == [] and everything["advice_run"]["outdated"]                       # 전부 고른 것 = 고르지 않은 것. 하나만 보고 만든 개정안은 낡았다
         with pytest.raises(L.LiveError, match="정비 목록에 없는"):
             asyncio.run(L.advice(live.pool, "s", ["d:없음_a1"]))
+
+    def test_every_method_is_narrowed_to_the_named_rule_alike(self, live, monkeypatch):
+        """질문이 내규의 이름을 들면 세 방식의 답과 정답 대조를 같은 내규로 좁힌다 — 온톨로지 방식만 좁히면 비교가 아니다."""
+        r, a, b, cards, ran = material()
+        [c] = [c for c in cards if c.node == "d:XB_a2-10"]
+        picks = lambda: [C.Pick(n, k) for n, k in (("d:G03_a7", C.FIX), ("d:M02_n12", C.FIX), ("d:R01_a4", C.CHECK))]      # noqa: E731
+
+        async def gather(key, extra=()):
+            return SimpleNamespace(queries=ran, answers=a, book=b, elapsed_ms=5, graph=live.row)
+
+        async def truth(conn, key):
+            return {"group": [TestScore.GROUP]}
+
+        async def guess(x, book, ask, tool, *, question="", tell=None):
+            step = {"key": "pick", "label": "LLM 판정", "picks": [{"node": p.node, "action": p.action} for p in picks()]}
+            tell({**step, "status": "done"})
+            return C.Answer(C.NLP, x.node, picks(), [C.Pick("d:M01_n20", C.CHECK)], text="답", steps=[step])
+        for where, name, fn in ((L.A, "gather", gather), (L.J, "truth", truth), (L.Y, "space_of", lambda row: SimpleNamespace(iri=IRI)), (L.C, "nlp", guess), (L.C, "vector", guess)):
+            monkeypatch.setattr(where, name, fn)
+        for method in C.METHODS:
+            told: list = []
+
+            def run(tell=told.append, method=method, **kw):
+                return asyncio.run(L.compare(live.pool, "s", method=method, question="심사 기한은?", cards=[c.node], tell=tell, **kw))["answers"][0], live.saved[-1].payload
+            whole, saved = run()
+            assert {"d:G03_a7", "d:M02_n12"} <= {p["node"] for p in whole["picks"]} and whole["score"]["want_fix"] == 2 and saved["docs"] == [] and "focus" not in [s["key"] for s in whole["steps"]]
+            told.clear()
+            one, saved = run(docs=["G03", "XB", "없는 문서"])                                           # 외부 규정과 모르는 코드는 대상 내규가 아니다
+            assert saved["docs"] == [{"code": "G03", "title": "투자광고 심의 지침"}] and {b.unit(p["node"]).doc for p in one["picks"] + one["near"]} == {"G03"}
+            assert (one["score"]["want_fix"], one["score"]["missed_fix"], one["score"]["wrong"]) == (1, [], []) and one["score"]["want_check"] == 1
+            assert one["steps"][-1]["key"] == "focus" and one["steps"][-1]["detail"] == f"선정 조항 {len(whole['picks'])}건 중 {len(one['picks'])}건"
+            assert {b.unit(p["node"]).doc for d in told for p in d.get("picks", [])} <= {"G03"} and all(d["card"] in ("", c.node) for d in told)      # 실행하는 동안에도
+
+    def test_the_gists_are_made_once(self, live, monkeypatch):
+        """요지는 그래프마다 한 번만 만들어 질의 분석과 자연어, 벡터 방식이 함께 쓴다. 만들지 못했으면 다음에 다시 만들고, 요지 없이도 돌아간다."""
+        made, seen = [], []
+
+        async def gists(cards, ask):
+            made.append(len(cards))
+            if len(made) == 1:
+                raise RuntimeError("DPY-6005: 접속")
+            return {cards[0].node: "요지: 하나"}
+
+        async def understand(question, cards, ask, rules):
+            seen.append((dict(rules), [c.gist for c in cards if c.gist]))
+            return K.Asked(question, "fix", [cards[0].node], ["G03"])
+
+        async def vector(x, book, ask, find, *, question="", tell=None):
+            seen.append(({}, [x.gist] if x.gist else []))
+            return C.Answer(C.VECTOR, x.node)
+
+        async def truth(conn, key):
+            return None
+        for where, name, fn in ((L.K, "gists", gists), (L.K, "understand", understand), (L.C, "vector", vector), (L.J, "truth", truth)):
+            monkeypatch.setattr(where, name, fn)
+
+        async def three():
+            got = [await L.ask(live.pool, "s", "심의 지침은?") for _ in range(2)]
+            await L.compare(live.pool, "s", method=C.VECTOR, question="심의 지침은?", cards=got[0]["cards"])
+            return got
+        got = asyncio.run(three())
+        assert made == [8, 8] and [g for _, g in seen] == [[], ["요지: 하나"], ["요지: 하나"]]
+        assert got[0]["docs"] == [{"code": "G03", "title": "투자광고 심의 지침"}] and got[0]["kind_label"] == "개정 대상"
+        assert seen[0][0]["R01"] == "내부통제기준" and not any(d.startswith("X") for d in seen[0][0])                # 내규의 이름만 준다
 
     def test_the_report_says_what_is_old_and_lists_only_its_items(self, live):
         with pytest.raises(L.LiveError, match="먼저 실행"):

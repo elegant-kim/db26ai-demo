@@ -1,7 +1,7 @@
 <script setup lang="ts">
-/** 세 방식 비교 — 자연어 질문과 질의 분석(어느 개정 조항에 관한 질문인가). 식별된 개정 조항은 사용자가 바꿀 수 있다. */
+/** 세 방식 비교 — 자연어 질문과 질의 분석(어느 개정 조항에 관한 질문이고, 어느 내규의 이름을 들었나). 식별된 개정 조항은 사용자가 바꾸고, 대상 내규는 해제할 수 있다. */
 import { computed } from 'vue'
-import { Check, History, Search } from 'lucide-vue-next'
+import { Check, History, Search, X as XIcon } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
@@ -50,6 +50,12 @@ function example(q: string) { s.question = q; void s.ask() }
         </template>
         <button type="button" class="hist" @click="emit('history')"><History :size="14" :stroke-width="1.75" /> 실행 이력</button>
       </div>
+    </div>
+    <div v-if="s.docs.length" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <span class="lab">대상 내규</span>
+      <button v-for="d in s.docs" :key="d.code" type="button" class="card on" :aria-label="`${d.title} 해제`" @click="s.dropDoc(d.code)">
+        <span class="font-medium">{{ d.title }}</span><XIcon :size="13" :stroke-width="2" />
+      </button>
     </div>
     <CardChanges v-if="chosen.length" :cards="chosen" @open="(n: string) => emit('open', n)" />
     <p v-if="s.askError" class="m-0 mt-2.5 text-sm" style="color: var(--accent-negative);">{{ s.askError }}</p>
