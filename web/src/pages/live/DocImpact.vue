@@ -5,7 +5,7 @@
  * 화면은 조작과 결과만 둔다 — 쓰는 법과 설계의 까닭은 매뉴얼 · 설계서의 것이다.
  */
 import { computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { AlertTriangle, Columns3, FileSearch, Files, FolderOpen, type LucideIcon } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
@@ -30,10 +30,9 @@ const TABS = DOCIMPACT_TABS.map((t) => ({ id: t.id, label: t.label, icon: ICONS[
 const { sub, set } = useSubTab<DocImpactTabId>(DOCIMPACT_TABS.map((t) => t.id), DOCIMPACT_TABS[0].id, 'sub', '/live')
 onMounted(() => { void s.load() })
 const graph = computed(() => s.info?.graph)
-const route = useRoute()
 const router = useRouter()
-function openGraph() { void router.replace({ query: { ...route.query, sub: 'docs', part: 'graph' } }) }
-const GRAPH_STATUS: Record<string, string> = { READY: '최신', STALE: '동기화 필요', BUILDING: '동기화 중', FAILED: '동기화 실패', NONE: '미생성' }
+function openGraph() { void router.push({ path: '/graph', query: { sub: 'rdf', part: 'define', set: props.demo.space } }) }
+const GRAPH_STATUS: Record<string, string> = { STALE: '동기화 필요', BUILDING: '동기화 중', FAILED: '동기화 실패', NONE: '미생성' }
 </script>
 
 <template>
@@ -44,7 +43,7 @@ const GRAPH_STATUS: Record<string, string> = { READY: '최신', STALE: '동기�
     <div class="flex flex-wrap items-center gap-3">
       <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as DocImpactTabId)" />
       <span class="flex-1"></span>
-      <button v-if="graph" type="button" class="graph" @click="openGraph">
+      <button v-if="graph && graph.status !== 'READY'" type="button" class="graph" @click="openGraph">
         <i :class="graph.status"></i>RDF 그래프 {{ GRAPH_STATUS[graph.status] ?? graph.status }}<span v-if="graph.built_at">{{ fmtDateTime(graph.built_at) }}</span>
       </button>
     </div>
@@ -67,7 +66,6 @@ const GRAPH_STATUS: Record<string, string> = { READY: '최신', STALE: '동기�
 .graph:hover { background: var(--bg-hover); color: var(--text-primary); }
 .graph span { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .graph i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
-.graph i.READY { background: var(--accent-positive); }
 .graph i.STALE, .graph i.BUILDING { background: var(--accent-warm); }
 .graph i.FAILED { background: var(--accent-negative); }
 .caution { display: flex; gap: 8px; padding: 8px 12px; border-left: 3px solid var(--accent-warm); border-radius: var(--radius-control); background: var(--accent-warm-soft); font-size: 13px; color: var(--text-primary); }

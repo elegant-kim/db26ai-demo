@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **149개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **151개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -140,15 +140,15 @@
 | `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:168` |
 | `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:84` |
 
-## ④ Graph › RDF — 표본 그래프 · 트리플 · 추론 · SPARQL
+## ④ Graph › RDF — 기본 예제 · 트리플 · 추론 · SPARQL
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `GET` | `/api/rdf/examples` | — | 추론 전후 비교의 예시(infer[]) · SPARQL 예시(sparql[]) · 기본 이름 공간 선언 · 규칙 이름 · 줄 한도 | `app/routers/rdf.py:60` |
 | `POST` | `/api/rdf/infer/compare` | CompareRequest | 추론 전후 비교 — 같은 SPARQL 을 규칙 없이(plain)와 규칙과 함께(inferred) 실행, 더 나온 줄에 new 표시. 실행한 SQL(SEM_MATCH)을 같이 | `app/routers/rdf.py:72` |
 | `GET` | `/api/rdf/meta` | — | RDF 네트워크 · 그래프 · 추론 그래프(RDFS, OWLPRIME)의 상태와 건수, 만드는 문장, DB 의 Java 상태(sparql_ready) | `app/routers/rdf.py:54` |
-| `POST` | `/api/rdf/sample/create` | SetRequest | 표본 그래프 만들기 — SSE(event: step, done, error). 네트워크(없으면) → 그래프 → 트리플 → 추론 RDFS → OWLPRIME. 있으면 지우고 다시 | `app/routers/rdf.py:84` |
-| `POST` | `/api/rdf/sample/drop` | SetRequest | 표본 그래프 지우기 — 추론 그래프 둘과 그래프. 네트워크는 남긴다 | `app/routers/rdf.py:125` |
+| `POST` | `/api/rdf/sample/create` | SetRequest | 기본 예제 만들기 — SSE(event: step, done, error). 네트워크(없으면) → 그래프 → 트리플 → 추론 RDFS → OWLPRIME. 있으면 지우고 다시 | `app/routers/rdf.py:84` |
+| `POST` | `/api/rdf/sample/drop` | SetRequest | 기본 예제 지우기 — 추론 그래프 둘과 그래프. 네트워크는 남긴다 | `app/routers/rdf.py:125` |
 | `POST` | `/api/rdf/sparql` | SparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200줄까지). rulebase 로 추론을 붙이고 translate 면 바뀐 SQL(SPARQL_TO_SQL)도. 고치는 문장은 400 | `app/routers/rdf.py:78` |
 | `GET` | `/api/rdf/triples` | — | 트리플 표(SQL 로 읽는다) — source: asserted(원본) 또는 RDFS, OWLPRIME(그 추론으로 생긴 것). q 찾는 말, pred 술어, vocab 어휘 줄 포함. 응답에 술어별 건수와 실행한 SQL | `app/routers/rdf.py:66` |
 
@@ -195,25 +195,27 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/live/demos` | — | 라이브 데모 목록 — {demos[{key, label, kind: docimpact 또는 agent, space, note, sort_order}], ready, reason?}. 표가 없거나 DB 에 닿지 않으면 기본 목록(ready: false) | `app/routers/live.py:33` |
-| `GET` | `/api/live/spaces/{space}` | — | 문서 세트의 상태 — {space, graph, ready, reason, revisions[], cards[개정 조항], questions[예시 질문], methods, runs(마지막 영향 분석과 개정안)} | `app/routers/live.py:157` |
-| `POST` | `/api/live/spaces/{space}/advice` | AdviceRequest | 개정안 생성 — SSE(event: step, done, error). 정비 대상 조마다 신·구조문대비표, 사유, 확인 사항. nodes 를 주면 그 조만 다시 | `app/routers/live.py:223` |
-| `POST` | `/api/live/spaces/{space}/ask` | LiveAskRequest | 질의 분석 — 자연어 질문이 어느 개정 조항의 무엇을 묻는지, 어느 내규의 이름을 들었는지 LLM 이 식별. {kind, kind_label, cards[], docs[{code, title}], ms, error} | `app/routers/live.py:163` |
-| `GET` | `/api/live/spaces/{space}/clause/{node}` | — | 조항 상세 — 전문(개정 전후), 나가고 들어오는 관계와 근거, 요건, 용어 | `app/routers/live.py:265` |
-| `POST` | `/api/live/spaces/{space}/compare` | LiveCompareRequest | 질문을 방식 하나로 실행 — SSE(event: step, done, error). done = {answers[개정 조항마다 답, 조회 조항, 단계별 쿼리와 리턴 결과], text, table, run_id, elapsed_ms} | `app/routers/live.py:169` |
-| `GET` | `/api/live/spaces/{space}/docs` | — | 문서 목록 — 문서마다 종류, 소관, 버전별 조항, 용어, 요건, 청크, 추출 관계 수 | `app/routers/live.py:246` |
-| `GET` | `/api/live/spaces/{space}/docs/{code}` | — | 문서 하나의 조 목록 — 조마다 참조, 피참조 관계 수와 이번 개정의 변경 | `app/routers/live.py:254` |
-| `GET` | `/api/live/spaces/{space}/graph` | — | RDF 그래프의 상태 — 그래프별 트리플 수, 추론 상태, 생성 문장, SPARQL 예시 | `app/routers/live.py:288` |
-| `POST` | `/api/live/spaces/{space}/graph/sparql` | LiveSparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200건, 60초까지) — 결과와 names(내부 이름의 조항 이름). 문장 오류와 시간 초과는 200 에 ok: false | `app/routers/live.py:305` |
-| `POST` | `/api/live/spaces/{space}/graph/sync` | SyncRequest | RDF 그래프 동기화 — SSE(event: step, done, error). 테이블과 비교해 달라진 만큼만 반영, rebuild 면 전체 재생성. 연결이 끊겨도 계속 실행 | `app/routers/live.py:316` |
-| `GET` | `/api/live/spaces/{space}/graph/triples` | — | 트리플 조회 — layer: ONTO, STR, REL, LLM, ATT, CHG 또는 INF(추론). q 검색어, pred 술어. 술어별 건수, 실행한 SQL, names(내부 이름의 조항 이름) | `app/routers/live.py:296` |
-| `GET` | `/api/live/spaces/{space}/impact` | — | 마지막 영향 분석의 결과와 개정안 — {run, view, outdated, advice, advice_run}. 실행한 적이 없으면 run 이 null | `app/routers/live.py:211` |
-| `POST` | `/api/live/spaces/{space}/impact` | LiveImpactRequest | 영향 분석 실행 — RDF 그래프에 질의해 내규 정비 목록, 미반영 의무, 정비 순서, 내규 간 불일치를 산출하고 저장. LLM 호출 없음 | `app/routers/live.py:217` |
-| `GET` | `/api/live/spaces/{space}/ontology` | — | 온톨로지 모델 — 클래스, 프로퍼티(정의, 적재와 추론 건수), 프로퍼티 체인, 공리 | `app/routers/live.py:280` |
-| `GET` | `/api/live/spaces/{space}/report` | — | 영향 분석 보고서(Markdown 파일) — 마지막 분석 결과와 개정안으로 | `app/routers/live.py:232` |
-| `GET` | `/api/live/spaces/{space}/runs` | — | 실행 이력 — kind: COMPARE, IMPACT, ADVICE. 새것부터, 결과 본문은 빼고 | `app/routers/live.py:178` |
-| `GET` | `/api/live/spaces/{space}/runs/{run_id}` | — | 저장된 실행 결과 하나 — {run, result}. 없으면 400 | `app/routers/live.py:186` |
-| `PUT` | `/api/live/spaces/{space}/runs/{run_id}/pin` | PinRequest | 실행 결과 고정 — 고정한 결과는 보관 건수를 넘겨도 지우지 않는다 | `app/routers/live.py:197` |
+| `GET` | `/api/live/demos` | — | 라이브 데모 목록 — {demos[{key, label, kind: docimpact 또는 agent, space, note, sort_order, graph(문서 세트의 RDF 그래프 상태)}], ready, reason?}. 표가 없거나 DB 에 닿지 않으면 기본 목록(ready: false) | `app/routers/live.py:33` |
+| `GET` | `/api/live/spaces/{space}` | — | 문서 세트의 상태 — {space, graph, ready, reason, revisions[], cards[개정 조항], questions[예시 질문], methods, runs(마지막 영향 분석과 개정안)} | `app/routers/live.py:161` |
+| `POST` | `/api/live/spaces/{space}/advice` | AdviceRequest | 개정안 생성 — SSE(event: step, done, error). 정비 대상 조마다 신·구조문대비표, 사유, 확인 사항. nodes 를 주면 그 조만 다시 | `app/routers/live.py:227` |
+| `POST` | `/api/live/spaces/{space}/ask` | LiveAskRequest | 질의 분석 — 자연어 질문이 어느 개정 조항의 무엇을 묻는지, 어느 내규의 이름을 들었는지 LLM 이 식별. {kind, kind_label, cards[], docs[{code, title}], ms, error} | `app/routers/live.py:167` |
+| `GET` | `/api/live/spaces/{space}/clause/{node}` | — | 조항 상세 — 전문(개정 전후), 나가고 들어오는 관계와 근거, 요건, 용어 | `app/routers/live.py:269` |
+| `POST` | `/api/live/spaces/{space}/compare` | LiveCompareRequest | 질문을 방식 하나로 실행 — SSE(event: step, done, error). done = {answers[개정 조항마다 답, 조회 조항, 단계별 쿼리와 리턴 결과], text, table, run_id, elapsed_ms} | `app/routers/live.py:173` |
+| `GET` | `/api/live/spaces/{space}/docs` | — | 문서 목록 — 문서마다 종류, 소관, 버전별 조항, 용어, 요건, 청크, 추출 관계 수 | `app/routers/live.py:250` |
+| `GET` | `/api/live/spaces/{space}/docs/{code}` | — | 문서 하나의 조 목록 — 조마다 참조, 피참조 관계 수와 이번 개정의 변경 | `app/routers/live.py:258` |
+| `GET` | `/api/live/spaces/{space}/graph` | — | RDF 그래프의 상태 — 그래프별 트리플 수, 추론 상태, 생성 문장, SPARQL 예시 | `app/routers/live.py:292` |
+| `GET` | `/api/live/spaces/{space}/graph/infer` | — | 추론 전후 비교의 질의 — {examples[{index, title, rule, sparql}]} | `app/routers/live.py:320` |
+| `POST` | `/api/live/spaces/{space}/graph/infer` | LiveInferRequest | 추론 전후 비교 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께 실행. {plain, inferred(행마다 new, added), rulebase, names}. 한쪽의 오류는 200 에 ok: false | `app/routers/live.py:328` |
+| `POST` | `/api/live/spaces/{space}/graph/sparql` | LiveSparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200건, 60초까지) — 결과와 names(내부 이름의 조항 이름). 문장 오류와 시간 초과는 200 에 ok: false | `app/routers/live.py:309` |
+| `POST` | `/api/live/spaces/{space}/graph/sync` | SyncRequest | RDF 그래프 동기화 — SSE(event: step, done, error). 테이블과 비교해 달라진 만큼만 반영, rebuild 면 전체 재생성. 연결이 끊겨도 계속 실행 | `app/routers/live.py:336` |
+| `GET` | `/api/live/spaces/{space}/graph/triples` | — | 트리플 조회 — layer: ONTO, STR, REL, LLM, ATT, CHG 또는 INF(추론). q 검색어, pred 술어. 술어별 건수, 실행한 SQL, names(내부 이름의 조항 이름) | `app/routers/live.py:300` |
+| `GET` | `/api/live/spaces/{space}/impact` | — | 마지막 영향 분석의 결과와 개정안 — {run, view, outdated, advice, advice_run}. 실행한 적이 없으면 run 이 null | `app/routers/live.py:215` |
+| `POST` | `/api/live/spaces/{space}/impact` | LiveImpactRequest | 영향 분석 실행 — RDF 그래프에 질의해 내규 정비 목록, 미반영 의무, 정비 순서, 내규 간 불일치를 산출하고 저장. LLM 호출 없음 | `app/routers/live.py:221` |
+| `GET` | `/api/live/spaces/{space}/ontology` | — | 온톨로지 모델 — 클래스, 프로퍼티(정의, 적재와 추론 건수), 프로퍼티 체인, 공리 | `app/routers/live.py:284` |
+| `GET` | `/api/live/spaces/{space}/report` | — | 영향 분석 보고서(Markdown 파일) — 마지막 분석 결과와 개정안으로 | `app/routers/live.py:236` |
+| `GET` | `/api/live/spaces/{space}/runs` | — | 실행 이력 — kind: COMPARE, IMPACT, ADVICE. 새것부터, 결과 본문은 빼고 | `app/routers/live.py:182` |
+| `GET` | `/api/live/spaces/{space}/runs/{run_id}` | — | 저장된 실행 결과 하나 — {run, result}. 없으면 400 | `app/routers/live.py:190` |
+| `PUT` | `/api/live/spaces/{space}/runs/{run_id}/pin` | PinRequest | 실행 결과 고정 — 고정한 결과는 보관 건수를 넘겨도 지우지 않는다 | `app/routers/live.py:201` |
 
 ## ⑦ 라이브 데모 › AI Agent (Select AI Agent)
 
@@ -466,6 +468,12 @@
 
 ```python
     revisions: list[str] = []
+```
+
+### `LiveInferRequest`
+
+```python
+    index: int = 0
 ```
 
 ### `LiveSparqlRequest`

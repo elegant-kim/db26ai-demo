@@ -514,6 +514,50 @@ class TestModel:
         assert [e for e in edges if X.ENDS[e[0]] != e[1:] or not {*e[1:]} <= nodes] == []
 
 
+class TestBeforeAndAfterInference:
+    """Graph › RDF › 추론 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께."""
+
+    def test_the_provision_is_the_changed_one_most_provisions_depend_on(self):
+        r, a, _, _, _ = material()
+        got = X.most_cited(r.changes, a.edges)
+        by = {c.unit: len({e.src for e in a.edges if e.dst == c.unit}) for c in r.changes if c.type != "Added"}
+        assert by[got] == max(by.values()) > 0
+        assert X.most_cited([c for c in r.changes if c.type == "Added"], a.edges) == "" == X.most_cited([], a.edges)
+
+    def test_the_same_query_is_asked_twice(self, monkeypatch):
+        """양쪽에 같은 문장을 보내고, 추론 쪽은 겹치는 행을 먼저 둔다 — 더 나온 행에만 표시가 붙는다."""
+        asked = []
+
+        async def select(conn, sp, text, *, layers=None, **_):
+            asked.append((text, layers))
+            cell = lambda s: [{"short": s, "kind": "uri"}]      # noqa: E731
+            return {"columns": ["clause"], "rows": [cell(s) for s in (["d:B"] if layers else ["d:C", "d:A", "d:B"])], "sql": "SELECT …", "elapsed_ms": 3}
+        monkeypatch.setattr(X.G, "select", select)
+        example = X.infer_examples("d:XB_a2-10_p1", "「예시」 제2-10조제1항")[0]
+        got = asyncio.run(X.infer(None, None, example))
+        assert asked == [(example["sparql"], X.ASSERTED), (example["sparql"], None)] and "INF" not in X.ASSERTED
+        assert [r[0]["t"] for r in got["plain"]["rows"]] == ["d:B"] and not any(got["plain"]["new"])
+        assert [(r[0]["t"], n) for r, n in zip(got["inferred"]["rows"], got["inferred"]["new"], strict=True)] == [("d:B", False), ("d:A", True), ("d:C", True)]
+        assert (got["plain"]["count"], got["inferred"]["count"], got["inferred"]["added"]) == (1, 3, 2)
+
+    def test_a_failed_side_is_not_an_empty_answer(self, monkeypatch):
+        async def select(conn, sp, text, *, layers=None, **_):
+            if layers:
+                raise X.G.DiError("SPARQL 실행 오류: DPY-4024: call timeout")
+            return {"columns": ["doc"], "rows": [[{"short": "d:A", "kind": "uri"}]], "sql": "", "elapsed_ms": 1}
+        monkeypatch.setattr(X.G, "select", select)
+        got = asyncio.run(X.infer(None, None, X.infer_examples("", "")[0]))
+        assert got["plain"] == {"ok": False, "error": X.TOO_LONG} and got["inferred"]["new"] == [False] and got["inferred"]["added"] == 0
+
+    def test_the_queries_are_reads_and_use_the_vocabulary(self):
+        got = X.infer_examples("d:XB_a2-10_p1", "「예시」 제2-10조제1항")
+        assert [x["index"] for x in got] == list(range(4)) and "제2-10조제1항" in got[0]["title"] and "d:XB_a2-10_p1" in got[0]["sparql"]
+        assert len(X.infer_examples("", "")) == 3
+        for x in got:
+            X.rdf.check_sparql(x["sparql"])
+            assert {w for w in re.findall(r"(?<![\w?]):(\w+)", x["sparql"])} <= {p.name for p in O.PROPS} | {n for n, _, _ in O.NORM_CLASSES} and not leaks(x["title"])
+
+
 def test_notes_of_a_change_use_the_words_of_the_screen():
     assert W.note_text("윗단위가 의무로 늘어놓은 것") == "상위 항에 규정된 의무 항목"
     assert W.note_text("값: 3영업일 이내 → 7영업일 이내") == "기준 3영업일 이내 → 7영업일 이내"

@@ -21,7 +21,7 @@ GROUPS = [
     ("② 임베딩 · ONNX 모델", ["/vector/embedding-config", "/vector/onnx-models"]),
     ("③ JSON Relational Duality", ["/duality/"]),
     ("④ Graph › Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)", ["/env/"]),
-    ("④ Graph › RDF — 표본 그래프 · 트리플 · 추론 · SPARQL", ["/rdf/"]),
+    ("④ Graph › RDF — 기본 예제 · 트리플 · 추론 · SPARQL", ["/rdf/"]),
     ("⑤ 개발생산성 향상", ["/productivity/"]),
     ("⑥ DB성능관리 › 1.분석 — LLM 리포트 분석(시연용)", ["/awr/"]),
     ("⑥ DB성능관리 › 1.분석 자료 넣기 · 참고-KMS", ["/perf/"]),

@@ -31,7 +31,7 @@ NO_DB = "데이터베이스에 연결되지 않았습니다."
 
 @router.get("/demos")
 async def live_demos():
-    """라이브 데모 목록 — {demos[{key, label, kind: docimpact 또는 agent, space, note, sort_order}], ready, reason?}. 표가 없거나 DB 에 닿지 않으면 기본 목록(ready: false)"""
+    """라이브 데모 목록 — {demos[{key, label, kind: docimpact 또는 agent, space, note, sort_order, graph(문서 세트의 RDF 그래프 상태)}], ready, reason?}. 표가 없거나 DB 에 닿지 않으면 기본 목록(ready: false)"""
     try:
         pool = await get_pool()
     except Exception as e:                                  # DB 에 닿지 않는 곳에서도 메뉴는 돈다
@@ -80,6 +80,10 @@ class PinRequest(BaseModel):
 
 class LiveSparqlRequest(BaseModel):
     query: str = ""
+
+
+class LiveInferRequest(BaseModel):
+    index: int = 0                       # `GET …/graph/infer` 가 준 질의의 번호
 
 
 class SyncRequest(BaseModel):
@@ -310,6 +314,22 @@ async def live_sparql(space: str, req: LiveSparqlRequest):
             got = await di_docs.sparql(conn, sp, req.query)
         return {**got, "names": await di_live.names(pool, space, (c["t"] for r in got.get("rows", ()) for c in r))}
     return await _run(sparql)
+
+
+@router.get("/spaces/{space}/graph/infer")
+async def live_infer_examples(space: str):
+    """추론 전후 비교의 질의 — {examples[{index, title, rule, sparql}]}"""
+    async def examples(pool):
+        return {"examples": await di_live.infer_examples(pool, space)}
+    return await _run(examples)
+
+
+@router.post("/spaces/{space}/graph/infer")
+async def live_infer(space: str, req: LiveInferRequest):
+    """추론 전후 비교 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께 실행. {plain, inferred(행마다 new, added), rulebase, names}. 한쪽의 오류는 200 에 ok: false"""
+    async def infer(pool):
+        return await di_live.infer(pool, space, req.index)
+    return await _run(infer)
 
 
 @router.post("/spaces/{space}/graph/sync")

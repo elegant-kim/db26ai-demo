@@ -52,7 +52,7 @@ class GraphSet:
 
 
 SETS = {
-    "sample": GraphSet("sample", "표본 그래프", "RDF_SAMPLE", "지어낸 규범 문서 몇 건 — 문서 종류의 계층 · 조항 · 근거 관계. 문서 없이 RDF 를 소개할 때 쓴다"),
+    "sample": GraphSet("sample", "기본 예제", "RDF_SAMPLE", "지어낸 규범 문서 몇 건 — 문서 종류의 계층 · 조항 · 근거 관계. 문서 없이 RDF 를 소개할 때 쓴다"),
     # 통합 테스트 전용 — 테스트는 이것만 만들고 지운다(Mac 과 운영이 같은 DB 라 표본 그래프를 건드리지 않는다)
     "pytest": GraphSet("pytest", "테스트", "PYTEST_RDF", "통합 테스트 전용", test=True),
 }
@@ -64,7 +64,7 @@ def get_set(key: str) -> GraphSet:
     return SETS[key]
 
 
-# ── 표본 그래프 — 전부 지어낸 것이다 ─────────────────────────────────────────
+# ── 기본 예제(표본 그래프) — 전부 지어낸 것이다 ─────────────────────────────────────────
 def _i(name: str) -> str:
     return f"<{NS}{name}>"
 

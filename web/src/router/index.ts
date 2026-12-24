@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { LIVE_FALLBACK } from '@/lib/live'
 import { MENUS, homePath } from '@/lib/menu'
 import { PERF_OLD_TABS } from '@/lib/perf'
 
@@ -36,6 +37,9 @@ router.beforeEach((to) => {
     return { path: '/productivity', query: { ...rest, sub: 'oci', part: sub } }
   }
   if (to.path === '/graph' && typeof sub === 'string' && GRAPH_OLD_SUBS[sub]) return { path: '/graph', query: { ...to.query, sub: 'pg', part: GRAPH_OLD_SUBS[sub] } }
+  // 2026-12-24: 라이브 데모의 「문서 › RDF 그래프」 는 Graph › RDF 의 「문서 온톨로지」 가 됐다
+  if (to.path === '/live' && sub === 'docs' && to.query.part === 'graph')
+    return { path: '/graph', query: { sub: 'rdf', part: 'define', set: LIVE_FALLBACK.find((d) => d.key === to.query.demo)?.space ?? 'own' } }
   // 2026-12-04: DB성능관리 서브탭을 6개로 재편 — 옛 서브탭 주소(지원 건 · 진단·조치 · 지식)를 새 자리로
   if (to.path === '/perf' && typeof sub === 'string' && PERF_OLD_TABS[sub]) return { path: '/perf', query: { ...to.query, sub: PERF_OLD_TABS[sub] } }
 })

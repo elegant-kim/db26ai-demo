@@ -2,7 +2,7 @@ import { api } from './api'
 
 /** ⑦ 라이브 데모 — 메뉴에서 고르는 데모 목록. 정본 app/live.py (2026-12-17, 설계 docs/design/09 3절). */
 export type LiveKind = 'docimpact' | 'agent'
-export interface LiveDemo { key: string; label: string; kind: LiveKind; space: string | null; note: string | null; sort_order: number }
+export interface LiveDemo { key: string; label: string; kind: LiveKind; space: string | null; note: string | null; sort_order: number; graph?: string }      // graph = 문서 세트의 RDF 그래프 상태(없으면 빈 글)
 export interface LiveDemos { success: boolean; demos: LiveDemo[]; ready: boolean; reason?: string }
 
 export const getLiveDemos = () => api.get<LiveDemos>('/api/live/demos', { timeout: 15_000 }).then((r) => r.data)

@@ -4,8 +4,8 @@ import { postSse } from '@/composables/useSse'
 import { errorMessage } from '@/lib/api'
 import { fmtMs } from '@/lib/format'
 import {
-  METHOD_IDS, askQuestion, getClause, getImpact, getRun, getRuns, getSpace, pinRun, runImpact, spaceUrl,
-  type AskKind, type Asked, type ClauseDetail, type CompareResult, type DocRef, type ImpactResponse, type MethodId, type RunHead, type SpaceInfo, type Step,
+  METHOD_IDS, askQuestion, getClause, getGraph, getImpact, getRun, getRuns, getSpace, pinRun, runImpact, spaceUrl,
+  type AskKind, type Asked, type ClauseDetail, type CompareResult, type DocRef, type GraphState, type ImpactResponse, type MethodId, type RunHead, type SpaceInfo, type Step,
 } from '@/lib/docimpact'
 
 /** 방식 하나의 실행 — 도는 동안은 단계(steps)가 개정 조항마다 쌓이고, 끝나면 결과(result)가 든다. saved = 저장된 결과를 연 것이면 실행 일시, graph = 결과가 쓴 그래프의 생성 일시 */
@@ -192,6 +192,11 @@ function create(space: string) {
     /** 그래프를 다시 만든 뒤 — 읽어 둔 것을 다시 읽는다 */
     async function refresh() { cache.clear(); hide(); await load(true); if (impact.value) await loadImpact(true) }
 
+    // ── RDF 그래프의 상태 — Graph › RDF 의 「문서 온톨로지」 가 읽는다 ──
+    const graph = ref<GraphState | null>(null)
+    const graphError = ref('')
+    async function loadGraph() { try { graph.value = await getGraph(space); graphError.value = '' } catch (e) { graphError.value = errorMessage(e, 'RDF 그래프의 상태를 조회하지 못했습니다.') } }
+
     // ── 그래프 동기화 — 화면을 떠나도 서버에서 끝까지 돈다. 다른 화면에 다녀와도 단계가 이어지게 여기 둔다 ──
     const syncSteps = ref<SyncStep[]>([])
     const syncing = ref(false)
@@ -210,14 +215,14 @@ function create(space: string) {
           else if (type === 'error') syncError.value = d.message || '동기화하지 못했습니다.'
         })
       } catch (e) { syncError.value = errorMessage(e, '동기화하지 못했습니다.') }
-      await refresh()
+      await Promise.all([refresh(), loadGraph()])
       syncing.value = false
     }
 
     return {
       space, info, error, loading, load, cardOf, question, asked, asking, askError, cards, docs, kind, active, link, runs, running, outdated, ask, setCards, dropDoc, run, stop, reset,
       history, historyError, loadHistory, pin, open, impact, impactBusy, impactError, progress, loadImpact, analyze, draft,
-      trail, clause, clauseError, show, back, hide, syncSteps, syncing, syncResult, syncError, sync,
+      trail, clause, clauseError, show, back, hide, graph, graphError, loadGraph, syncSteps, syncing, syncResult, syncError, sync,
     }
   })
 }

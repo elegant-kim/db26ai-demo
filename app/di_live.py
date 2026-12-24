@@ -159,6 +159,24 @@ async def names(pool, key: str, nodes: Iterable[str]) -> dict[str, str]:
     return X.names(c.book, c.result.changes, nodes)
 
 
+async def infer_examples(pool, key: str) -> list[dict]:
+    """추론 전후 비교의 질의 — 개정 조항은 문서 세트에서 고른다."""
+    c = await context(pool, key)
+    target = X.most_cited(c.result.changes, c.material.answers.edges)
+    return X.infer_examples(target, c.book.name(target) if target else "")
+
+
+async def infer(pool, key: str, index: int) -> dict:
+    """추론 전후 비교 하나를 실행한다(실행 제한 60초) — 결과와 내부 이름의 조항 이름."""
+    asked = next((x for x in await infer_examples(pool, key) if x["index"] == index), None)
+    if asked is None:
+        raise LiveError("질의를 찾을 수 없습니다")
+    sp = Y.space_of(await row(pool, key))
+    async with limited() as conn:
+        got = await X.infer(conn, sp, asked)
+    return {**got, "names": await names(pool, key, (c["t"] for side in ("plain", "inferred") for r in got[side].get("rows", ()) for c in r))}
+
+
 def _pick(cards: Iterable[C.Card], nodes: Sequence[str]) -> list[C.Card]:
     chosen = [x for x in cards if x.node in set(nodes)]
     if not chosen:

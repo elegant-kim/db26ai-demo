@@ -1,10 +1,11 @@
-"""문서 변경 영향도 분석 — 「문서」 화면의 자료: 문서 목록, 조항 상세, 온톨로지 모델, RDF 그래프. 설계 `docs/design/10` 11.3.
+"""문서 변경 영향도 분석 — 「문서」 화면(문서 목록, 조항 상세, 온톨로지 모델)과 Graph › RDF 의 「문서 온톨로지」 가 읽는 자료. 설계 `docs/design/10` 11.3.
 
   documents   문서와 버전마다의 건수(조항, 관계, 용어, 요건, 청크)
   document    문서 하나의 조 목록 — 참조 · 피참조 관계와 이번 개정의 변경
   clause      조항 하나 — 글(개정 전후), 관계와 그 근거, 요건, 용어. 세 화면의 상세 창이 함께 쓴다
   model       온톨로지 모델 — 클래스, 프로퍼티, 추론 규칙과 지금 그래프에 든 건수
   graph       RDF 그래프의 상태와 생성 문장       triples · sparql   트리플 조회와 SPARQL 실행(읽기만)
+  infer       추론 전후 비교 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께
 글과 관계는 테이블에서, 건수와 트리플은 그래프에서 읽는다. 여기서 쓰는 이름은 어휘의 이름표(`di_onto`) 그대로다.
 """
 from __future__ import annotations
@@ -260,6 +261,10 @@ async def triples(conn, sp: G.Space, layer: str, q: str = "", pred: str = "", pa
             "predicates": [{"p": name(p).lstrip(":"), "label": O.label_of(name(p).lstrip(":")), "count": int(n)} for p, n in preds]}
 
 
+def _shown(line: Sequence[dict]) -> list[dict]:
+    return [{"t": c["short"] or "", "literal": c["kind"] == "literal"} for c in line]
+
+
 async def sparql(conn, sp: G.Space, query: str) -> dict:
     """화면에서 적은 SPARQL — SELECT · ASK 만, 이름 공간(`:` · `d:`)은 앞에 붙인다. 문장이 틀린 것은 오류가 아니라 결과의 하나다(ok: false)."""
     text = rdf.check_sparql(query)
@@ -267,5 +272,52 @@ async def sparql(conn, sp: G.Space, query: str) -> dict:
         got = await G.select(conn, sp, text, limit=ROW_LIMIT)
     except G.DiError as e:
         return {"ok": False, "error": TOO_LONG if "DPY-4024" in str(e) else str(e)}
-    return {"ok": True, "columns": got["columns"], "rows": [[{"t": c["short"] or "", "literal": c["kind"] == "literal"} for c in r] for r in got["rows"]], "count": got["count"], "sql": got["sql"],
+    return {"ok": True, "columns": got["columns"], "rows": [_shown(r) for r in got["rows"]], "count": got["count"], "sql": got["sql"],
             "elapsed_ms": got["elapsed_ms"], "limited": got["count"] >= ROW_LIMIT}
+
+
+# ── 추론 전후 비교 ───────────────────────────────────────────────────────────
+ASSERTED = ("ONTO", *O.LAYERS)                                     # 추론 그래프를 뺀 그래프 전부
+_LINKED = "|".join(f":{r}" for r in (*O.CITED_RELS, "implements"))      # 문서에서 추출한 조항 간 관계 — 추론 없이도 답이 나오는 갈래
+_DEPENDS = f"(:directlyDependsOn|{_LINKED})"
+
+
+def most_cited(changes: Iterable[E.Change], edges: Iterable[E.Edge]) -> str:
+    """추론 전후를 볼 개정 조항 — 있던 조항의 변경 가운데 직접 의존하는 조항이 가장 많은 것. 없으면 빈 글."""
+    changed = {c.unit for c in changes if c.type != "Added"}
+    by: dict[str, set[str]] = defaultdict(set)
+    for e in edges:
+        if e.dst in changed:
+            by[e.dst].add(e.src)
+    return min(by, key=lambda n: (-len(by[n]), n), default="")
+
+
+def infer_examples(target: str, name: str) -> list[dict]:
+    """같은 SPARQL 을 추론 없이, 추론과 함께 실행할 질의. target = 개정 조항(`d:…`), name = 그 조항의 이름 — 없으면 그 질의는 뺀다."""
+    out = [("조항 간 직접 의존 관계", "하위 프로퍼티, 프로퍼티 체인", f"SELECT DISTINCT ?clause ?upper WHERE {{ ?clause {_DEPENDS} ?upper }}"),
+           ("내규에 속하는 문서", "하위 클래스", "SELECT ?doc WHERE { ?doc rdf:type :InternalNorm }"),
+           ("조항의 책임 부서", "프로퍼티 체인", "SELECT ?clause ?dept WHERE { ?clause :responsibleUnit ?dept }")]
+    if target:
+        out.insert(0, (f"{name} 개정의 영향 조항", "프로퍼티 체인", f"SELECT DISTINCT ?clause WHERE {{ ?clause {_DEPENDS}+ {target} }}"))
+    return [{"index": i, "title": title, "rule": rule, "sparql": Q.pretty(text)} for i, (title, rule, text) in enumerate(out)]
+
+
+async def infer(conn, sp: G.Space, example: dict) -> dict:
+    """질의 하나를 두 번 — 추론 그래프 없이, 추론 그래프와 함께. 추론 쪽은 겹치는 행을 먼저 두고(양쪽의 같은 행이 마주 본다) 추론으로 더 나온 행에 new 를 붙인다."""
+    sides: dict[str, dict] = {}
+    seen: set[tuple] = set()
+    for side, layers in (("plain", ASSERTED), ("inferred", None)):
+        try:
+            got = await G.select(conn, sp, example["sparql"], layers=layers)
+        except G.DiError as e:
+            sides[side] = {"ok": False, "error": TOO_LONG if "DPY-4024" in str(e) else str(e)}
+            continue
+        rows = sorted((_shown(r) for r in got["rows"]), key=lambda r: [c["t"] for c in r])
+        keys = [tuple(c["t"] for c in r) for r in rows]
+        new = [side == "inferred" and sides["plain"]["ok"] and k not in seen for k in keys]
+        if side == "plain":
+            seen = set(keys)
+        order = sorted(range(len(rows)), key=lambda i: new[i])
+        sides[side] = {"ok": True, "columns": got["columns"], "rows": [rows[i] for i in order[:ROW_LIMIT]], "new": [new[i] for i in order[:ROW_LIMIT]], "count": len(rows), "added": sum(new),
+                       "sql": got["sql"], "elapsed_ms": got["elapsed_ms"], "limited": len(rows) > ROW_LIMIT}
+    return {**example, **sides, "rulebase": G.RULEBASE}

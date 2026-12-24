@@ -155,6 +155,11 @@ export interface Triples {
 }
 export interface SparqlResult { ok: boolean; error?: string; columns?: string[]; rows?: { t: string; literal: boolean }[][]; count?: number; sql?: string; elapsed_ms?: number; limited?: boolean; names?: Record<string, string> }
 
+/** 추론 전후 비교 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께. new = 추론으로 더 나온 행 */
+export interface InferExample { index: number; title: string; rule: string; sparql: string }
+export interface InferSide { ok: boolean; error?: string; columns?: string[]; rows?: { t: string; literal: boolean }[][]; new?: boolean[]; count?: number; added?: number; sql?: string; elapsed_ms?: number; limited?: boolean }
+export interface InferResult extends InferExample { plain: InferSide; inferred: InferSide; rulebase: string; names: Record<string, string> }
+
 // ── 호출 ─────────────────────────────────────────────────────────────────────
 export const spaceUrl = (space: string, path = '') => `/api/live/spaces/${encodeURIComponent(space)}${path}`
 const get = <T>(space: string, path = '', params?: Record<string, unknown>) => api.get<T & { success: boolean }>(spaceUrl(space, path), { params }).then((r) => r.data as T)
@@ -173,6 +178,8 @@ export const getClause = (s: string, node: string) => get<{ clause: ClauseDetail
 export const getOntology = (s: string) => get<Ontology>(s, '/ontology')
 export const getGraph = (s: string) => get<GraphState>(s, '/graph')
 export const getTriples = (s: string, p: { layer: string; q?: string; pred?: string; page?: number; size?: number }) => get<Triples>(s, '/graph/triples', p)
+export const getInferExamples = (s: string) => get<{ examples: InferExample[] }>(s, '/graph/infer').then((d) => d.examples)
+export const runInfer = (s: string, index: number) => post<InferResult>(s, '/graph/infer', { index })
 export const runSparql = (s: string, query: string) => post<SparqlResult>(s, '/graph/sparql', { query })
 
 // ── 화면의 나눔과 색 ─────────────────────────────────────────────────────────
@@ -188,7 +195,6 @@ export type ImpactPart = (typeof IMPACT_PARTS)[number]['id']
 export const DOC_PARTS = [
   { id: 'list', label: '문서 목록' },
   { id: 'model', label: '온톨로지 모델' },
-  { id: 'graph', label: 'RDF 그래프' },
 ] as const
 export type DocPart = (typeof DOC_PARTS)[number]['id']
 

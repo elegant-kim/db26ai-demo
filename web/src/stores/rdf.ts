@@ -37,7 +37,7 @@ export const useRdfStore = defineStore('rdf', () => {
           if (i >= 0) steps.value[i] = d
           else steps.value.push(d)
         } else if (type === 'error') createError.value = d.message || '만들지 못했습니다.'
-        else if (type === 'done') message.value = `표본 그래프를 만들었습니다 — 트리플 ${d.triples}건 (${(d.elapsed_ms / 1000).toFixed(1)}초)`
+        else if (type === 'done') message.value = `기본 예제를 만들었습니다 — 트리플 ${d.triples}건 (${(d.elapsed_ms / 1000).toFixed(1)}초)`
       })
     } catch (e) { createError.value = errorMessage(e, '만드는 중에 연결이 끊겼습니다.') }
     busy.value = ''

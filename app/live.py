@@ -30,6 +30,9 @@ LIST_SQL = """SELECT demo_key, label, kind, space_key, note, sort_order
 FROM live_demo WHERE hidden = 0 ORDER BY sort_order, demo_key"""
 
 
+GRAPH_SQL = "SELECT space_key, graph_status FROM di_space WHERE graph_status <> 'NONE'"
+
+
 def is_missing_table(e: Exception) -> bool:
     return "ORA-00942" in str(e)
 
@@ -40,12 +43,19 @@ def to_demo(row: tuple) -> dict:
 
 
 async def list_demos(pool) -> list[dict]:
-    """숨기지 않은 데모 — 모르는 kind 는 뺀다(화면이 그릴 수 없다)."""
+    """숨기지 않은 데모 — 모르는 kind 는 뺀다(화면이 그릴 수 없다). graph = 그 문서 세트의 RDF 그래프 상태(없으면 빈 글 — Graph › RDF 의 데이터 목록이 쓴다)."""
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
             await cur.execute(LIST_SQL)
             rows = [to_demo(r) for r in await cur.fetchall()]
+            try:
+                await cur.execute(GRAPH_SQL)
+                graphs = dict(await cur.fetchall())
+            except Exception as e:                          # 문서 세트의 테이블이 없는 DB 에서도 목록은 돈다
+                if not is_missing_table(e):
+                    raise
+                graphs = {}
     unknown = [d["key"] for d in rows if d["kind"] not in KINDS]
     if unknown:
         logger.warning("[live] 모르는 kind 의 데모를 뺐다: %s", ", ".join(unknown))
-    return [d for d in rows if d["kind"] in KINDS]
+    return [{**d, "graph": graphs.get(d["space"], "")} for d in rows if d["kind"] in KINDS]

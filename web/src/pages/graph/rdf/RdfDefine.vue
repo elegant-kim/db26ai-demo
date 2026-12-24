@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RDF › 정의 — RDF 가 무엇인지(Property Graph 와 견줘) + 지금 그래프의 상태 + 만드는 문장 + 표본 그래프 만들기 · 지우기.
+ * RDF › 정의 — RDF 가 무엇인지(Property Graph 와 견줘) + 지금 그래프의 상태 + 만드는 문장 + 기본 예제 만들기 · 지우기.
  * 만들기는 수십 초(추론 그래프 하나에 10~20초) — 단계마다 서버가 알려 준다(SSE).
  */
 import { computed, ref } from 'vue'
@@ -52,10 +52,10 @@ function go(kind: 'recreate' | 'drop') {
       </div>
 
       <div class="mt-4 flex flex-wrap items-center gap-2">
-        <Button v-if="m && !m.ready" :busy="r.busy === 'create'" :disabled="!!r.busy && r.busy !== 'create'" @click="r.create()">표본 그래프 만들기</Button>
+        <Button v-if="m && !m.ready" :busy="r.busy === 'create'" :disabled="!!r.busy && r.busy !== 'create'" @click="r.create()">기본 예제 만들기</Button>
         <template v-else-if="m">
           <Button size="sm" variant="secondary" :busy="r.busy === 'create'" :disabled="!!r.busy && r.busy !== 'create'" @click="confirm = 'recreate'">다시 만들기</Button>
-          <Button size="sm" variant="danger" :busy="r.busy === 'drop'" :disabled="!!r.busy && r.busy !== 'drop'" @click="confirm = 'drop'">표본 그래프 지우기</Button>
+          <Button size="sm" variant="danger" :busy="r.busy === 'drop'" :disabled="!!r.busy && r.busy !== 'drop'" @click="confirm = 'drop'">기본 예제 지우기</Button>
         </template>
         <span class="text-xs" style="color: var(--text-muted);">
           지어낸 규범 문서 다섯 건(트리플 {{ m?.sample_triples ?? '—' }}건)입니다. 만드는 데 40초쯤 걸립니다 — 추론 그래프 하나에 10~20초.
@@ -93,9 +93,9 @@ function go(kind: 'recreate' | 'drop') {
       </div>
     </Card>
 
-    <ConfirmModal :open="confirm !== ''" :title="confirm === 'drop' ? '표본 그래프를 지울까요?' : '표본 그래프를 다시 만들까요?'" :danger="confirm === 'drop'"
+    <ConfirmModal :open="confirm !== ''" :title="confirm === 'drop' ? '기본 예제를 지울까요?' : '기본 예제를 다시 만들까요?'" :danger="confirm === 'drop'"
       :confirm-label="confirm === 'drop' ? '지우기' : '다시 만들기'" @confirm="go(confirm as 'recreate' | 'drop')" @cancel="confirm = ''">
-      <template v-if="confirm === 'drop'">그래프와 추론 그래프 둘을 지웁니다. RDF 네트워크는 남습니다. 지운 동안 「트리플」 · 「추론」 · 「SPARQL」 이 비어 있습니다 — [표본 그래프 만들기] 로 다시 만듭니다.</template>
+      <template v-if="confirm === 'drop'">그래프와 추론 그래프 둘을 지웁니다. RDF 네트워크는 남습니다. 지운 동안 「트리플」 · 「추론」 · 「SPARQL」 이 비어 있습니다 — [기본 예제 만들기] 로 다시 만듭니다.</template>
       <template v-else>지금 그래프를 지우고 같은 내용으로 다시 만듭니다. 40초쯤 걸리고 그동안 다른 RDF 화면이 실패합니다.</template>
     </ConfirmModal>
   </div>

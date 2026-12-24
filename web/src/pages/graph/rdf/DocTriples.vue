@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 트리플 조회 — 그래프 하나를 술어 · 검색어로 거른다. 실행한 SQL 을 함께 보인다. */
+/** RDF › 트리플(문서 온톨로지) — 그래프 하나를 술어 · 검색어로 거른다. 실행한 SQL 을 함께 보인다. */
 import { computed, ref, watch } from 'vue'
 import { Rows3, Search } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'

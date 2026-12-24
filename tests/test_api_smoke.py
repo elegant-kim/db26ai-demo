@@ -957,6 +957,7 @@ class TestLiveDemos:
         for x in d["demos"]:
             assert x["label"] and x["kind"] in ("docimpact", "agent")
             assert x["key"].isascii() and " " not in x["key"]        # 주소에 그대로 실린다
+            assert not x.get("graph") or x["kind"] == "docimpact"    # Graph › RDF 의 데이터 목록이 쓴다
         orders = [x["sort_order"] for x in d["demos"]]
         assert orders == sorted(orders)
 
@@ -983,7 +984,7 @@ class TestDocImpact:
         pytest.skip("분석할 수 있는 문서 세트가 없다")
 
     def test_없는_문서_세트는_400(self, client):
-        for path in ("no_such_space", "no_such_space/docs", "no_such_space/docs/X", "no_such_space/clause/X_a1", "no_such_space/graph", "no_such_space/graph/triples",
+        for path in ("no_such_space", "no_such_space/docs", "no_such_space/docs/X", "no_such_space/clause/X_a1", "no_such_space/graph", "no_such_space/graph/triples", "no_such_space/graph/infer",
                      "no_such_space/ontology", "no_such_space/impact", "no_such_space/runs", "no_such_space/runs/1"):
             r = client.get(f"{self.BASE}/{path}")
             assert r.status_code == 400 and r.json()["error"], path
@@ -1034,6 +1035,18 @@ class TestDocImpact:
         bad = run("SELECT ?x WHERE { ?x :partOf }")
         assert bad.status_code == 200 and bad.json()["ok"] is False and "ORA-" in bad.json()["error"]
         assert run("DELETE WHERE { ?s ?p ?o }").status_code == 400
+
+    def test_추론_전후_비교(self, client, space):
+        """같은 SPARQL 을 두 번 — 추론 쪽에 추론 없는 쪽의 답이 모두 들어 있고, 나머지에만 표시가 붙는다."""
+        key, _ = space
+        examples = client.get(f"{self.BASE}/{key}/graph/infer").json()["examples"]
+        assert examples and all(e["title"] and "SELECT" in e["sparql"] for e in examples)
+        for e in examples:
+            d = client.post(f"{self.BASE}/{key}/graph/infer", json={"index": e["index"]}).json()
+            assert d["plain"]["ok"] and d["inferred"]["ok"], d
+            assert d["inferred"]["count"] == d["plain"]["count"] + d["inferred"]["added"] and d["inferred"]["added"] > 0, e["title"]
+            assert "_ALL" in d["inferred"]["sql"] and "_ALL" not in d["plain"]["sql"]
+        assert client.post(f"{self.BASE}/{key}/graph/infer", json={"index": 99}).status_code == 400
 
     def test_실행_이력(self, client, space):
         key, _ = space
@@ -1270,7 +1283,7 @@ class TestRdf:
         d = client.get("/api/rdf/meta").json()
         assert d["success"] is True
         if not d["ready"]:
-            pytest.skip("표본 그래프가 없다 — Graph › RDF › 정의에서 만든다")
+            pytest.skip("기본 예제가 없다 — Graph › RDF › 정의에서 만든다")
         return d
 
     def test_상태와_만드는_문장(self, meta):

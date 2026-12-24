@@ -1,6 +1,6 @@
 """④ Graph › RDF — `/api/rdf/*` (2026-12-17). 정본 `app/rdf.py`.
 
-표본 그래프 만들기는 수십 초(네트워크가 없으면 20초쯤 더) — SSE 로 단계마다 알린다. 나머지는 JSON.
+기본 예제 만들기는 수십 초(네트워크가 없으면 20초쯤 더) — SSE 로 단계마다 알린다. 나머지는 JSON.
 """
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ async def rdf_sparql(req: SparqlRequest):
 
 @router.post("/sample/create")
 async def rdf_sample_create(req: SetRequest):
-    """표본 그래프 만들기 — SSE(event: step, done, error). 네트워크(없으면) → 그래프 → 트리플 → 추론 RDFS → OWLPRIME. 있으면 지우고 다시"""
+    """기본 예제 만들기 — SSE(event: step, done, error). 네트워크(없으면) → 그래프 → 트리플 → 추론 RDFS → OWLPRIME. 있으면 지우고 다시"""
     try:
         gs = rdf.get_set(req.set)
     except rdf.RdfError as e:
@@ -123,7 +123,7 @@ async def rdf_sample_create(req: SetRequest):
 
 @router.post("/sample/drop")
 async def rdf_sample_drop(req: SetRequest):
-    """표본 그래프 지우기 — 추론 그래프 둘과 그래프. 네트워크는 남긴다"""
+    """기본 예제 지우기 — 추론 그래프 둘과 그래프. 네트워크는 남긴다"""
     try:
         return {"success": True, **await rdf.drop_set(req.set)}
     except rdf.RdfError as e:
