@@ -2,6 +2,7 @@
 /**
  * SQL/PGQ — ① 기존 표 위에 그래프를 "정의"만 한다(DDL) ② 같은 질문을 JOIN 과 MATCH 로 나란히.
  * 옛 화면의 그래프 관리·SQL vs SQL/PGQ·관계 탐색을 이 한 장으로 줄였다. 질문 셋은 app/envgraph.py 의 COMPARE_QUERIES 가 정본.
+ * 비교는 [예시 | 직접 입력] — `&input=custom` 이면 직접 입력(PgqCustom)으로 연다.
  * 그래프 생성/삭제는 샘플 환경에서만 — 실제 환경의 그래프는 데이터 쪽 소유라 읽기만 한다.
  */
 import { computed, onMounted, ref, watch } from 'vue'
@@ -14,20 +15,23 @@ import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
-import ResultTable from '@/components/demo/ResultTable.vue'
-import CompareView from '@/components/demo/CompareView.vue'
+import Segmented from '@/components/demo/Segmented.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
+import PgqCustom from './PgqCustom.vue'
+import PgqResult from './PgqResult.vue'
 import { useRunParam } from '@/composables/useRunParam'
-import { rowsEqual } from '@/lib/normalize'
+import { useSubTab } from '@/composables/useSubTab'
 import { useGraphStore } from '@/stores/graph'
 
 const g = useGraphStore()
 const route = useRoute()
 const confirmDrop = ref(false)
 onMounted(() => { void g.loadPgq() })
+const INPUTS = [{ value: 'example', label: '예시' }, { value: 'custom', label: '직접 입력' }]
+const { sub: input, set: setInput } = useSubTab<'example' | 'custom'>(['example', 'custom'], 'example', 'input', '/graph')
 // `?run=1` 이면 한 번 실행한다 — 기능 지도 딥링크·헤드리스 캡처·시연용 (설계서 05 §3.3)
-useRunParam('/graph', () => { void g.loadPgq().then(() => { if (!g.currentCompare) void g.compare() }) },
+useRunParam('/graph', () => { void g.loadPgq().then(() => { if (input.value === 'example' && !g.currentCompare) void g.compare() }) },
   () => route.query.sub !== 'rdf' && route.query.part === 'pgq')
 watch(() => [g.source, g.mask], () => { void g.loadPgq(true) })
 
@@ -35,8 +39,6 @@ const options = computed(() => g.compareQueries.map((q) => ({ value: String(q.in
 const selected = computed({ get: () => String(g.compareIndex), set: (v: string) => { g.compareIndex = Number(v) } })
 const why = computed(() => g.compareQueries[g.compareIndex]?.why ?? '')
 const result = computed(() => g.currentCompare)
-const equal = computed(() => (result.value && !result.value.sql.error && !result.value.pgq.error) ? rowsEqual(result.value.sql, result.value.pgq) : null)
-const lines = (s?: string) => (s ? s.split('\n').length : 0)
 </script>
 
 <template>
@@ -62,38 +64,21 @@ const lines = (s?: string) => (s ? s.split('\n').length : 0)
     </Card>
 
     <Card title="JOIN · MATCH 비교" :icon="GitCompareArrows">
+      <div class="mb-3"><Segmented size="sm" :options="INPUTS" :model-value="input" @update:model-value="setInput($event as 'example' | 'custom')" /></div>
       <div class="flex flex-wrap items-center gap-2 mb-2">
         <div class="flex-1 min-w-[280px] max-w-[560px]"><SearchableSelect v-model="selected" :options="options" placeholder="질문 선택" :searchable="false" /></div>
-        <Button :busy="g.busy === 'compare'" :disabled="!g.compareQueries.length" @click="g.compare()">비교 실행</Button>
+        <Button v-if="input === 'example'" :busy="g.busy === 'compare'" :disabled="!g.compareQueries.length" @click="g.compare()">비교 실행</Button>
+        <Button v-else variant="ghost" :disabled="!g.compareQueries.length" @click="g.useExample()">예시 가져오기</Button>
       </div>
-      <p v-if="why" class="text-sm m-0 mb-4" style="color: var(--text-secondary);">{{ why }}</p>
 
-      <ErrorBox class="mb-4" :message="g.lastError"><Button size="sm" variant="ghost" @click="g.compareQueries.length ? g.compare() : g.loadPgq(true)">다시 조회</Button></ErrorBox>
-      <LoadingBlock v-if="g.busy === 'compare' && !result" compact label="실행 중" />
-      <EmptyState v-else-if="!result" :icon="GitCompareArrows" title="비교 실행" desc="질문을 선택해 JOIN · MATCH 를 함께 실행" compact />
-      <CompareView v-else
-        :left="{ title: `기존 SQL (JOIN) · ${lines(result.sql.sql)}줄`, elapsedMs: result.sql.elapsedMs, error: result.sql.error, rowCount: result.sql.rows.length }"
-        :right="{ title: `SQL/PGQ (MATCH) · ${lines(result.pgq.sql)}줄`, elapsedMs: result.pgq.elapsedMs, error: result.pgq.error, rowCount: result.pgq.rows.length, badge: '26ai' }"
-        :equal="equal">
-        <template #left>
-          <SqlBlock :code="result.sql.sql" label="SQL" max-height="300px" />
-          <div class="mt-2"><ResultTable :rows="result.sql" dense max-height="340px" /></div>
-          <details class="mt-2">
-            <summary class="text-xs cursor-pointer" style="color: var(--text-secondary);">실행계획</summary>
-            <ErrorBox v-if="result.sqlPlan.error" class="mt-2" mono :message="result.sqlPlan.error" />
-            <div v-else-if="result.sqlPlan.text" class="mt-2"><SqlBlock :code="result.sqlPlan.text" label="DBMS_XPLAN" lang="text" max-height="300px" /></div>
-          </details>
-        </template>
-        <template #right>
-          <SqlBlock :code="result.pgq.sql" label="SQL/PGQ" max-height="300px" badge="GRAPH_TABLE" />
-          <div class="mt-2"><ResultTable :rows="result.pgq" dense max-height="340px" /></div>
-          <details class="mt-2">
-            <summary class="text-xs cursor-pointer" style="color: var(--text-secondary);">실행계획</summary>
-            <ErrorBox v-if="result.pgqPlan.error" class="mt-2" mono :message="result.pgqPlan.error" />
-            <div v-else-if="result.pgqPlan.text" class="mt-2"><SqlBlock :code="result.pgqPlan.text" label="DBMS_XPLAN" lang="text" max-height="300px" /></div>
-          </details>
-        </template>
-      </CompareView>
+      <template v-if="input === 'example'">
+        <p v-if="why" class="text-sm m-0 mb-4" style="color: var(--text-secondary);">{{ why }}</p>
+        <ErrorBox class="mb-4" :message="g.lastError"><Button size="sm" variant="ghost" @click="g.compareQueries.length ? g.compare() : g.loadPgq(true)">다시 조회</Button></ErrorBox>
+        <LoadingBlock v-if="g.busy === 'compare' && !result" compact label="실행 중" />
+        <EmptyState v-else-if="!result" :icon="GitCompareArrows" title="비교 실행" desc="질문을 선택해 JOIN · MATCH 를 함께 실행" compact />
+        <PgqResult v-else :result="result" />
+      </template>
+      <PgqCustom v-else />
     </Card>
 
     <ConfirmModal :open="confirmDrop" title="샘플 그래프 정의를 삭제할까요?" danger confirm-label="삭제" :busy="g.busy === 'drop'"

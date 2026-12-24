@@ -26,9 +26,10 @@ import json
 import logging
 import re
 import time
+from contextlib import asynccontextmanager
 
 from app import envgraph as eg
-from app import select_ai
+from app import select_ai, sqlsafe
 from app.database import connect_standalone
 from app.di_nlsql import _FROM_END, _FUNCTIONS, _KEYWORDS, _NOT_ALIAS, _Refused, _Statement
 from app.redact import redact
@@ -43,6 +44,7 @@ MAX_ROWS = 200
 MAX_TOKENS = 8192
 TIMEOUT_MS = 60_000            # 생성된 문장 실행의 제한 시간 — 풀 접속에는 제한이 없어 풀 밖 접속을 쓴다
 MAX_QUESTION = 400
+MAX_CUSTOM_SQL = 8000          # JOIN · MATCH 비교의 직접 입력 — 문장 하나의 길이
 
 GRAPH_HINT = """
 
@@ -257,6 +259,25 @@ def check_sql(sql: str, owner: str | None = None) -> str | None:
     return None
 
 
+# 가림은 결과의 글에서 OCID · IP · 이메일의 모양을 찾는다 — 사람이 직접 쓰는 문장이 값을 자르거나 바꾸면 그 모양이 사라진다.
+# 가림 상태의 직접 입력에서는 그런 함수와 || 를 받지 않는다(대소문자를 바꾸는 것은 가림이 따라간다).
+_RESHAPE = frozenset("SUBSTR REPLACE TRANSLATE LPAD RPAD TRIM LTRIM RTRIM CONCAT CHR ASCII REGEXP_SUBSTR REGEXP_REPLACE CAST LISTAGG".split())
+
+
+def check_custom(sql: str, owner: str, mask: bool) -> str | None:
+    """직접 쓴 문장 — `check_sql` 을 그대로 통과해야 하고, 가림 상태면 값을 바꾸는 구문이 없어야 한다."""
+    why = check_sql(sql, owner)
+    if why or not mask:
+        return why
+    st = _EnvStatement(sql, owner)
+    for i, (kind, v) in enumerate(st.toks):
+        if kind in ("word", "quoted") and v in _RESHAPE and st.sign(i + 1, "("):
+            return f"가림 상태에서는 값을 자르거나 바꾸는 함수를 실행하지 않습니다: {v}"
+        if st.sign(i, "|") and st.sign(i + 1, "|"):
+            return "가림 상태에서는 문자열을 잇는 || 를 실행하지 않습니다."
+    return None
+
+
 # ── 프로필 ──────────────────────────────────────────────────────
 
 async def _existing(pool) -> dict[str, str]:
@@ -385,31 +406,100 @@ def _cell(v):
     return v
 
 
-async def _execute(sql: str) -> tuple[list[str], list[dict], bool, int]:
-    """생성된 문장 실행 — 읽기 전용 트랜잭션, 제한 시간 60초, 200건까지. 같은 이름의 열이 둘이면 뒤에 _2 를 붙인다(dict 로 바꾸면서 열이 사라지지 않게)."""
-    t0 = time.time()
+@asynccontextmanager
+async def _connection():
+    """문장을 실행할 풀 밖 접속(제한 시간 60초). 쓰고 닫는다 — 세션에 건 설정이 풀에 남지 않는다."""
     conn = await connect_standalone(call_timeout_ms=TIMEOUT_MS)
     try:
-        async with conn.cursor() as cur:
-            await cur.execute("SET TRANSACTION READ ONLY")
-            await cur.execute(sql)
-            cols: list[str] = []
-            for c in cur.description:
-                name, i = c[0], 2
-                while name in cols:
-                    name, i = f"{c[0]}_{i}", i + 1
-                cols.append(name)
-            raw = await cur.fetchmany(MAX_ROWS + 1)
-            rows = []
-            for r in raw[:MAX_ROWS]:
-                vals = [await v.read() if hasattr(v, "read") else v for v in r]
-                rows.append({c: _cell(v) for c, v in zip(cols, vals, strict=True)})
+        yield conn
     finally:
         try:                       # 읽기 전용이라 되돌릴 것은 없다 — 시간 초과로 끊긴 접속의 뒤처리가 원래 오류를 덮지 않게
             await conn.close()
         except Exception as e:
-            logger.warning("env ask 접속 닫기 실패: %s", redact(str(e)).splitlines()[0])
-    return cols, rows, len(raw) > MAX_ROWS, int((time.time() - t0) * 1000)
+            logger.warning("env 접속 닫기 실패: %s", redact(str(e)).splitlines()[0])
+
+
+async def _read(conn, sql: str) -> tuple[list[str], list[dict], bool]:
+    """읽기 전용 트랜잭션으로 실행, 200건까지. 같은 이름의 열이 둘이면 뒤에 _2 를 붙인다(dict 로 바꾸면서 열이 사라지지 않게)."""
+    async with conn.cursor() as cur:
+        await cur.execute("SET TRANSACTION READ ONLY")
+        await cur.execute(sql)
+        cols: list[str] = []
+        for c in cur.description:
+            name, i = c[0], 2
+            while name in cols:
+                name, i = f"{c[0]}_{i}", i + 1
+            cols.append(name)
+        raw = await cur.fetchmany(MAX_ROWS + 1)
+        rows = []
+        for r in raw[:MAX_ROWS]:
+            vals = [await v.read() if hasattr(v, "read") else v for v in r]
+            rows.append({c: _cell(v) for c, v in zip(cols, vals, strict=True)})
+    return cols, rows, len(raw) > MAX_ROWS
+
+
+async def _execute(sql: str) -> tuple[list[str], list[dict], bool, int]:
+    """생성된 문장 실행 — 결과와 소요 시간(ms)."""
+    t0 = time.time()
+    async with _connection() as conn:
+        cols, rows, truncated = await _read(conn, sql)
+    return cols, rows, truncated, int((time.time() - t0) * 1000)
+
+
+def _run_error(e: Exception) -> str:
+    msg = redact(str(e)).splitlines()[0]
+    return f"실행 제한 시간 초과({TIMEOUT_MS // 1000}초)" if "DPY-4024" in msg else msg
+
+
+# ── JOIN · MATCH 비교 — 직접 입력 ─────────────────────────────────
+
+_SIDE_LABEL = {"sql": "관계형 SQL", "pgq": "SQL/PGQ"}
+
+
+async def compare_custom(pool, source: str, sql: str, pgq: str, mask: bool) -> dict:
+    """직접 쓴 문장을 실행한다(채운 쪽만). 응답은 `eg.compare` 와 같은 평면 구조. 이력(AI_QUERY_LOG)에는 남기지 않는다.
+
+    문장에는 스키마를 적지 않는다 — 접속의 CURRENT_SCHEMA 를 출처의 스키마로 바꿔, 검사를 통과한 원문 그대로 실행한다.
+    하나라도 거부되면 어느 쪽도 실행하지 않는다.
+    """
+    eg.prefix(source)
+    texts = {side: t.strip().rstrip(";").strip() for side, t in (("sql", sql), ("pgq", pgq)) if (t or "").strip()}
+    if not texts:
+        raise eg.EnvError("실행할 문장을 입력하세요.")
+    m = eg.mask_text if mask else (lambda x: x)
+    owner = sqlsafe.ident(await _owner(pool, source), "스키마 이름")
+    for side, text in texts.items():
+        if len(text) > MAX_CUSTOM_SQL:
+            raise eg.EnvError(f"{_SIDE_LABEL[side]}: 문장은 {MAX_CUSTOM_SQL}자까지입니다.")
+        why = check_custom(text, owner, mask)
+        if why:
+            raise eg.EnvError(m(f"{_SIDE_LABEL[side]}: {why}"))
+    out: dict = {"label": "직접 입력", "why": "", "source": source, "custom": True, "masked": mask}
+    for side, text in texts.items():
+        out[f"{side}_query"] = m(text)
+        async with _connection() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(f"ALTER SESSION SET CURRENT_SCHEMA = {owner}")
+            t0 = time.time()
+            try:
+                cols, rows, truncated = await _read(conn, text)
+            except Exception as e:
+                msg = _run_error(e)
+                logger.warning("env 직접 입력 %s 실행 실패: %s", side, m(msg))
+                out[f"{side}_error"] = m(msg)
+                continue
+            out[f"{side}_elapsed"] = int((time.time() - t0) * 1000)
+            out[f"{side}_columns"] = [m(c) for c in cols]
+            out[f"{side}_data"] = [eg.mask_any(r) for r in rows] if mask else rows
+            out[f"{side}_truncated"] = truncated
+            try:
+                await conn.rollback()                  # 읽기 전용 트랜잭션을 끝낸다 — EXPLAIN PLAN 은 PLAN_TABLE 에 쓴다
+                out[f"{side}_plan"] = m(await eg.explain_on(conn, text))
+            except Exception as e:
+                msg = _run_error(e)
+                logger.warning("env 직접 입력 %s 실행계획 실패: %s", side, m(msg))
+                out[f"{side}_plan_error"] = m(msg)
+    return out
 
 
 async def ask(pool, source: str, mode: str, question: str, mask: bool, use_hint: bool = True) -> dict:
@@ -440,9 +530,7 @@ async def ask(pool, source: str, mode: str, question: str, mask: bool, use_hint:
     try:
         cols, rows, truncated, run_ms = await _execute(sql)
     except Exception as e:
-        msg = redact(str(e)).splitlines()[0]
-        if "DPY-4024" in msg:
-            msg = f"실행 제한 시간 초과({TIMEOUT_MS // 1000}초)"
+        msg = _run_error(e)
         logger.warning("env ask 실행 실패(%s): %s", name, msg)
         return {**out, "stage": "run", "error": m(msg)}
     if mask:

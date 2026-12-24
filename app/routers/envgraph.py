@@ -35,9 +35,15 @@ class ImpactRequest(BaseModel):
     include_system: bool = False
 
 
-class CompareRequest(BaseModel):
+class EnvCustomSql(BaseModel):
+    sql: str = ""              # 관계형 SQL
+    pgq: str = ""              # SQL/PGQ
+
+
+class EnvCompareRequest(BaseModel):
     source: str = "sample"
     query_index: int = 0
+    custom: EnvCustomSql | None = None      # 있으면 query_index 대신 직접 쓴 문장을 실행
     mask: bool | None = None
 
 
@@ -149,9 +155,12 @@ async def env_pgq_queries():
 
 
 @router.post("/pgq/compare")
-async def env_pgq_compare(req: CompareRequest):
-    """같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요 시간·실행계획을 비교한다. 없는 번호는 400."""
-    return await _run(eg.compare, req.source, req.query_index, eg.effective_mask(req.source, req.mask))
+async def env_pgq_compare(req: EnvCompareRequest):
+    """JOIN 과 SQL/PGQ 를 각각 실행해 결과·소요 시간·실행계획을 비교한다 — 예시 번호(query_index) 또는 직접 쓴 문장(custom, 검사 통과분만). 거부·없는 번호는 400."""
+    mask = eg.effective_mask(req.source, req.mask)
+    if req.custom is not None:
+        return await _run(ea.compare_custom, req.source, req.custom.sql, req.custom.pgq, mask)
+    return await _run(eg.compare, req.source, req.query_index, mask)
 
 
 @router.get("/pgq/graph")

@@ -70,9 +70,15 @@ export interface AskAnswer {
 }
 export interface AskSetupResult { created: string[]; message: string; base_profile: string; sql_executed: string | null }
 
-export interface PgqQueryDef { index: number; label: string; why: string }
+export interface PgqQueryDef { index: number; label: string; why: string; sql: string; pgq: string }
 export interface PgqPlan { text?: string; error?: string }
-export interface PgqCompare { label: string; why: string; sql: Rows; pgq: Rows; sqlPlan: PgqPlan; pgqPlan: PgqPlan }
+export interface PgqCompare {
+  label: string; why: string; sql: Rows; pgq: Rows; sqlPlan: PgqPlan; pgqPlan: PgqPlan
+  /** 실행한 쪽 — 직접 입력은 한쪽만 실행할 수 있다 */
+  has: { sql: boolean; pgq: boolean }
+  truncated: { sql: boolean; pgq: boolean }
+}
+export interface PgqCustom { sql: string; pgq: string }
 export interface PgqGraphDef { exists: boolean; reason: string | null; writable: boolean; ddl: string; note: string | null }
 export interface ActionResult { success: boolean; message?: string; error?: string; sql_executed?: string }
 
@@ -96,11 +102,14 @@ export const askEnv = (s: EnvSource, mode: AskMode, question: string, mask: bool
   api.post<AskAnswer>('/api/env/ask', { source: s, mode, question, mask, use_hint: useHint }).then((r) => r.data)
 
 export const getPgqQueries = () => api.get<{ compare: PgqQueryDef[] }>('/api/env/pgq/queries').then((r) => r.data.compare)
-export async function comparePgq(s: EnvSource, index: number, mask: boolean | null): Promise<PgqCompare> {
-  const { data } = await api.post('/api/env/pgq/compare', { source: s, query_index: index, mask })
+export async function comparePgq(s: EnvSource, what: number | PgqCustom, mask: boolean | null): Promise<PgqCompare> {
+  const body = typeof what === 'number' ? { query_index: what } : { custom: what }
+  const { data } = await api.post('/api/env/pgq/compare', { source: s, mask, ...body })
   return {
     label: data.label, why: data.why, sql: fromGraphSide(data, 'sql'), pgq: fromGraphSide(data, 'pgq'),
     sqlPlan: { text: data.sql_plan, error: data.sql_plan_error }, pgqPlan: { text: data.pgq_plan, error: data.pgq_plan_error },
+    has: { sql: data.sql_query !== undefined, pgq: data.pgq_query !== undefined },
+    truncated: { sql: !!data.sql_truncated, pgq: !!data.pgq_truncated },
   }
 }
 export const getGraphDef = (s: EnvSource) => api.get<PgqGraphDef>('/api/env/pgq/graph', { params: { source: s } }).then((r) => r.data)

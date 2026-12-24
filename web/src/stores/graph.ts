@@ -1,11 +1,20 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/lib/api'
 import { createEnvSource } from '@/lib/envSource'
 import {
   comparePgq, createSampleGraph, dropSampleGraph, expandNode, getGraphDef, getGraphFull, getGraphSeed, getPgqQueries, impactOf,
   type ActionResult, type EnvEdge, type EnvNeighbor, type EnvNode, type PgqCompare, type PgqGraphDef, type PgqQueryDef,
+  type PgqCustom,
 } from '@/lib/graph'
+
+const CUSTOM_KEY = 'db26ai.graph.pgq.custom'
+function loadCustom(): PgqCustom {
+  try {
+    const v = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '{}') as Partial<PgqCustom>
+    return { sql: typeof v.sql === 'string' ? v.sql : '', pgq: typeof v.pgq === 'string' ? v.pgq : '' }
+  } catch { return { sql: '', pgq: '' } }
+}
 
 const edgeKey = (e: EnvEdge) => `${e.source}|${e.target}|${e.type}`
 
@@ -31,9 +40,10 @@ export const useGraphStore = defineStore('graph', () => {
     nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null
     queryLog.value = []; seeded.value = false; fullLoaded.value = false; anchorId.value = null
     compareResults.value = {}; graphDef.value = null; manageResult.value = null
+    customResult.value = null; customError.value = null
   }
 
-  const busy = ref<'' | 'seed' | 'expand' | 'impact' | 'full' | 'compare' | 'graph' | 'create' | 'drop'>('')
+  const busy = ref<'' | 'seed' | 'expand' | 'impact' | 'full' | 'compare' | 'custom' | 'graph' | 'create' | 'drop'>('')
 
   /** 프로젝트 키 순서 — 색 배정의 기준. 시작 화면(seed)이 리소스 수 순으로 주고, 모니터링 현황도 같은 순서라 두 화면의 색이 같다 */
   const projectKeys = computed(() => Object.values(nodes.value).filter((n) => n.kind === 'project').map((n) => n.project))
@@ -169,11 +179,31 @@ export const useGraphStore = defineStore('graph', () => {
       compareResults.value = { ...compareResults.value, [index]: r }; lastError.value = null
     } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
+  // 직접 입력 — 문장은 브라우저에 남긴다(출처 공통)
+  const customSql = ref<PgqCustom>(loadCustom())
+  const customResult = ref<PgqCompare | null>(null)
+  const customError = ref<string | null>(null)
+  watch(customSql, (v) => { localStorage.setItem(CUSTOM_KEY, JSON.stringify(v)) }, { deep: true })
+  function useExample() {
+    const q = compareQueries.value.find((x) => x.index === compareIndex.value)
+    if (q) customSql.value = { sql: q.sql, pgq: q.pgq }
+  }
+  async function compareCustom() {
+    if (busy.value === 'custom' || (!customSql.value.sql.trim() && !customSql.value.pgq.trim())) return
+    await init()
+    const my = epoch
+    busy.value = 'custom'; customError.value = null; customResult.value = null
+    try {
+      const r = await comparePgq(source.value, { ...customSql.value }, mask.value)
+      if (my === epoch) customResult.value = r
+    } catch (e) { if (my === epoch) customError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
+  }
+
   async function manageGraph(action: 'create' | 'drop') {
     busy.value = action
     try {
       manageResult.value = await (action === 'create' ? createSampleGraph() : dropSampleGraph())
-      compareResults.value = {}; seeded.value = false
+      compareResults.value = {}; customResult.value = null; seeded.value = false
       graphDef.value = await getGraphDef(source.value)
     } catch (e) { manageResult.value = { success: false, error: errorMessage(e) } } finally { busy.value = '' }
   }
@@ -183,5 +213,6 @@ export const useGraphStore = defineStore('graph', () => {
     nodes, nodeList, edges, selectedId, center, neighbors, impact, queryLog, lastQuery, seeded, fullLoaded, anchorId, includeSystem, includeCompartment,
     seed, expand, showImpact, clearImpact, full,
     compareQueries, compareIndex, compareResults, currentCompare, graphDef, manageResult, loadPgq, compare, manageGraph,
+    customSql, customResult, customError, useExample, compareCustom,
   }
 })

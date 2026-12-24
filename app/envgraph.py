@@ -115,7 +115,7 @@ async def meta(pool) -> dict:
 
 # ── 가림 ─────────────────────────────────────────────────────────
 
-_RE_OCID = re.compile(r"ocid1\.[a-z0-9_]+\.[a-z0-9]+\.[a-z0-9-]*\.[a-z0-9.]+")
+_RE_OCID = re.compile(r"ocid1\.[a-z0-9_-]+\.[a-z0-9]+\.[a-z0-9-]*\.[a-z0-9.]+", re.IGNORECASE)      # 직접 쓴 SQL 의 UPPER(ocid) 도 가린다
 _RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _RE_IPV4 = re.compile(r"\b(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 
@@ -132,7 +132,7 @@ def mask_ocid(s: str | None) -> str | None:
         return "••••"
     parts = s.split(".")
     tail = parts[-1]
-    head = parts[:4] if parts[0] == "ocid1" and len(parts) >= 5 else parts[:-1]
+    head = parts[:4] if parts[0].lower() == "ocid1" and len(parts) >= 5 else parts[:-1]
     return f"{'.'.join(head)}.••••{tail[-4:] if len(tail) > 8 else ''}"
 
 
@@ -147,7 +147,7 @@ def mask_text(s):
 def mask_any(v):
     """dict·list 를 따라 내려가며 문자열을 가린다(tags·details·changed_fields)."""
     if isinstance(v, dict):
-        return {k: mask_any(x) for k, x in v.items()}
+        return {mask_text(k): mask_any(x) for k, x in v.items()}      # 키도 — JSON_OBJECT(KEY ocid …)
     if isinstance(v, list):
         return [mask_any(x) for x in v]
     return mask_text(v)
@@ -706,7 +706,9 @@ FETCH FIRST 200 ROWS ONLY""",
 
 
 def compare_queries() -> list[dict]:
-    return [{"index": i, "label": q["label"], "why": q["why"]} for i, q in enumerate(COMPARE_QUERIES)]
+    """sql · pgq = 「직접 입력」 으로 가져갈 문장 — 스키마 접두어 없이(직접 입력은 서버가 출처의 스키마를 세션에 건다)."""
+    return [{"index": i, "label": q["label"], "why": q["why"], "sql": q["sql"].replace("{T}", ""), "pgq": q["pgq"].replace("{T}", "")}
+            for i, q in enumerate(COMPARE_QUERIES)]
 
 
 async def compare(pool, source: str, index: int, mask: bool) -> dict:
@@ -737,18 +739,22 @@ async def compare(pool, source: str, index: int, mask: bool) -> dict:
 
 
 async def _explain(pool, sql: str) -> str:
-    """EXPLAIN PLAN + DBMS_XPLAN.DISPLAY — `select_ai.get_explain_plan` 과 같은 방식. 동시 요청이 섞이지 않게 문장 id 를 따로 만든다.
-    sql 은 저장소의 비교 질의만 받는다(요청의 글이 아니다)."""
-    sid = f"ENV_{uuid.uuid4().hex[:20]}"
     async with pool.acquire() as conn:
-        async with conn.cursor() as cur:
-            try:
-                await cur.execute(f"EXPLAIN PLAN SET STATEMENT_ID = '{sid}' FOR {sql}")
-                await cur.execute("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', :sid, 'TYPICAL'))", {"sid": sid})
-                return "\n".join(r[0] for r in await cur.fetchall() if r[0] is not None)
-            finally:
-                await cur.execute("DELETE FROM plan_table WHERE statement_id = :sid", {"sid": sid})
-                await conn.commit()
+        return await explain_on(conn, sql)
+
+
+async def explain_on(conn, sql: str) -> str:
+    """EXPLAIN PLAN + DBMS_XPLAN.DISPLAY — `select_ai.get_explain_plan` 과 같은 방식. 동시 요청이 섞이지 않게 문장 id 를 따로 만든다.
+    sql 은 저장소의 비교 질의이거나 `envask.check_custom` 을 통과한 문장만 받는다."""
+    sid = f"ENV_{uuid.uuid4().hex[:20]}"
+    async with conn.cursor() as cur:
+        try:
+            await cur.execute(f"EXPLAIN PLAN SET STATEMENT_ID = '{sid}' FOR {sql}")
+            await cur.execute("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', :sid, 'TYPICAL'))", {"sid": sid})
+            return "\n".join(r[0] for r in await cur.fetchall() if r[0] is not None)
+        finally:
+            await cur.execute("DELETE FROM plan_table WHERE statement_id = :sid", {"sid": sid})
+            await conn.commit()
 
 
 def graph_ddl_text() -> str:
