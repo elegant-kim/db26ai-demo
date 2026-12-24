@@ -163,13 +163,16 @@ async def spa(path: str):
 
 
 if __name__ == "__main__":
+    # 작업 폴더 안의 `.claude/`(다른 세션의 워크트리)는 이 서버가 돌리는 코드가 아니다. 빼지 않으면 워크트리에서 .py 를
+    # 저장할 때마다 서버가 다시 뜬다(2026-12-25 실측: 로그의 리로드 670건 중 28건이 워크트리 경로).
+    # 절대 경로로 준다 — uvicorn 0.54 의 필터는 상대 경로 `.claude` 를 받아도 걸러 내지 못했다.
+    # **그 폴더가 있을 때만 준다** — 없는 절대 경로를 주면 uvicorn 이 작업 폴더에서 glob 하려다
+    # `NotImplementedError: Non-relative patterns are unsupported` 로 기동하지 못한다(2026-12-25, 운영 VM 이 그렇게 내려갔다).
+    _claude_dir = Path(__file__).resolve().parent / ".claude"
     uvicorn.run(
         "main:app",
         host=settings.APP_HOST,
         port=settings.APP_PORT,
         reload=True,
-        # 작업 폴더 안의 `.claude/`(다른 세션의 워크트리)는 이 서버가 돌리는 코드가 아니다. 빼지 않으면 워크트리에서 .py 를
-        # 저장할 때마다 서버가 다시 뜬다(2026-12-25 실측: 로그의 리로드 670건 중 28건이 워크트리 경로).
-        # 절대 경로로 준다 — uvicorn 0.54 의 필터는 상대 경로 `.claude` 를 받아도 걸러 내지 못했다.
-        reload_excludes=[str(Path(__file__).resolve().parent / ".claude")],
+        reload_excludes=[str(_claude_dir)] if _claude_dir.is_dir() else None,
     )
