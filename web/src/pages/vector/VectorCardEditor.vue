@@ -24,7 +24,7 @@ const errors = ref<string[]>([])
 const confirmDelete = ref(false)
 
 const modeOptions = SEARCH_MODES.map((m) => ({ value: m.value as string, label: m.label }))
-const docOptions = computed(() => [{ value: '', label: '어느 문서든', sub: '문서를 가리지 않는 카드' }, ...v.docs.map((d) => ({ value: d.filename, label: d.filename, sub: `${d.chunks_count}청크` }))])
+const docOptions = computed(() => [{ value: '', label: '어느 문서든', sub: '전체 문서' }, ...v.docs.map((d) => ({ value: d.filename, label: d.filename, sub: `${d.chunks_count}청크` }))])
 /** 문서 고르기 칸이 보이는 값 — 패턴이 올라와 있는 문서 이름 그대로일 때만 그 문서, 아니면(직접 쓴 패턴) 빈 칸 */
 const docPick = computed(() => (v.docs.some((d) => d.filename === form.doc_pattern) ? form.doc_pattern : ''))
 function pickDoc(name: string) { form.doc_pattern = name; if (!name) form.pin_doc = false }
@@ -62,7 +62,7 @@ const fieldStyle = 'background: var(--bg-elevated); border: 1px solid var(--bord
     <div class="card-editor w-full max-w-4xl rounded-md flex flex-col" style="background: var(--bg-elevated); box-shadow: var(--shadow-elevated); max-height: calc(100vh - 48px);" role="dialog" aria-label="시연 카드 관리">
       <header class="flex items-center gap-2 px-5 py-3" style="border-bottom: 1px solid var(--border-default);">
         <h3 class="font-semibold m-0 text-base" style="color: var(--text-primary);">시연 카드 관리</h3>
-        <span class="text-xs" style="color: var(--text-muted);">카드 {{ v.cards.length }}개 · DB 의 VEC_DEMO_CARD</span>
+        <span class="text-xs" style="color: var(--text-muted);">카드 {{ v.cards.length }}건 · VEC_DEMO_CARD</span>
         <span class="flex-1" />
         <Button variant="ghost" size="sm" title="닫기 (Esc)" @click="emit('close')"><X :size="15" :stroke-width="1.75" /></Button>
       </header>
@@ -70,28 +70,28 @@ const fieldStyle = 'background: var(--bg-elevated); border: 1px solid var(--bord
       <div class="flex-1 min-h-0 grid" style="grid-template-columns: minmax(220px, 300px) 1fr;">
         <!-- 왼쪽: 카드 목록 -->
         <div class="overflow-y-auto p-3 flex flex-col gap-1.5" style="border-right: 1px solid var(--border-default);">
-          <Button variant="secondary" size="sm" title="입력줄의 질문과 지금 설정으로 새 카드를 시작한다" @click="startNew"><Plus :size="13" :stroke-width="1.75" /> 새 카드</Button>
+          <Button variant="secondary" size="sm" title="입력줄의 질문 · 현재 설정으로 시작" @click="startNew"><Plus :size="13" :stroke-width="1.75" /> 새 카드</Button>
           <button v-for="c in v.cards" :key="c.id" type="button" class="card-row text-left rounded-md px-2.5 py-2" :class="{ 'is-on': c.id === editId }" @click="startEdit(c)">
             <div class="text-xs font-semibold truncate" style="color: var(--text-primary);">{{ c.title }}</div>
             <div class="text-[11px] truncate" style="color: var(--text-secondary);">{{ c.question }}</div>
             <div class="text-[11px] truncate flex items-center gap-1" style="color: var(--text-muted);">
-              <Badge v-if="!c.available" tone="warm" title="이 패턴에 맞는 문서가 올라와 있지 않아 검색 화면에 나오지 않는다">문서 없음</Badge>
+              <Badge v-if="!c.available" tone="warm" title="패턴에 맞는 문서 없음 — 검색 화면에 표시 안 함">문서 없음</Badge>
               <span class="truncate">{{ c.doc_name ?? c.doc_pattern ?? '어느 문서든' }}</span>
             </div>
           </button>
-          <p v-if="!v.cards.length" class="text-xs m-0 mt-1" style="color: var(--text-muted);">아직 카드가 없습니다.</p>
+          <p v-if="!v.cards.length" class="text-xs m-0 mt-1" style="color: var(--text-muted);">카드 없음</p>
         </div>
 
         <!-- 오른쪽: 카드 하나 -->
         <div class="overflow-y-auto p-4 flex flex-col gap-3">
-          <div class="text-xs font-semibold" style="color: var(--text-secondary);">{{ editing ? `카드 고치기 — #${editing.id}` : '새 카드 — 입력줄의 질문과 지금 설정에서 시작한다' }}</div>
+          <div class="text-xs font-semibold" style="color: var(--text-secondary);">{{ editing ? `카드 수정 — #${editing.id}` : '새 카드' }}</div>
           <label class="flex flex-col gap-1 text-xs" style="color: var(--text-secondary);">보여 줄 것
             <input v-model="form.title" :class="field" :style="fieldStyle" maxlength="100" placeholder="예: 낱말이 달라도 뜻으로 찾는다" />
           </label>
           <label class="flex flex-col gap-1 text-xs" style="color: var(--text-secondary);">질문
             <textarea v-model="form.question" :class="field" :style="fieldStyle" rows="2" maxlength="1000" placeholder="문서에 물을 질문" />
           </label>
-          <label class="flex flex-col gap-1 text-xs" style="color: var(--text-secondary);">볼 곳 <span style="color: var(--text-muted);">(선택 — 답 위에 같이 보인다)</span>
+          <label class="flex flex-col gap-1 text-xs" style="color: var(--text-secondary);">볼 곳 <span style="color: var(--text-muted);">(선택)</span>
             <input v-model="form.note" :class="field" :style="fieldStyle" maxlength="400" placeholder="예: 질문의 낱말이 조각에 없는데도 1위로 찾는다" />
           </label>
           <div class="grid gap-3" style="grid-template-columns: 1fr 1fr;">
@@ -102,27 +102,27 @@ const fieldStyle = 'background: var(--bg-elevated); border: 1px solid var(--bord
               <SearchableSelect :model-value="docPick" :options="docOptions" placeholder="직접 쓴 패턴" @update:model-value="pickDoc" />
             </div>
           </div>
-          <label class="flex flex-col gap-1 text-xs" style="color: var(--text-secondary);">문서 이름 패턴 <span style="color: var(--text-muted);">(비우면 어느 문서든 · LIKE 패턴 — 「%약관%」 처럼 쓰면 같은 문서를 다시 올려도 듣는다)</span>
+          <label class="flex flex-col gap-1 text-xs" style="color: var(--text-secondary);">문서 이름 패턴 <span style="color: var(--text-muted);">(LIKE · 비우면 전체 문서)</span>
             <input v-model="form.doc_pattern" :class="field" :style="fieldStyle" class="font-mono" maxlength="200" placeholder="%파일 이름의 일부%" />
           </label>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Toggle v-model="form.rewrite" label="질문 다듬기" />
-            <Toggle v-model="form.rerank" :disabled="form.mode === 'compare'" label="재정렬" hint="비교 방식에는 쓰지 않는다" />
-            <Toggle v-model="form.pin_doc" :disabled="!form.doc_pattern.trim()" label="이 문서만 찾기" hint="켜면 패턴에 맞는 문서 하나로 좁혀 찾는다(문서 고르기). 끄면 전체 문서에서 찾는다" />
+            <Toggle v-model="form.rewrite" label="질의 재작성" />
+            <Toggle v-model="form.rerank" :disabled="form.mode === 'compare'" label="재정렬" hint="비교 방식 제외" />
+            <Toggle v-model="form.pin_doc" :disabled="!form.doc_pattern.trim()" label="이 문서만 찾기" hint="패턴에 맞는 문서 하나로 검색 범위 제한" />
             <label class="flex items-center gap-1.5 text-xs" style="color: var(--text-secondary);">순서
               <input v-model.number="form.sort_order" type="number" min="0" class="w-16 rounded-md px-2 py-1 text-xs" :style="fieldStyle" />
             </label>
           </div>
           <ul v-if="errors.length" class="m-0 pl-4 text-xs flex flex-col gap-0.5" style="color: var(--accent-negative);"><li v-for="e in errors" :key="e">{{ e }}</li></ul>
           <div class="flex items-center gap-2 mt-1">
-            <Button :busy="v.cardBusy" :disabled="!form.title.trim() || !form.question.trim()" @click="save">{{ editing ? '고친 것 저장' : '카드 더하기' }}</Button>
+            <Button :busy="v.cardBusy" :disabled="!form.title.trim() || !form.question.trim()" @click="save">{{ editing ? '저장' : '카드 추가' }}</Button>
             <Button v-if="editing" variant="ghost" :disabled="v.cardBusy" @click="confirmDelete = true"><Trash2 :size="14" :stroke-width="1.75" /> 지우기</Button>
           </div>
         </div>
       </div>
     </div>
     <ConfirmModal :open="confirmDelete" title="카드 지우기" confirm-label="지우기" danger :busy="v.cardBusy" @confirm="drop" @cancel="confirmDelete = false">
-      이 카드를 지웁니다. 되돌릴 수 없습니다 — <b>{{ editing?.title }}</b>
+      삭제 후 복구 불가 — <b>{{ editing?.title }}</b>
     </ConfirmModal>
   </div>
 </template>

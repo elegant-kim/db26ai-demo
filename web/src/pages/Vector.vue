@@ -23,7 +23,7 @@ const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'internals', label: '내부', icon: Wrench },
 ]
 const LEGACY: Record<string, TabId> = { docs: 'load', store: 'internals', embedding: 'internals' }
-const { sub, set } = useSubTab<TabId>(['env', 'load', 'search', 'internals'], 'env')
+const { sub, set } = useSubTab<TabId>(['env', 'load', 'search', 'internals'], 'env', 'sub', '/vector')
 const route = useRoute()
 // 이 경로에서만 — 페이지가 KeepAlive 로 남아 있어, 안 가리면 다른 메뉴의 `sub=docs`(라이브 데모 › 문서)를 여기 것으로 알고 주소를 바꾼다(2026-12-17)
 watch(() => [route.path, route.query.sub] as const, ([p, q]) => { if (p !== '/vector') return; const m = LEGACY[String(q ?? '')]; if (m) set(m) }, { immediate: true })
@@ -31,8 +31,8 @@ watch(() => [route.path, route.query.sub] as const, ([p, q]) => { if (p !== '/ve
 
 <template>
   <div class="flex flex-col gap-5">
-    <PageHeader menu="vector" desc="먼저 「환경」에서 VECTOR 테이블 · ONNX 모델 · 인덱스가 DB 안에 있는 것을 확인하고, 「적재」에서 PDF 가 청킹 → 임베딩 → 인덱싱되는 SQL 을 단계마다 보고, 「검색」에서 같은 질문을 다섯 방식으로 풉니다.">
-      <template #actions><RecentQueriesPanel endpoint="/api/vector/recent-queries" hint="V$SQL 에서 VECTOR_DISTANCE · VECTOR_EMBEDDING · CONTAINS 관련 최근 10건" /></template>
+    <PageHeader menu="vector" desc="청킹 · 임베딩 · 검색 · RAG">
+      <template #actions><RecentQueriesPanel endpoint="/api/vector/recent-queries" hint="V$SQL 최근 10건 — VECTOR_DISTANCE · VECTOR_EMBEDDING · CONTAINS" /></template>
     </PageHeader>
     <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as TabId)" />
     <KeepAlive>

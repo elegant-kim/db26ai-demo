@@ -32,33 +32,32 @@ const modeLabel = (m: string) => SEARCH_MODES.find((x) => x.value === m)?.label.
       <button type="button" class="flex items-center gap-1.5 text-xs font-semibold" style="color: var(--text-primary);" :aria-expanded="open" @click="userOpen = !open">
         <component :is="open ? ChevronDown : ChevronRight" :size="14" :stroke-width="2" />
         <Presentation :size="14" :stroke-width="1.75" style="color: var(--accent-primary);" /> 시연 카드
-        <span class="font-normal" style="color: var(--text-muted);">{{ usable.length }}개</span>
+        <span class="font-normal" style="color: var(--text-muted);">{{ usable.length }}건</span>
       </button>
-      <span v-if="open && usable.length" class="text-[11px] hidden md:inline" style="color: var(--text-muted);">누르면 그 카드의 방식 · 스위치 · 문서로 맞추고 바로 찾는다</span>
       <span class="flex-1" />
-      <Button variant="ghost" size="sm" title="카드를 더하고 · 고치고 · 지운다" @click="editing = true"><Settings2 :size="13" :stroke-width="1.75" /> 카드 관리</Button>
+      <Button variant="ghost" size="sm" title="카드 추가 · 수정 · 삭제" @click="editing = true"><Settings2 :size="13" :stroke-width="1.75" /> 카드 관리</Button>
     </div>
 
     <div v-if="open" class="px-3 pb-3 flex flex-col gap-2.5">
       <p v-if="v.cardsNote" class="text-xs m-0" style="color: var(--text-muted);">{{ v.cardsNote }}</p>
       <p v-else-if="v.cardsLoaded && !usable.length" class="text-xs m-0" style="color: var(--text-muted);">
-        지금 올라와 있는 문서에 맞는 카드가 없습니다 — 「카드 관리」 에서 입력줄의 질문과 지금 설정으로 카드를 만들 수 있습니다.
+        올라온 문서에 맞는 카드 없음 — 「카드 관리」에서 추가
       </p>
       <div v-for="g in groups" :key="g.doc" class="flex flex-col gap-1.5">
         <div class="text-[11px] truncate" style="color: var(--text-muted);">{{ g.doc || '어느 문서든' }}</div>
         <div class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));">
           <div v-for="c in g.cards" :key="c.id" class="demo-card rounded-md flex flex-col" :data-card="c.id">
-            <button type="button" class="demo-card-run text-left px-3 pt-2.5 pb-2 flex-1 flex flex-col gap-1" :disabled="v.searching" :title="c.note || '누르면 바로 찾는다'" @click="v.useCard(c)">
+            <button type="button" class="demo-card-run text-left px-3 pt-2.5 pb-2 flex-1 flex flex-col gap-1" :disabled="v.searching" :title="c.note || '카드 설정으로 검색'" @click="v.useCard(c)">
               <span class="flex items-start gap-1.5 text-xs font-semibold" style="color: var(--text-primary);"><Play :size="12" :stroke-width="2" class="shrink-0 mt-0.5" style="color: var(--accent-primary);" />{{ c.title }}</span>
               <span class="text-xs line-clamp-2" style="color: var(--text-secondary); line-height: 1.5;">{{ c.question }}</span>
             </button>
             <div class="flex items-center gap-1 px-3 pb-2 flex-wrap">
               <Badge tone="code">{{ modeLabel(c.mode) }}</Badge>
-              <Badge v-if="c.rewrite" tone="primary">다듬기</Badge>
+              <Badge v-if="c.rewrite" tone="primary">재작성</Badge>
               <Badge v-if="c.rerank" tone="primary">재정렬</Badge>
               <Badge v-if="c.pin_doc" tone="info">이 문서만</Badge>
               <span class="flex-1" />
-              <button type="button" class="demo-card-fill" title="돌리지 않고 질문과 설정만 입력줄에 넣는다" :disabled="v.searching" @click="v.useCard(c, false)"><Pencil :size="12" :stroke-width="1.75" /></button>
+              <button type="button" class="demo-card-fill" title="질문 · 설정을 입력줄에만 적용" :disabled="v.searching" @click="v.useCard(c, false)"><Pencil :size="12" :stroke-width="1.75" /></button>
             </div>
           </div>
         </div>

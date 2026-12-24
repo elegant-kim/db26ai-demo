@@ -41,7 +41,7 @@ export function linkCitations(html: string, chunks: CiteTarget[]): string {
         b.type = 'button'
         b.className = 'cite-chip'
         b.dataset.cite = String(k)
-        b.title = `${c.source_file} p.${c.page_num} — 누르면 아래의 그 조각으로 간다`
+        b.title = `${c.source_file} p.${c.page_num} — 아래 청크로 이동`
         b.textContent = `${k} · ${multiDoc ? `${shortDoc(c.source_file)} ` : ''}p.${c.page_num}`
         frag.append(b)
       }

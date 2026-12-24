@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 
+from app.redact import redact
+
 logger = logging.getLogger(__name__)
 
 MODES = ("vector", "keyword", "hybrid", "hvi", "compare")
@@ -80,6 +82,45 @@ def to_card(row: tuple) -> dict:
 
 def is_missing_table(e: Exception) -> bool:
     return "ORA-00942" in str(e)
+
+
+# === 문서에 연결된 것 (삭제 전 경고) — 읽기만 한다 ===
+
+LINKED_RULES_SQL = """SELECT d.vec_doc_id, d.title FROM di_doc d
+WHERE d.vec_doc_id IS NOT NULL ORDER BY d.space_key, d.doc_code, d.version_label"""
+LINKED_CARDS_SQL = """SELECT d.doc_id, c.id FROM documents d
+JOIN vec_demo_card c ON c.doc_pattern IS NOT NULL AND UPPER(d.filename) LIKE UPPER(c.doc_pattern)
+ORDER BY d.doc_id, c.id"""
+
+
+async def document_links(pool) -> dict:
+    """{"rules": {doc_id: [내규 제목]}, "cards": {doc_id: [카드 id]}} — 확인하지 못한 쪽은 None.
+
+    테이블이 없으면(라이브 데모 · 카드를 쓰지 않는 DB) 연결 없음({})이다.
+    """
+    out: dict = {"rules": None, "cards": None}
+    for key, sql in (("rules", LINKED_RULES_SQL), ("cards", LINKED_CARDS_SQL)):
+        try:
+            async with pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(sql)
+                    found: dict = {}
+                    for doc_id, value in await cur.fetchall():
+                        found.setdefault(int(doc_id), []).append(value)
+            out[key] = found
+        except Exception as e:
+            if is_missing_table(e):
+                out[key] = {}
+            else:
+                logger.warning("[vector links] %s 조회 실패: %s", key, (redact(str(e)).splitlines() or ["?"])[0][:200])
+    return out
+
+
+def attach_links(docs: list[dict], links: dict) -> list[dict]:
+    """문서 목록의 문서마다 linked 를 붙인다. 확인하지 못한 쪽의 값은 None(연결 없음과 가른다)."""
+    rules, cards = links.get("rules"), links.get("cards")
+    return [{**d, "linked": {"rules": None if rules is None else rules.get(d["doc_id"], []),
+                             "card_ids": None if cards is None else cards.get(d["doc_id"], [])}} for d in docs]
 
 
 async def list_cards(pool) -> list[dict]:

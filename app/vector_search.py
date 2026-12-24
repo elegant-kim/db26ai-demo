@@ -9,6 +9,7 @@ import oracledb
 from app.config import settings
 from app.redact import redact
 from app.select_ai import _lob_to_str
+from app.sqlsafe import ident
 
 logger = logging.getLogger(__name__)
 
@@ -706,18 +707,27 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
         await emit("done", result)
         return result
 
+    except asyncio.CancelledError:
+        # 화면이 끊겨 작업이 취소된 것 — Exception 이 아니라서 따로 잡는다. 안 잡으면 문서가 processing 으로 남는다
+        logger.warning("[upload] 연결이 끊겨 중단: doc_id=%s %s", doc_id, filename)
+        await _mark_document_error(pool, doc_id)
+        raise
     except Exception as e:
-        try:
-            async with pool.acquire() as conn:
-                async with conn.cursor() as cursor:
-                    await cursor.execute("""
-                        UPDATE documents SET status = 'error' WHERE doc_id = :doc_id
-                    """, {"doc_id": doc_id})
-                    await conn.commit()
-        except Exception:
-            pass
+        logger.warning("[upload] 실패: doc_id=%s %s", doc_id, (redact(str(e)).splitlines() or ["?"])[0][:200])
+        await _mark_document_error(pool, doc_id)
         await emit("error", {"message": str(e)})
         raise e
+
+
+async def _mark_document_error(pool, doc_id: int) -> None:
+    """업로드가 끝나지 못한 문서를 error 상태로."""
+    try:
+        async with pool.acquire() as conn:
+            async with conn.cursor() as cursor:
+                await cursor.execute("UPDATE documents SET status = 'error' WHERE doc_id = :doc_id", {"doc_id": doc_id})
+                await conn.commit()
+    except Exception as e:
+        logger.warning("[upload] 실패 상태를 남기지 못함: doc_id=%s %s", doc_id, (redact(str(e)).splitlines() or ["?"])[0][:200])
 
 
 HNSW_DDL = """CREATE VECTOR INDEX doc_chunks_hnsw_idx ON doc_chunks(embedding)
@@ -1484,6 +1494,7 @@ async def get_index_info(pool) -> dict:
 
             # 벡터 인덱스 정보
             index_info = None
+            index_error = None
             try:
                 await cursor.execute("""
                     SELECT index_name, index_type, status
@@ -1499,7 +1510,8 @@ async def get_index_info(pool) -> dict:
                         "status": idx_row[2],
                     }
             except Exception as e:
-                logger.warning("[index-info] 벡터 인덱스 조회 실패: %s", e)
+                index_error = (redact(str(e)).splitlines() or ["?"])[0][:200]
+                logger.warning("[index-info] 벡터 인덱스 조회 실패: %s", index_error)
 
             # 차원은 설정값(EMBEDDING_DIM)이 아니라 실제 저장된 벡터에서 잰다 — 모델을 바꿔도 화면이 거짓말하지 않게 (2026-09-09, 보완 ⑤)
             actual_dims = None
@@ -1520,6 +1532,7 @@ async def get_index_info(pool) -> dict:
                 "dimensions_measured": actual_dims is not None,
                 "distance_metric": "COSINE",
                 "index": index_info,
+                "index_error": index_error,   # 조회 자체가 실패하면 사유("인덱스 없음" 과 가른다)
                 "hnsw_ddl": HNSW_DDL,
             }
 
@@ -1574,9 +1587,9 @@ async def get_onnx_models(pool) -> list:
                         "algorithm": row[2],
                         "creation_date": str(row[3]) if row[3] else None,
                     })
-    except Exception:
-        # USER_MINING_MODELS 뷰가 없거나 권한 부족 시 무시
-        pass
+    except Exception as e:
+        # USER_MINING_MODELS 뷰가 없거나 권한 부족 — 빈 목록(/api/health 도 이 함수를 쓴다)
+        logger.warning("[onnx] 모델 목록 조회 실패: %s", (redact(str(e)).splitlines() or ["?"])[0][:200])
     return models
 
 
@@ -1592,7 +1605,8 @@ async def load_onnx_model(pool, model_name: str, onnx_data: bytes, metadata: dic
             "input": {"input": ["DATA"]},
         }
 
-    metadata_json = json.dumps(metadata)
+    model_name = ident(model_name, "모델 이름")   # 라우터가 거르지만 본체에서도 — 이름이 PL/SQL 에 닿는다
+    metadata_json = json.dumps(metadata).replace("'", "''")
 
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
@@ -1625,13 +1639,13 @@ async def load_onnx_model(pool, model_name: str, onnx_data: bytes, metadata: dic
                 DECLARE
                     v_blob BLOB;
                 BEGIN
-                    SELECT data INTO v_blob FROM onnx_temp WHERE name = '{model_name}';
-                    DBMS_VECTOR.LOAD_ONNX_MODEL('{model_name}', v_blob, JSON('{metadata_json}'));
-                    DELETE FROM onnx_temp WHERE name = '{model_name}';
+                    SELECT data INTO v_blob FROM onnx_temp WHERE name = :model_name;
+                    DBMS_VECTOR.LOAD_ONNX_MODEL(:model_name, v_blob, JSON('{metadata_json}'));
+                    DELETE FROM onnx_temp WHERE name = :model_name;
                     COMMIT;
                 END;
             """
-            await cursor.execute(plsql)
+            await cursor.execute(plsql, {"model_name": model_name})
             await conn.commit()
 
     return {
@@ -1650,14 +1664,14 @@ async def load_onnx_model_cloud(pool, model_name: str, location_uri: str, onnx_f
       3. DBMS_VECTOR.LOAD_ONNX_MODEL → DB 적재
     """
     start = time.time()
-    clean_name = model_name.strip().upper().replace("-", "_").replace(" ", "_")
+    clean_name = ident(model_name.strip().replace("-", "_").replace(" ", "_"), "모델 이름")
     object_uri = location_uri.rstrip("/") + "/" + onnx_file_name
 
-    plsql = f"""
+    plsql = """
         DECLARE
-            v_model_name VARCHAR2(200) := '{clean_name}';
-            v_file_name  VARCHAR2(200) := '{onnx_file_name}';
-            v_uri        VARCHAR2(500) := '{object_uri}';
+            v_model_name VARCHAR2(200) := :model_name;
+            v_file_name  VARCHAR2(200) := :file_name;
+            v_uri        VARCHAR2(500) := :object_uri;
         BEGIN
             -- 기존 모델 삭제 (없으면 무시)
             BEGIN
@@ -1683,7 +1697,7 @@ async def load_onnx_model_cloud(pool, model_name: str, location_uri: str, onnx_f
 
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(plsql)
+            await cursor.execute(plsql, {"model_name": clean_name, "file_name": onnx_file_name, "object_uri": object_uri})
             await conn.commit()
 
     elapsed_ms = int((time.time() - start) * 1000)
@@ -1711,6 +1725,7 @@ async def drop_onnx_model(pool, model_name: str) -> dict:
 
 async def test_onnx_model(pool, model_name: str, sample_text: str = "테스트 문장입니다") -> dict:
     """ONNX 모델로 샘플 텍스트의 임베딩을 생성하여 정상 작동을 확인한다."""
+    model_name = ident(model_name, "모델 이름")
     start = time.time()
     result = {
         "model_name": model_name,
