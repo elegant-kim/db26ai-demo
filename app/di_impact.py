@@ -46,12 +46,12 @@ PLACES = 3                               # 새 의무마다 보일 반영 위치
 
 KINDS = {                                # 까닭의 종류
     "value": "기준 수치", "deferred": "외부 기준 적용", "number": "조항 번호", "term_name": "용어 명칭", "basis": "근거 삭제", "gap": "미반영 의무",
-    "duty": "의무 신설", "content": "근거 조항 변경", "restricted": "예외 신설", "supplemented": "보충 조항 신설", "term": "용어 정의", "covered": "기반영",
-    "term_use": "용어 사용", "chain": "상위 조항 연동", "added": "근거 조에 조항 신설", "near": "값과 무관한 인용", "cited": "인용", "mentioned": "새 조항이 가리킨 조항",
+    "duty": "의무 신설", "content": "근거 조항 개정", "restricted": "예외 신설", "supplemented": "보충 조항 신설", "term": "용어 정의", "covered": "반영 완료",
+    "term_use": "용어 사용", "chain": "연동", "added": "조항 신설", "near": "인용(해당 수치 없음)", "cited": "인용", "mentioned": "신설 조항의 인용 대상",
     "wording": "자구 수정",
 }
 VERDICTS = {"short": "기준 미달", "stale": "현행화 필요", "meets": "기준 충족", "stricter": "강화 기준", "unit": "단위 상이"}
-LINKS = {"content": "내용", "cited": "인용"}
+LINKS = {"content": "내용 의존", "cited": "단순 인용"}
 CHAIN, NEAR = "chain", "near"
 
 # 관계마다의 무게 — 조에 의무가 새로 생겼을 때 그 내용이 옮겨 와야 하는 관계(이행 · 준용)와, 근거로 가리키기만 하는 관계
@@ -200,9 +200,15 @@ def compare(direction: str, mine: float, unit: str, theirs: float, their_unit: s
     return "stricter" if (mine > theirs) == (direction == "AtLeast") else "short"
 
 
+def num(value: str | float) -> str:
+    """숫자의 글 — 큰 금액도 자리마다 적는다(`:g` 는 100만부터 지수로 적는다). 천 단위에 쉼표."""
+    v = float(value)
+    return f"{v:,.0f}" if v.is_integer() else f"{v:,.10g}"
+
+
 def amount(value: str | float, unit: str) -> str:
-    """`5영업일` · `연 2회` · `분기 1회`."""
-    n = f"{float(value):g}" if not isinstance(value, str) else value
+    """`5영업일` · `연 2회` · `분기 1회` · `1,000,000원`."""
+    n = num(value)
     lab = O.label_of(unit.lstrip(":"))
     return lab.replace("n회", f"{n}회") if "n회" in lab else f"{n}{lab}"
 
@@ -332,8 +338,8 @@ class _Engine:
             at = when.get(c, {"eff": None, "for": {}})
             ch = Change(c, t, kind.lstrip(":"), tuple(sorted(aspects[c])), rev, self.top(t), at["eff"], at["for"], tuple(roles.get(t, ())))
             if self.scopes.not_applicable(t):
-                names = " · ".join(sorted(self.book.names.get(s, s) for s in self.scopes.of(t)))
-                ch.not_applicable = f"회사가 하지 않는 업무에만 적용된다({names})"
+                names = ", ".join(sorted(self.book.names.get(s, s) for s in self.scopes.of(t)))
+                ch.not_applicable = f"회사가 영위하지 않는 업무에만 적용({names})"
             out[c] = ch
         return dict(sorted(out.items(), key=lambda kv: (self.order(kv[1].unit), kv[0])))
 
@@ -383,7 +389,7 @@ class _Engine:
         if not self.scopes.excluded(x, target):
             return False
         (mine, at), (theirs, their_at) = self.scopes.resolve(x), self.scopes.resolve(target)
-        names = lambda s: " · ".join(sorted(self.book.names.get(k, k) for k in s))      # noqa: E731
+        names = lambda s: ", ".join(sorted(self.book.names.get(k, k) for k in s))      # noqa: E731
         self.excluded.append({"unit": x, "target": target, "changes": changes, "scope": names(mine), "scope_at": at, "target_scope": names(theirs), "target_at": their_at})
         return True
 
@@ -556,7 +562,7 @@ class _Engine:
         rows = [r for r in self.q["value_impact"] if r[0] in mine and r[2] in self.internal]
         for _, ir, _, iv, iu, _, nv, eu, way, said in rows:
             judged[ir] = compare(way.lstrip(":"), float(iv), iu.lstrip(":"), float(nv), eu.lstrip(":"))
-            if iu == eu and (judged[ir] in ("short", "stale")) != (said == _FAIL):
+            if iu == eu and VERDICTS[judged[ir]] != said:                 # 질의의 판정 글도 같은 낱말이다(`di_queries._VERDICT`)
                 logger.warning("[di] 수치 판정이 질의와 다르다: %s %s %s — %s, 질의는 %s", ir, iv, nv, judged[ir], said)
         uppers: dict[str, list[tuple[str, str]]] = defaultdict(list)  # 내규 요건 → 그것이 받는 내규 요건과 적힌 조항
         was: dict[str, str] = {}                                      # 요건 → 개정 전의 값(새로 생긴 요건이면 없다)
@@ -756,7 +762,7 @@ class _Engine:
         out = []
         unknown = [c.key for c in self.changes.values() if not c.effective and not c.effective_for]
         if unknown:
-            out.append({"code": "no_effective", "text": "시행일을 모르는 변경이 있다", "changes": unknown})
+            out.append({"code": "no_effective", "text": "시행일 미확인 변경 이벤트", "changes": unknown})
         for c in self.changes.values():
             if c.not_applicable:
                 out.append({"code": "not_applicable", "text": f"당사 해당 없음 — {c.not_applicable}", "changes": [c.key]})
@@ -765,53 +771,53 @@ class _Engine:
                 if any(c.revision == r.node for c in self.changes.values()):
                     out.append({"code": "revision_note", "text": note, "revision": r.node})
         if any(not g.places for g in gaps):
-            out.append({"code": "no_place", "text": "반영 위치 후보를 찾지 못한 새 의무가 있다", "changes": [g.change for g in gaps if not g.places]})
+            out.append({"code": "no_place", "text": "반영 위치 후보가 없는 신설 의무", "changes": [g.change for g in gaps if not g.places]})
         return out
 
     # ── 한 줄 까닭 ──
     def why(self, f: Finding) -> str:
-        """까닭을 한 줄로 — 이름 뒤에 조사를 붙이지 않는다(받침을 모른다)."""
+        """까닭을 한 줄로 — 화면의 「사유」 다. 이름 뒤에 조사를 붙이지 않는다(받침을 모른다)."""
         b, x = self.book, f.facts
         req = lambda k: (b.reqs[x[k]].label or b.reqs[x[k]].text) if x.get(k) in b.reqs else ""      # noqa: E731
-        about = lambda k: f" ({req(k)})" if req(k) else ""      # noqa: E731
+        about = lambda k: f"({req(k)})" if req(k) else ""      # noqa: E731
         if f.kind == "value":
             mine, theirs = amount(x["mine"], x["unit"]), amount(x["theirs"], x["their_unit"])
-            return {"short": f"현행 {mine} — 개정된 기준 {theirs}에 미달한다{about('of')}",
-                    "stale": f"옮겨 적은 값 {mine} — 개정된 값은 {theirs}이다{about('of')}",
-                    "meets": f"현행 {mine} — 개정된 기준 {theirs}에 맞는다{about('of')}",
-                    "stricter": f"현행 {mine} — 개정된 기준 {theirs}보다 엄격하다{about('of')}",
-                    "unit": f"현행 {mine}, 개정된 기준 {theirs} — 단위가 달라 담당자가 비교해야 한다{about('of')}"}[x["verdict"]] + \
-                   (f". 다만 상위 조항을 고치면 다시 본다 — {b.name(f.upstream)}" if f.upstream else "")
+            return {"short": f"현행 {mine}, 개정 기준 {theirs} — 기준 미달{about('of')}",
+                    "stale": f"현행 {mine}, 개정 후 {theirs} — 현행화 필요{about('of')}",
+                    "meets": f"현행 {mine}, 개정 기준 {theirs} — 기준 충족{about('of')}",
+                    "stricter": f"현행 {mine}, 개정 기준 {theirs} — 강화 기준{about('of')}",
+                    "unit": f"현행 {mine}, 개정 기준 {theirs} — 단위 상이, 담당자 확인{about('of')}"}[x["verdict"]] + \
+                   (f". 상위 조항 개정 시 재검토 — {b.name(f.upstream)}" if f.upstream else "")
         if f.kind == "number":
-            return f"인용한 조항의 번호가 바뀌었다 — {x['old']} → {x['new']}"
+            return f"인용 조항 번호 변경 — {x['old']} → {x['new']}"
         if f.kind == "term":
-            return f"같은 대상을 가리키는 용어가 바뀌거나 생겼다 — 외부 「{x['term']}」, 내규 「{x['own']}」"
+            return f"대응 용어의 정의 변경 또는 신설 — 외부 규정 「{x['term']}」, 내규 「{x['own']}」"
         if f.kind == "term_name":
-            return f"용어의 이름이 바뀌었다 — 「{x['old']}」 → 「{x['new']}」"
+            return f"용어 명칭 변경 — 「{x['old']}」 → 「{x['new']}」"
         if f.kind == "term_use":
-            return f"「{x['own']}」 용어를 쓴다 — 정의를 고치면 함께 본다" if f.upstream and x.get("own") else "정의가 달라진 용어를 쓴다 — 적용 대상이 달라진다"
+            return f"「{x['own']}」 용어 사용 — 정의 개정 시 연동 확인" if f.upstream and x.get("own") else "정의가 변경된 용어 사용 — 적용 대상 변동"
         if f.kind == "covered":
-            return f"새 의무를 이미 정해 두었다{about('requirement')}" + (
-                f". 이행 시기를 대조해야 한다 — 개정 조항 「{x['at_once']}」, 현행 「{x['mine_text']}」" if x.get("at_once") else "")
+            return f"신설 의무 반영 완료{about('requirement')}" + (
+                f" — 이행 시기 대조 필요: 개정 조항 「{x['at_once']}」, 현행 「{x['mine_text']}」" if x.get("at_once") else "")
         if f.kind == "gap":
-            return f"새 의무를 정한 내규 조항이 없다{about('requirement')} — 반영 위치 1순위"
+            return f"신설 의무에 대응하는 내규 조항 없음{about('requirement')} — 반영 위치 1순위"
         if f.kind == "chain":
             if not f.upstream:
-                return "외부 조항을 거쳐 개정 조항과 이어진다"
+                return "외부 조항을 경유해 개정 조항과 연결"
             todo = f.action != REFER and any(u == f.upstream and g.action in TO_DO for (u, _), g in self.found.items())
-            return f"{'먼저 고칠' if todo else '함께 볼'} 조항과 이어져 있다 — {b.name(f.upstream)}"
+            return f"{'선행 개정' if todo else '연동 확인'} 조항과 연결 — {b.name(f.upstream)}"
         by = f" — {b.name(x['by'], new=True)}" if x.get("by") else ""
-        return {"deferred": "값을 외부 규정에 맡겨 두어 고칠 것이 없다",
-                "basis": "근거로 삼은 조항이 삭제되었다",
-                "duty": "이행하는 조에 의무가 신설되었다",
-                "content": "근거로 삼은 조항의 내용이 바뀌었다",
-                "restricted": f"기대던 조항에 예외가 신설되었다{by}",
-                "supplemented": f"기대던 조항을 보충하는 조항이 신설되었다{by}",
-                "mentioned": f"새 조항이 가리킨 조항에 기댄다{by}",
-                "added": "근거로 삼은 조에 조항이 신설되었다",
-                "near": "값이 바뀐 조항을 인용하지만 그 값을 정해 두지 않았다",
-                "wording": "근거 조항의 자구가 바뀌었다",
-                "cited": "인용으로 이어진다"}[f.kind]
+        return {"deferred": "외부 규정의 기준을 그대로 적용 — 개정 불필요",
+                "basis": "근거 조항 삭제",
+                "duty": "이행 대상 외부 조항에 의무 신설",
+                "content": "근거 조항의 내용 변경",
+                "restricted": f"참조 조항에 예외 신설{by}",
+                "supplemented": f"참조 조항의 보충 조항 신설{by}",
+                "mentioned": f"신설 조항이 인용한 조항을 참조{by}",
+                "added": "근거 조항에 항목 신설",
+                "near": "기준 수치가 변경된 조항을 인용하나 해당 수치를 규정하지 않음",
+                "wording": "근거 조항의 자구 수정",
+                "cited": "인용 관계"}[f.kind]
 
 
 def _in_order(nodes: list[str], after: dict[str, set[str]]) -> list[str]:
@@ -824,7 +830,6 @@ def _in_order(nodes: list[str], after: dict[str, set[str]]) -> list[str]:
     return out
 
 
-_FAIL = "고쳐야 함"                       # 질의의 판정 글(`di_queries._VERDICT`)
 _PLACE_ORDER = {"InternalGuideline": 0, "InternalRegulation": 1, "InternalManual": 2, "InternalForm": 3}       # 점수가 같으면 — 세부 의무는 지침에 두는 것이 보통이다
 
 

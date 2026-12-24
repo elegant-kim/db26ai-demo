@@ -197,7 +197,7 @@ async def run_team(pool, team: str, prompt: str, conversation_id: str) -> dict:
                                                  elapsed_ms=elapsed, conversation_id=conversation_id, exec_id=exec_id)
                 hint = ""
                 if "model turn" in msg:
-                    hint = " — 이 팀의 프로필이 OpenAI 호환 엔드포인트입니다. Agent 는 OCI Generative AI(provider=oci) 프로필로 만드세요(정의 탭 「샘플 팀 만들기」에서 OCI_SH_PROFILE)"
+                    hint = " — 이 팀의 프로필이 OpenAI 호환 엔드포인트입니다. Agent 는 OCI Generative AI(provider=oci) 프로필로 생성하세요(정의 탭 「샘플 팀」, OCI_SH_PROFILE)"
                 elif "ORA-20053" in msg and "Conversation" in msg:
                     hint = " — conversation_id 가 없습니다"
                 return {"error": msg + hint, "team_exec_id": exec_id, "elapsed_ms": elapsed, "tasks": tasks, "tools": tools, "log_id": log_id, "profile": profile, "conversation_id": conversation_id}

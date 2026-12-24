@@ -251,7 +251,7 @@ class _Runner:
         except Exception as e:
             ms = int((time.time() - t) * 1000)
             await self.emit({"key": key, "label": label, "status": "failed", "sql": sql, "elapsed_ms": ms, "error": _first(e)})
-            raise DiError(f"{label} 에서 멈췄습니다: {_first(e)}") from e
+            raise DiError(f"단계 실패({label}): {_first(e)}") from e
         await self.emit({"key": key, "label": label, "status": "done", "sql": sql, "elapsed_ms": int((time.time() - t) * 1000),
                          "rows": len(many) if many is not None else None})
 
@@ -274,12 +274,12 @@ def overlaps(layers: dict[str, list[O.Triple]]) -> list[tuple[O.Triple, list[str
 
 async def _drop_all(r: _Runner, sp: Space, ex: dict, stmts: dict[str, str]) -> None:
     if ex["collection"]:
-        await r.run("drop", "옛 그래프 묶음 지우기", stmts["drop_collection"])
+        await r.run("drop", "기존 그래프 컬렉션 삭제", stmts["drop_collection"])
     if ex["inferred"] is not None:
-        await r.run("drop", "옛 추론 그래프 지우기", stmts["drop_infer"])
+        await r.run("drop", "기존 추론 그래프 삭제", stmts["drop_infer"])
     for k in reversed(GRAPH_LAYERS):
         if sp.graph(k) in ex["graphs"]:
-            await r.run("drop", f"옛 그래프 지우기 — {O.LAYER_LABELS[k]}", stmts["drop_graph"].format(graph=sp.graph(k)))
+            await r.run("drop", f"기존 그래프 삭제 — {O.LAYER_LABELS[k]}", stmts["drop_graph"].format(graph=sp.graph(k)))
 
 
 async def build(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, onto: list[O.Triple] | None = None) -> dict:
@@ -297,7 +297,7 @@ async def build(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, onto
         raise DiError(f"모르는 층입니다: {', '.join(unknown)}")
     dup = overlaps(layers)
     if dup:
-        raise DiError(f"같은 사실이 관계 층 둘에 함께 있습니다({len(dup)}건) — 규칙이 뽑은 사실은 LLM 층에 다시 넣지 않습니다.")
+        raise DiError(f"관계 레이어 간 중복 트리플 {len(dup)}건 — 규칙 추출 관계는 LLM 레이어에 적재할 수 없습니다")
     data = {"ONTO": _dedupe(onto if onto is not None else O.tbox()), **{k: _dedupe(layers.get(k, [])) for k in O.LAYERS}}
     conn = await connect_standalone(call_timeout_ms=BUILD_TIMEOUT_MS, keepalive_min=KEEPALIVE_MIN)
     r = _Runner(conn, on_step)
@@ -307,21 +307,21 @@ async def build(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, onto
         stmts = statements(sp, owner)
         ex = await _existing(conn, sp)
         if not ex["network"]:
-            await r.run("network", "RDF 네트워크", stmts["network"])
+            await r.run("network", "RDF 네트워크 생성", stmts["network"])
         await _drop_all(r, sp, ex, stmts)
 
         async def graph(k: str) -> None:
-            await r.run(f"graph:{k}", f"그래프 — {O.LAYER_LABELS[k]}", stmts["graph"].format(graph=sp.graph(k)))
+            await r.run(f"graph:{k}", f"그래프 생성 — {O.LAYER_LABELS[k]}", stmts["graph"].format(graph=sp.graph(k)))
 
         async def insert(k: str) -> None:
             if data[k]:
-                await r.run(f"insert:{k}", f"트리플 넣기 — {O.LAYER_LABELS[k]} ({len(data[k]):,}건)", stmts["insert"].format(graph=sp.graph(k)),
+                await r.run(f"insert:{k}", f"트리플 적재 — {O.LAYER_LABELS[k]} ({len(data[k]):,}건)", stmts["insert"].format(graph=sp.graph(k)),
                             many=[{"s": s, "p": p, "o": o} for s, p, o in data[k]])
 
         for k in ("ONTO", *O.INFER_LAYERS):         # 추론이 보는 그래프 넷 — 추론 그래프를 만들 때 모두 있어야 한다
             await graph(k)
         await insert("ONTO")
-        await _infer(r, sp, stmts, "infer:onto", f"추론 — {RULEBASE}, 어휘만 (근거 포함)")
+        await _infer(r, sp, stmts, "infer:onto", f"추론({RULEBASE}) — 온톨로지")
         for k in O.INFER_LAYERS:
             await insert(k)
         for k in O.LAYERS:                          # 추론 밖의 그래프 — 여기까지 왔다는 표시이기도 하다(위 설명)
@@ -329,9 +329,9 @@ async def build(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, onto
                 await graph(k)
                 await insert(k)
         if any(data[k] for k in O.INFER_LAYERS):
-            await _infer(r, sp, stmts, "infer", f"추론 — {RULEBASE}, 사실을 더한 만큼 (근거 포함)")
-        await r.run("collection", "그래프 묶음", stmts["collection"])
-        await r.run("stats", "옵티마이저 통계", stmts["stats"])
+            await _infer(r, sp, stmts, "infer", f"증분 추론({RULEBASE}) — 구조, 관계")
+        await r.run("collection", "그래프 컬렉션 생성", stmts["collection"])
+        await r.run("stats", "옵티마이저 통계 수집", stmts["stats"])
         return {"steps": r.done(), "elapsed_ms": int((time.time() - t0) * 1000), **await status(r.conn, sp)}
     finally:
         await _close(r.conn)
@@ -372,15 +372,15 @@ async def extend(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, inf
         ex = await _existing(conn, sp)
         missing = [n for n in sp.all_graphs if n not in ex["graphs"]]
         if missing or ex["inferred"] is None:
-            raise DiError(f"{sp.label} 묶음이 다 만들어져 있지 않습니다 — 먼저 묶음을 만드세요.")
+            raise DiError(f"RDF 그래프 생성이 완료되지 않았습니다 — {sp.label}")
         stmts = statements(sp, owner)
         for k, triples in data.items():
-            await r.run(f"insert:{k}", f"트리플 더하기 — {O.LAYER_LABELS[k]} ({len(triples):,}건)", stmts["insert"].format(graph=sp.graph(k)),
+            await r.run(f"insert:{k}", f"트리플 추가 적재 — {O.LAYER_LABELS[k]} ({len(triples):,}건)", stmts["insert"].format(graph=sp.graph(k)),
                         many=[{"s": s, "p": p, "o": o} for s, p, o in triples])
         if infer and (ex["inferred"] != "VALID" or any(k in O.INFER_LAYERS for k in data)):
-            if await _infer(r, sp, stmts, "infer", f"추론 — {RULEBASE} (더한 만큼만)") and not (await _existing(r.conn, sp))["collection"]:
-                await r.run("collection", "그래프 묶음", stmts["collection"])      # 끝나지 못한 추론을 지웠다면 그것을 쓰던 묶음도 함께 지워졌다
-            await r.run("stats", "옵티마이저 통계", stmts["stats"])
+            if await _infer(r, sp, stmts, "infer", f"증분 추론({RULEBASE})") and not (await _existing(r.conn, sp))["collection"]:
+                await r.run("collection", "그래프 컬렉션 생성", stmts["collection"])      # 끝나지 못한 추론을 지웠다면 그것을 쓰던 묶음도 함께 지워졌다
+            await r.run("stats", "옵티마이저 통계 수집", stmts["stats"])
         return {"steps": r.done(), "elapsed_ms": int((time.time() - t0) * 1000), **await status(r.conn, sp)}
     finally:
         await _close(r.conn)
@@ -406,15 +406,15 @@ async def replace_layer(sp: Space, layer: str, triples: list[O.Triple], on_step=
         ex = await _existing(conn, sp)
         g = sp.graph(layer)
         if g not in ex["graphs"]:
-            raise DiError(f"{sp.label} 묶음의 그래프가 없습니다 — 먼저 묶음을 만드세요.")
+            raise DiError(f"RDF 그래프가 없습니다 — {sp.label}")
         stmts = statements(sp, owner)
-        await r.run(f"clear:{layer}", f"옛 것 지우기 — {O.LAYER_LABELS[layer]}", stmts["clear"].format(graph=g), commit=False)
+        await r.run(f"clear:{layer}", f"기존 트리플 삭제 — {O.LAYER_LABELS[layer]}", stmts["clear"].format(graph=g), commit=False)
         if data:
-            await r.run(f"insert:{layer}", f"트리플 넣기 — {O.LAYER_LABELS[layer]} ({len(data):,}건)", stmts["insert"].format(graph=g),
+            await r.run(f"insert:{layer}", f"트리플 적재 — {O.LAYER_LABELS[layer]} ({len(data):,}건)", stmts["insert"].format(graph=g),
                         many=[{"s": s, "p": p, "o": o} for s, p, o in data], commit=False)
         await conn.commit()                     # 여기까지 오지 못하면 접속을 닫으며 되돌아간다 — 옛 층이 그대로 남는다
         if stats_off(await _known_rows(conn, ex["graphs"][g]), len(data)):
-            await r.run(f"stats:{layer}", f"옵티마이저 통계 — {O.LAYER_LABELS[layer]}", stmts["stats_graph"].format(graph=g))
+            await r.run(f"stats:{layer}", f"옵티마이저 통계 수집 — {O.LAYER_LABELS[layer]}", stmts["stats_graph"].format(graph=g))
         return {"steps": r.done(), "elapsed_ms": int((time.time() - t0) * 1000), **await status(conn, sp)}
     finally:
         await _close(conn)
@@ -441,26 +441,26 @@ def plan_sync(st: dict, current: dict[str, list[O.Triple]], wanted: dict[str, li
         return Plan("build", why, {}, (), removed)
 
     if not all(g["exists"] for g in st["graphs"]):
-        return build("그래프가 없거나 만들다 말았다")
+        return build("그래프 미생성 또는 생성 중단")
     if not st["onto_current"]:
-        return build(f"어휘가 바뀌었다({st['onto_version']} → {O.tbox_version()})")
+        return build(f"온톨로지 버전 변경({st['onto_version']} → {O.tbox_version()})")
     have = {k: set(current.get(k, [])) for k in O.LAYERS}
     want = {k: _dedupe(wanted.get(k, [])) for k in O.LAYERS}
     gone = sum(len(have[k] - set(want[k])) for k in O.INFER_LAYERS)
     if gone:
-        return build(f"추론에 든 사실 {gone:,}건이 없어지거나 바뀌었다", gone)
+        return build(f"추론 대상 트리플 {gone:,}건 삭제 또는 변경", gone)
     if st["inferred"]["status"] not in ("VALID", "INCOMPLETE"):
-        return build(f"추론이 끝나지 못했다({st['inferred']['status'] or '없음'})")
+        return build(f"추론 미완료(상태 {st['inferred']['status'] or '없음'})")
     add = {k: [t for t in want[k] if t not in have[k]] for k in O.INFER_LAYERS}
     add = {k: v for k, v in add.items() if v}
     swap = tuple(k for k in O.LAYERS if k not in O.INFER_LAYERS and have[k] != set(want[k]))
     if add or st["inferred"]["status"] == "INCOMPLETE":
-        return Plan("extend", f"추론에 드는 사실 {sum(map(len, add.values())):,}건이 늘었다" if add else "더한 사실을 아직 추론하지 않았다", add, swap)
+        return Plan("extend", f"추론 대상 트리플 {sum(map(len, add.values())):,}건 추가" if add else "추가 적재분 미추론", add, swap)
     if swap:
-        return Plan("replace", f"{' · '.join(O.LAYER_LABELS[k] for k in swap)} 층만 다르다", {}, swap)
+        return Plan("replace", f"{', '.join(O.LAYER_LABELS[k] for k in swap)} 그래프 변경", {}, swap)
     if not st["collection"]["exists"]:
-        return Plan("finish", "그래프 묶음이 없다", {}, ())
-    return Plan("none", "그래프가 이미 같다", {}, ())
+        return Plan("finish", "그래프 컬렉션 없음", {}, ())
+    return Plan("none", "변경 사항 없음", {}, ())
 
 
 async def read_layers(conn, sp: Space, layers: tuple[str, ...] = O.LAYERS) -> dict[str, list[O.Triple]]:
@@ -486,7 +486,7 @@ async def sync(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, rebui
     wanted = {k: _dedupe(layers.get(k, [])) for k in O.LAYERS}
     dup = overlaps(wanted)
     if dup:                                     # 만들기 전에 거부한다 — 지운 뒤에 알면 그래프가 없는 채로 남는다
-        raise DiError(f"같은 사실이 관계 층 둘에 함께 있습니다({len(dup)}건) — 규칙이 추출한 사실은 LLM 층에 다시 넣지 않습니다.")
+        raise DiError(f"관계 레이어 간 중복 트리플 {len(dup)}건 — 규칙 추출 관계는 LLM 레이어에 적재할 수 없습니다")
     t0 = time.time()
     conn = await _reconnect(t0 + 60)
     r = _Runner(conn, on_step)
@@ -496,7 +496,7 @@ async def sync(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, rebui
             await _settle_inference(conn, r, sp, statements(sp, await _owner(conn)), t0 + BUILD_TIMEOUT_MS / 1000)
         st = await status(conn, sp)
         whole = all(g["exists"] for g in st["graphs"])
-        plan = Plan("build", "처음부터 다시 만들라고 했다", {}, ()) if rebuild else plan_sync(st, await read_layers(conn, sp) if whole else {}, wanted)
+        plan = Plan("build", "전체 재생성 요청", {}, ()) if rebuild else plan_sync(st, await read_layers(conn, sp) if whole else {}, wanted)
     finally:
         await _close(conn)
     steps = r.done()
@@ -515,9 +515,9 @@ async def sync(sp: Space, layers: dict[str, list[O.Triple]], on_step=None, rebui
             now = await read_layers(conn, sp)
             off = {O.LAYER_LABELS[k]: len(set(now[k]) ^ set(wanted[k])) for k in O.LAYERS if set(now[k]) != set(wanted[k])}
             if off:
-                raise DiError(f"그래프에 든 사실이 넣은 것과 다릅니다: {', '.join(f'{k} {n:,}건' for k, n in off.items())}")
+                raise DiError(f"적재 결과 불일치: {', '.join(f'{k} {n:,}건' for k, n in off.items())}")
         if not st["ready"]:
-            raise DiError(f"그래프를 맞췄는데 질의할 수 있는 상태가 아닙니다(추론 {st['inferred']['status'] or '없음'}).")
+            raise DiError(f"동기화 후에도 질의 가능한 상태가 아닙니다(추론 그래프 {st['inferred']['status'] or '없음'}).")
     finally:
         await _close(conn)
     return {**st, "how": plan.how, "why": plan.why, "added": sum(map(len, plan.add.values())), "removed": plan.removed, "replaced": list(plan.replace),
@@ -570,7 +570,7 @@ async def _infer(r: _Runner, sp: Space, stmts: dict[str, str], key: str, label: 
     r.conn = await _reconnect(deadline)
     ex = await _settle_inference(r.conn, r, sp, stmts, deadline)
     if ex["inferred"] != "VALID":
-        await r.run(key, f"{label} — 다시", stmts["infer"])
+        await r.run(key, f"{label} — 재실행", stmts["infer"])
     return True
 
 
@@ -581,7 +581,7 @@ async def _reconnect(deadline: float):
             return await connect_standalone(call_timeout_ms=BUILD_TIMEOUT_MS, keepalive_min=KEEPALIVE_MIN)
         except Exception as e:
             if time.time() > deadline:
-                raise DiError(f"DB 에 다시 붙지 못했습니다: {_first(e)}") from e
+                raise DiError(f"DB 재접속에 실패했습니다: {_first(e)}") from e
             logger.warning("[di] 다시 붙지 못했다, %s초 뒤에 또 본다: %s", WAIT_STEP_S, _first(e))
             await asyncio.sleep(WAIT_STEP_S)
 
@@ -600,23 +600,23 @@ async def _settle_inference(conn, r: _Runner, sp: Space, stmts: dict[str, str], 
             try:
                 async with conn.cursor() as cur:        # 거부될 수 있는 시도라 단계로 알리지 않는다 — 지워졌을 때만 적는다
                     await cur.execute(stmts["drop_infer"])      # 그 추론을 쓰는 묶음도 함께 지워진다(실측) — 뒤에서 다시 만든다
-                await r.emit({"key": "drop", "label": "끝나지 못한 추론 그래프 지우기", "status": "done", "sql": stmts["drop_infer"],
+                await r.emit({"key": "drop", "label": "미완료 추론 그래프 삭제", "status": "done", "sql": stmts["drop_infer"],
                               "elapsed_ms": 0, "rows": None})
                 continue
             except Exception as e:
                 if "ORA-55330" not in str(e):
-                    raise DiError(f"끝나지 못한 추론 그래프를 지우지 못했습니다: {_first(e)}") from e
+                    raise DiError(f"미완료 추론 그래프를 삭제하지 못했습니다: {_first(e)}") from e
                 running = True
         if not running:
             if waiting:
-                await r.emit({"key": "infer", "label": "추론 — DB 에서 도는 것을 기다렸다", "sql": stmts["infer"], "rows": None,
+                await r.emit({"key": "infer", "label": "추론 대기 완료 — DB에서 실행된 추론", "sql": stmts["infer"], "rows": None,
                               "status": "done" if ex["inferred"] == "VALID" else "failed", "elapsed_ms": int((time.time() - t0) * 1000)})
             return ex
         if not waiting:
             waiting = True
-            await r.emit({"key": "infer", "label": "추론 — DB 에서 도는 것을 기다린다", "status": "running", "sql": stmts["infer"]})
+            await r.emit({"key": "infer", "label": "추론 대기 — DB에서 실행 중", "status": "running", "sql": stmts["infer"]})
         if time.time() > deadline:
-            raise DiError("추론이 제한 시간 안에 끝나지 않았습니다 — DB 에서는 계속 돌 수 있습니다. 잠시 뒤 다시 마무리하세요.")
+            raise DiError("추론 제한 시간을 초과했습니다. DB에서 계속 실행 중일 수 있으니 완료 후 다시 동기화하세요.")
         await asyncio.sleep(WAIT_STEP_S)
 
 
@@ -639,13 +639,13 @@ async def finish(sp: Space, on_step=None, wait_ms: int = BUILD_TIMEOUT_MS) -> di
         ex = await _existing(conn, sp)
         missing = [n for n in sp.all_graphs if n not in ex["graphs"]]
         if missing:
-            raise DiError(f"{sp.label} 묶음의 그래프가 다 있지 않습니다 — 묶음을 처음부터 다시 만드세요.")
+            raise DiError(f"일부 그래프가 없어 전체 재생성이 필요합니다 — {sp.label}")
         ex = await _settle_inference(conn, r, sp, stmts, deadline)
         if ex["inferred"] != "VALID":           # 없다(지웠다) · 낡았다 — 만든다(낡은 것은 더한 만큼만)
-            await r.run("infer", f"추론 — {RULEBASE} (근거 포함)", stmts["infer"])
+            await r.run("infer", f"추론({RULEBASE})", stmts["infer"])
         if not ex["collection"]:
-            await r.run("collection", "그래프 묶음", stmts["collection"])
-        await r.run("stats", "옵티마이저 통계", stmts["stats"])
+            await r.run("collection", "그래프 컬렉션 생성", stmts["collection"])
+        await r.run("stats", "옵티마이저 통계 수집", stmts["stats"])
         return {"steps": r.done(), "elapsed_ms": int((time.time() - t0) * 1000), **await status(conn, sp)}
     finally:
         await _close(conn)
@@ -716,7 +716,7 @@ async def select(conn, sp: Space, sparql: str, *, layers: tuple[str, ...] | None
         cols, rows = await _rows(conn, sql)
     except Exception as e:
         hint = rdf.java_hint(str(e))
-        raise DiError(f"질의가 실패했습니다: {_first(e)}" + (f" — {hint}" if hint else "")) from e
+        raise DiError(f"SPARQL 실행 오류: {_first(e)}" + (f" — {hint}" if hint else "")) from e
     names, lines = _cells(cols, rows, sp.ns)
     return {"columns": names, "rows": lines, "count": len(lines), "sql": sql, "elapsed_ms": int((time.time() - t) * 1000)}
 
@@ -848,7 +848,7 @@ async def load_proofs(conn, sp: Space) -> Proofs:
     """추론 뷰의 `EXPLAIN`(= `그래프번호_주어_술어_목적어 … : 규칙이름`, 16진)을 모두 읽어 푼다. 추론이 보는 층에 적힌 사실의 자리도 함께 읽는다."""
     ex = await _existing(conn, sp)
     if ex["inferred"] is None:
-        raise DiError(f"{sp.label} 묶음의 추론 그래프가 없습니다.")
+        raise DiError(f"추론 그래프가 없습니다 — {sp.label}")
     layer_of = {ex["graphs"][sp.graph(k)]: k for k in GRAPH_LAYERS if sp.graph(k) in ex["graphs"]}
     cols = "start_node_id, p_value_id, end_node_id, canon_end_node_id"
     views = [_view("RDFI", sp.inf)]

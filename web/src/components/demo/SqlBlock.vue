@@ -6,13 +6,13 @@
 import { computed, ref } from 'vue'
 import { Check, Copy } from 'lucide-vue-next'
 import Badge from '@/components/ui/Badge.vue'
-import { highlightJson, highlightSql, highlightSqlLines } from '@/lib/sqlHighlight'
+import { highlightJson, highlightSparql, highlightSql, highlightSqlLines } from '@/lib/sqlHighlight'
 import { fmtMs } from '@/lib/format'
 
 interface Props {
   code: string | null | undefined
   label?: string
-  lang?: 'sql' | 'json' | 'text'
+  lang?: 'sql' | 'sparql' | 'json' | 'text'
   lineNumbers?: boolean
   maxHeight?: string
   elapsedMs?: number | null
@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<Props>(), { label: '실행된 SQL', lang:
 
 const html = computed(() => {
   if (props.lang === 'json') return highlightJson(props.code)
+  if (props.lang === 'sparql') return highlightSparql(props.code)
   if (props.lang === 'text') return (props.code || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return props.lineNumbers ? highlightSqlLines(props.code) : highlightSql(props.code)
 })

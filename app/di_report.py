@@ -7,11 +7,13 @@
 길의 근거는 넷으로 나눠 적는다 — 화면이 「무엇이 그렇게 말하는가」 를 색으로 가른다:
   text       글에 적혀 있다(인용 문구와 그 문장)          ai         LLM 이 읽어 냈다(까닭과, 여러 번 읽어 그렇게 답한 비율)
   inferred   온톨로지가 추론했다(무엇과 무엇을 이어서)     structure  조항의 구성(조 ⊃ 항 ⊃ 호)
+여기서 만드는 글은 화면과 보고서에 그대로 나간다 — 짧은 명사형으로, 까닭을 설명하지 않는다.
 """
 from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 
 from app import di_advice as V
 from app import di_impact as E
@@ -22,10 +24,16 @@ from app.di_diff import plain, text_diff
 
 REL_NAMES = {
     "basedOn": "근거", "delegatedBy": "위임", "implements": "이행", "fulfills": "요건 이행", "appliesMutatis": "준용", "exceptionTo": "예외", "formFor": "서식",
-    "dependsOnDefinition": "용어 정의", "cites": "인용", "inheritsContent": "상위 조항의 근거", "inheritsDefinition": "상위 조항의 용어", "inheritsCite": "상위 조항의 인용",
-    "usesTerm": "용어 사용", "adoptsTerm": "용어 대응", P.DOWN: "구성",
+    "dependsOnDefinition": "용어 정의 참조", "cites": "인용", "inheritsContent": "내용 의존 상속", "inheritsDefinition": "정의 의존 상속", "inheritsCite": "인용 상속",
+    "usesTerm": "용어 사용", "adoptsTerm": "용어 대응", P.DOWN: "하위 조항",
 }
-BASIS_NAMES = {"text": "글에 적힌 관계", "ai": "AI 가 읽은 관계", "inferred": "온톨로지 추론", "structure": "조항의 구성"}
+BASIS_NAMES = {"text": "본문 명시", "ai": "LLM 추출", "inferred": "추론", "structure": "조항 계층"}
+# 검사(`di_advice.check` …)에 걸린 것의 종류 — 화면의 꼬리표
+ISSUE_NAMES = {
+    "lost": "현행 문구 누락", "cite": "인용 오류", "habit": "인용 방식", "source": "근거 조항 미기재", "number": "근거 없는 수치", "value": "기준 수치 미충족", "broken": "문장 오류",
+    "cut": "문장 오류", "order": "문장 순서", "part": "의무 요소 누락", "thin": "조건 누락", "untouched": "미반영", "timing": "이행 시기 미반영", "term": "용어 불일치", "extra": "범위 외 수정",
+    "mismatch": "상위 내규와 불일치", "unchecked": "미검증", "empty": "개정안 없음", "shape": "형식", "style": "문체", "tag": "형식",
+}
 CHANGE_TYPES = {"Added": "신설", "Amended": "개정", "Repealed": "삭제", "Renumbered": "번호 변경"}
 
 
@@ -42,20 +50,20 @@ def evidence(book: Book, x: str, step: E.Step) -> dict:
         return {"basis": "structure"}
     if step.rel == "fulfills":                                      # 요건끼리의 연결에서 추론한 것
         pairs = _requirement_pairs(book, x, step.to)
-        return {"basis": "inferred", "rule": "요건끼리의 이행에서", "requirements": pairs}
+        return {"basis": "inferred", "rule": "요건 이행 관계의 프로퍼티 체인", "requirements": pairs}
     if step.rel in ("dependsOnDefinition", "usesTerm"):
         used = [{"used": book.terms[a].label, "defined": book.terms[b].label} for a, b, _ in book.used_terms(x, step.to) if a in book.terms]
-        return {"basis": "inferred" if step.rel == "dependsOnDefinition" else "text", "rule": "쓰는 용어의 정의에서", "terms": used}
+        return {"basis": "inferred" if step.rel == "dependsOnDefinition" else "text", "rule": "용어 정의의 프로퍼티 체인", "terms": used}
     if step.rel == "adoptsTerm":
-        rows = [(a, b, p) for (a, b), p in book.term_rels.items() if a in book.terms and b in book.terms and book.terms[a].unit == x and book.terms[b].unit == step.to]
+        rows = [(a, b, p) for (a, b), p in book.term_rels.items() if (a, b) in book.adopts and a in book.terms and b in book.terms and book.terms[a].unit == x and book.terms[b].unit == step.to]
         return {"basis": "ai" if any(p.layer == "LLM" for *_, p in rows) else "text", "terms": [{"used": book.terms[a].label, "defined": book.terms[b].label} for a, b, _ in rows]}
     if step.rel in O.INHERITED_RELS:                                 # 윗단위가 스스로 맺은 관계를 물려받았다
         for up in book.line(x)[1:]:
             for rel in O.LEAF_RELS:
                 if (up, rel, step.to) in book.links:
-                    return {"basis": "inferred", "rule": "상위 조항에서", "upper": up, "upper_name": book.name(up), "upper_rel": REL_NAMES[rel],
+                    return {"basis": "inferred", "rule": "상위 조항의 관계 상속", "upper": up, "upper_name": book.name(up), "upper_rel": REL_NAMES[rel],
                             "of": _written(book.links[(up, rel, step.to)])}
-        return {"basis": "inferred", "rule": "상위 조항에서"}
+        return {"basis": "inferred", "rule": "상위 조항의 관계 상속"}
     proof = book.links.get((x, step.rel, step.to))
     return _written(proof) if proof else {"basis": "ai" if step.ai else "text"}
 
@@ -100,6 +108,27 @@ def path(book: Book, f: E.Finding) -> list[dict]:
 
 
 # ── 화면의 모양 ──────────────────────────────────────────────────────────────
+# 버전 비교(`di_diff`)와 LLM 이 남긴 판정 근거 — 저장된 글은 그대로 두고, 보일 때 화면의 말로 바꾼다(위에서부터 차례로)
+_NOTE_WORDS = [(re.compile(a), b) for a, b in (
+    ("윗단위가 의무로 늘어놓은 것", "상위 항에 규정된 의무 항목"), ("윗단위가 늘어놓은 예외에 더해짐", "상위 항의 예외 항목 추가"),
+    ("윗단위가 늘어놓은 예외 가운데 하나가 없어짐", "상위 항의 예외 항목 삭제"), (r"글을 거의 새로 씀\(사람이 확인\)", "전면 개정 — 검토 필요"),
+    ("성격을 규칙으로 정하지 못함", "변경 유형 미분류 — 검토 필요"), ("가리키는 조문과 용어는 그대로이고 번호 · 이름만 바뀜", "참조 대상 동일, 번호와 명칭만 변경"), ("뜻이 같은 말로 바뀜", "동의어로 변경"),
+    ("제목만 바뀜", "제목 변경"), ("적용 범위를 정한 조의 글이 바뀜", "적용 범위 조항의 문구 변경"), ("다른 자리로 옮겨 감", "조항 위치 이동"), ("본문이 항으로 바뀜", "본문을 항으로 변경"), ("항이 본문으로 바뀜", "항을 본문으로 변경"),
+    ("문장에 의무가 덧붙음: ", "의무 문구 추가 "), ("의무가 느슨해짐: ", "의무 완화 "), ("단서가 새로 붙음: ", "단서 추가 "), ("새 문장: ", "문장 추가 "), ("(?:없어진 숫자): ", "삭제된 기준 수치 "),
+    ("새로 정한 값: ", "신규 기준 "), ("(?<![가-힣])의무: ", "의무 문구 "), ("(?<![가-힣])값: ", "기준 "), ("새 용어 ", "신규 용어 "), ("용어 이름: ", "용어 명칭 "), ("의 통하는 범위", "의 적용 범위"), ("뜻 · 통하는 범위", "정의, 적용 범위"),
+    ("(용어 「[^」]*」) 의 정의가 없어짐", r"\1 정의 삭제"), ("(용어 「[^」]*」) 의 뜻", r"\1 정의 변경"), ("(용어 「[^」]*」) 의 (정의, )?적용 범위", r"\1 \2적용 범위 변경"),
+    ("(단서|예외) 삭제: ", r"\1 삭제 "), ("(?<![가-힣] )적용 범위: ", "적용 범위 "), ("(?<![가-힣])주체: ", "수범자 "),
+    (r"글이 (\S.*?) 에 합쳐짐", r"\1에 통합"), (r"(\S.*?) 의 글이 합쳐짐", r"\1 통합"), ("글의 일부가 다른 조문으로 나뉨: ", "일부 문구 이동 "), (r"앞 버전 (\S.*?) 의 글이 나뉜 것", r"앞 버전 \1에서 분리"),
+    ("가운뎃점 · 따옴표의 모양만 다른 조문", "가운뎃점과 따옴표만 다른 조항"), ("글에는 (신설|개정)으로 표시되어 있는데", r"본문 표시는 \1이나"), ("앞 버전의 조문과 짝지었습니다", "앞 버전의 조항과 매칭되었습니다"), ("바뀐 글을 찾지 못했습니다", "변경된 문구가 없습니다"),
+    ("앞 버전의 조문", "앞 버전의 조항"), (" 가운데 (\\d+)개만 이어졌습니다", r" 가운데 \1개만 매칭되었습니다"), (r"\(사람이 확인\)", "(검토 필요)"), ("조문", "조항"), (" · ", ", "))]
+
+
+def note_text(note: str) -> str:
+    for old, new in _NOTE_WORDS:
+        note = old.sub(new, note)
+    return note
+
+
 def view(result: E.Result, book: Book) -> dict:
     name = lambda n, **kw: book.name(n, **kw) if n else ""      # noqa: E731
     who = lambda n: book.names.get(n, n.removeprefix("d:")) if n else ""      # noqa: E731
@@ -126,7 +155,7 @@ def view(result: E.Result, book: Book) -> dict:
         "type": c.type, "type_label": CHANGE_TYPES[c.type], "aspects": [O.label_of(a) for a in c.aspects], "revision": c.revision, "source": c.source,
         "source_name": name(c.source, title=True), "old_text": t.old_text if (t := book.changes.get(c.key)) else "", "new_text": t.new_text if t else "",
         "effective": c.effective, "effective_for": [{"scope": who(k), "date": v} for k, v in c.effective_for.items()], "actor": [who(r) for r in c.actor],
-        "not_applicable": c.not_applicable, "note": t.note if t else "", "note_ai": bool(t) and t.layer == "LLM", "reach": len(result.reach.get(c.key, ())),
+        "not_applicable": c.not_applicable, "note": note_text(t.note) if t else "", "note_ai": bool(t) and t.layer == "LLM", "reach": len(result.reach.get(c.key, ())),
         "items": touched.get(c.key, 0),
     } for c in result.changes]
     gaps = [{
@@ -147,7 +176,7 @@ def view(result: E.Result, book: Book) -> dict:
         "excluded": [{**r, "name": name(r["unit"], title=True), "target_name": name(r["target"])} for r in result.excluded],
         "phases": [{"phase": p["phase"], "approval": p["approval"], "approval_label": O.label_of(p["approval"]) if p["approval"] else "",
                     "items": [{"node": n, "name": name(n, title=True)} for n in p["items"]], "owners": {who(o): n for o, n in p["owners"].items()}} for p in result.phases],
-        "cautions": result.cautions,
+        "cautions": [{**c, "text": note_text(c["text"])} if c["code"] == "revision_note" else c for c in result.cautions],
         "summary": {
             "actions": [{"action": a, "label": lab, "count": n} for a, lab in E.ACTIONS.items() if (n := sum(i["action"] == a for i in items))],
             "todo": len(todo), "documents": len({i["doc"] for i in todo}), "owners": dict(Counter(i["owner_name"] for i in todo)),
@@ -160,11 +189,11 @@ def _reason(book: Book, r: dict) -> dict:
     """반영 위치 후보의 까닭을 글로."""
     code = r["code"]
     text = {
-        "partial": f"같은 의무의 일부를 이미 정해 두었다 — 빠진 것: {r.get('missing', '')}",
-        "restricted": f"예외가 신설된 조항에 기댄다 — {book.name(r['target'])}" if r.get("target") else "",
-        "supplemented": f"보충하는 조항이 신설된 조항에 기댄다 — {book.name(r['target'])}" if r.get("target") else "",
-        "same_article": f"같은 조의 다른 조항을 근거로 삼고 있다 — {book.name(r['target'])}" if r.get("target") else "",
-    }.get(code) or f"같은 주제를 다룬다 — {book.names.get(r.get('topic', ''), '')}"
+        "partial": f"동일 의무 일부 반영 — 미반영 사항: {r.get('missing', '')}",
+        "restricted": f"예외가 신설된 조항을 참조 — {book.name(r['target'])}" if r.get("target") else "",
+        "supplemented": f"보충 조항이 신설된 조항을 참조 — {book.name(r['target'])}" if r.get("target") else "",
+        "same_article": f"동일 조의 다른 조항을 근거로 참조 — {book.name(r['target'])}" if r.get("target") else "",
+    }.get(code) or f"동일 주제 — {book.names.get(r.get('topic', ''), '')}"
     return {"code": code.split(":")[0], "unit": r["unit"], "unit_name": book.name(r["unit"]), "text": text}
 
 
@@ -239,29 +268,45 @@ def _marker(label: str) -> str:
     return label
 
 
+_WHERE = re.compile(r"(?:새 항목 )?(?:제\d[^\s(,—]*|\d+(?:\.\d+)*\.?|서식[^\s(,—]*|별표[^\s(,—]*)(?=[\s(,]|$)")
+
+
+def _issue(x: dict) -> dict:
+    """검증을 통과하지 못한 항목 — 종류, 조항, 문제가 된 문구. 검사가 적은 글은 LLM 에 돌려보내는 지시문이라 그대로 보이지 않는다."""
+    text = x["text"]
+    if x["code"] != "mismatch":                                    # 이것만 처음부터 담당자에게 보일 글이다
+        head, _, tail = text.partition(" — ")
+        where = _WHERE.match(head)
+        words = re.findall(r"「([^」]+)」", head) or [w for w in re.findall(r"「([^」]+)」", tail) if "…" not in w]      # 뒤쪽의 「…한다」 는 고치는 법의 예다
+        text = ", ".join([*([where.group()] if where else []), *(f"「{w}」" for w in dict.fromkeys(words))])
+    return {"code": x["code"], "label": ISSUE_NAMES.get(x["code"], "검증 미통과"), "text": text}
+
+
 def advice_view(advices: V.Advices, book: Book) -> dict:
     """개정 검토 의견의 JSON — 조항 → 의견."""
     items = {node: {
         "node": node, "name": book.name(node), "full_name": book.name(node, title=True), "title": book.unit(node).title, "head": a.head, "by": a.by, "by_label": V.kinds_of(a), "ripple": a.ripple,
         "rows": [{"unit": r.unit, "label": r.label, "old": r.old, "new": r.new, "by": r.by, "added": r.added, "gone": r.gone} for r in a.rows], "table": comparison(book, a),
         "reasons": [{"text": r["text"], "sources": [{"unit": u, **a.sources[u]} for u in r["units"] if u in a.sources]} for r in a.reasons],
-        "parts": a.parts, "check": a.check, "issues": a.issues, "fixed": a.fixed, "rounds": a.rounds, "failed": a.failed,
+        "parts": a.parts, "check": a.check, "issues": [_issue(x) for x in a.issues], "fixed": [_issue(x) for x in a.fixed],
+        "rounds": a.rounds, "failed": a.failed,
     } for node, a in advices.by_node.items()}
-    ripples = [{**r, "lower_name": book.name(r["lower_unit"]), "upper_name": book.name(r["upper_unit"]), "mine_amount": E.amount(f"{r['mine']:g}", r["unit_of"]),
-                "theirs_amount": E.amount(f"{r['theirs']:g}", r["unit_of"])} for r in advices.ripples]
+    ripples = [{**r, "lower_name": book.name(r["lower_unit"]), "upper_name": book.name(r["upper_unit"]), "upper_node": book.line(r["upper_unit"])[-1], "mine_amount": E.amount(r["mine"], r["unit_of"]),
+                "theirs_amount": E.amount(r["theirs"], r["unit_of"])} for r in advices.ripples]
     return {"items": items, "ripples": ripples, "elapsed_ms": advices.elapsed_ms}
 
 
 # ── 보고서 초안 ──────────────────────────────────────────────────────────────
-def markdown(v: dict, advice: dict | None = None) -> str:
-    """개정 영향 분석 보고 — 사람이 다듬을 초안. advice = `advice_view` 가 낸 것."""
+def markdown(v: dict, advice: dict | None = None, notes: Sequence[str] = ()) -> str:
+    """개정 영향 분석 보고 — 사람이 다듬을 초안. advice = `advice_view` 가 낸 것(정비 목록에 있는 조만 싣는다), notes = 머리에 적을 주의."""
     out = ["# 외부 규정 개정에 따른 내규 영향 분석", ""]
-    out += [f"- {r['doc_title']}(이하 「{r['doc_short']}」) — {r['label'] or '개정'}, 시행일 {r['effective'] or '미정'}, 개정 조항 {r['changes']}건" for r in v["revisions"]]
+    out += [f"- {r['doc_title']}(이하 「{r['doc_short']}」) — {r['label'] or '개정'}, 시행일 {r['effective'] or '미정'}, 변경 {r['changes']}건" for r in v["revisions"]]
     s = v["summary"]
     out += ["", "정비 대상 " + str(s["todo"]) + "개 조 — " + ", ".join(f"{a['label']} {a['count']}" for a in s["actions"]),
             "소관 — " + ", ".join(f"{o or '미정'} {n}" for o, n in s["owners"].items()), ""]
-    out += [f"> {c['text']}" for c in v["cautions"]] + ([""] if v["cautions"] else [])
-    out += ["## 내규 정비 목록", "", "| 조치 | 내규 조항 | 까닭 | 근거가 된 개정 조항 | 소관 | 승인 |", "|---|---|---|---|---|---|"]
+    said = [*notes, *(c["text"] for c in v["cautions"])]
+    out += [f"> {s}" for s in said] + ([""] if said else [])
+    out += ["## 내규 정비 목록", "", "| 조치 | 내규 조항 | 사유 | 근거 개정 조항 | 소관 | 승인권자 |", "|---|---|---|---|---|---|"]
     names = {c["unit"]: c["name"] for c in v["changes"]}
     for i in v["items"]:
         if i["action"] in E.TO_DO or i["action"] == E.FOLLOW:
@@ -277,18 +322,24 @@ def markdown(v: dict, advice: dict | None = None) -> str:
         out += ["", "## 정비 순서", ""]
         out += [f"{k}. {p['approval_label'] or '승인권자 미정'} 승인 — {', '.join(x['name'] for x in p['items'])}" for k, p in enumerate(v["phases"], 1)]
     if v["conflicts"]:
-        out += ["", "## 개정과 관계없이 어긋나 있는 내규", ""]
+        out += ["", "## 내규 간 불일치(개정 무관)", ""]
         out += [f"- {c['lower']['name']} {c['lower']['amount']} — {c['upper']['name']} {c['upper']['amount']} ({c['verdict_label']})" for c in v["conflicts"]]
     if v["excluded"]:
-        out += ["", "## 적용 범위가 달라 제외한 내규", ""]
+        out += ["", "## 적용 범위 상이로 제외한 내규", ""]
         out += [f"- {x['name']} — 적용 범위 {x['scope']}, 개정 조항 {x['target_name']}의 적용 범위 {x['target_scope']}" for x in v["excluded"]]
     if advice:
-        done, order = advice["items"], [i["node"] for i in v["items"]]
-        for node in sorted(done, key=lambda n: order.index(n) if n in order else len(order)):
+        done = advice["items"]
+        listed = [i["node"] for i in v["items"] if i["node"] in done]
+        for _ in advice["ripples"]:                                # 개정안 때문에 새로 어긋나는 조 — 정비 목록에 없다. 그 까닭인 상위 조가 실렸을 때만 싣는다(이어서 어긋나는 것까지)
+            listed += [n for n in done if n not in listed and any(r["node"] == n and r["upper_node"] in listed for r in advice["ripples"])]
+        ripples = [r for r in advice["ripples"] if r["upper_node"] in listed]
+        if listed:
+            out += ["", "> 이하 개정안은 초안이다. 확정 전에 소관 부서와 준법감시인의 검토가 필요하다."]
+        for node in listed:
             out += ["", f"## 개정 검토 의견 — {done[node]['full_name']}", "", *_advice_lines(done[node])]
-        if advice["ripples"]:
-            out += ["", "## 개정안에 따라 함께 고치는 내규", "", "외부 기준은 충족하지만, 위의 개정안대로 고치면 상위 내규에 못 미치게 되는 것이다."]
-            out += [f"- {r['lower_name']} {r['mine_amount']} — {r['upper_name']}의 개정안 {r['theirs_amount']}" for r in advice["ripples"]]
+        if ripples:
+            out += ["", "## 개정안 반영에 따른 연동 개정", "", "외부 기준은 충족하나 개정안 반영 시 상위 내규 기준에 미달하는 조항"]
+            out += [f"- {r['lower_name']} {r['mine_amount']} — {r['upper_name']} 개정안 {r['theirs_amount']}" for r in ripples]
     return "\n".join(out) + "\n"
 
 
@@ -297,10 +348,10 @@ def _advice_lines(a: dict) -> list[str]:
     out += [f"| {_marked(r['old'])} | {_marked(r['new'])} |" for r in a["table"]]
     out += ["", "개정 사유", *(f"- {r['text']}" for r in a["reasons"])]
     if a["parts"]:
-        out += ["", "새 의무의 반영", *(f"- {p['what']} — " + (f"{p['label']}{'(이번에 더함)' if p['new'] else '(현행에 있음)'}" if p["label"] else "**개정안에 없음**") for p in a["parts"])]
+        out += ["", "의무 요소 반영 확인", *(f"- {p['what']} — " + (f"{p['label']}{'(개정안)' if p['new'] else '(현행)'}" if p["label"] else "**누락**") for p in a["parts"])]
     if a["check"] or a["issues"]:
-        out += ["", "확인할 사항", *(f"- {x['text']}" for x in a["check"]), *(f"- **검사에 걸린 채 남은 것**: {x['text']}" for x in a["issues"])]
-    return out + ([f"- 개정안을 쓰지 못했다: {a['failed']}"] if a["failed"] else [])
+        out += ["", "확인 사항", *(f"- {x['text']}" for x in a["check"]), *(f"- **{x['label']}(검증 미통과)**" + (f": {x['text']}" if x["text"] else "") for x in a["issues"])]
+    return out + ([f"- 개정안 생성 실패: {a['failed']}"] if a["failed"] else [])
 
 
 def _marked(parts: list[list[str]]) -> str:

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
  * ④ Graph › RDF (2026-12-17, 설계 docs/design/09 6절) — 안쪽 나눔 `&part=define|triples|infer|sparql`.
- * 데이터는 지금 표본 그래프 하나(지어낸 규범 문서 다섯 건). 라이브 데모가 만드는 문서 온톨로지와 2D 그래프는 뒤 단계에 여기로 들어온다.
+ * 데이터는 표본 그래프 하나(지어낸 규범 문서 다섯 건). 라이브 데모의 문서 온톨로지는 그쪽의 「문서 › RDF 그래프」 에 있고 여기에는 링크만 둔다. 2D 그래프는 뒤 단계.
  */
 import { onMounted } from 'vue'
-import { AlertTriangle } from 'lucide-vue-next'
+import { AlertTriangle, ArrowUpRight } from 'lucide-vue-next'
 import Segmented from '@/components/demo/Segmented.vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
@@ -38,6 +38,8 @@ onMounted(() => { void r.load() })
       <span v-if="!r.meta.sparql_ready" class="inline-flex items-center gap-1" style="color: var(--accent-warm);">
         <AlertTriangle :size="13" :stroke-width="1.75" /> DB 의 Java 가 꺼져 있어 SPARQL 이 돌지 않습니다
       </span>
+      <span class="flex-1"></span>
+      <RouterLink to="/live?demo=docimpact_own&sub=docs&part=graph" class="inline-flex items-center gap-1" style="color: var(--accent-primary);">라이브 데모 RDF 그래프 <ArrowUpRight :size="13" :stroke-width="1.75" /></RouterLink>
     </div>
 
     <div v-if="r.error && !r.meta" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">

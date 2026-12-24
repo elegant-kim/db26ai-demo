@@ -31,12 +31,12 @@ export const useAgentStore = defineStore('agent', () => {
   async function makeDemo(base: string) {
     demoBusy.value = true
     try { const r = await createDemoTeam(base); if (!r.success) throw new Error(r.error); demoSteps.value = r.steps ?? []
-      system.toast(`샘플 팀 ${r.team} 준비 — 프로필 ${r.profile}${r.profile_created ? ' (새로 만듦)' : ''}`, 'success'); await loadDefs(); if (!team.value) team.value = r.team ?? '' }
+      system.toast(`샘플 팀 생성 완료 — ${r.team} (${r.profile})`, 'success'); await loadDefs(); if (!team.value) team.value = r.team ?? '' }
     catch (e) { system.toast(errorMessage(e), 'error') } finally { demoBusy.value = false }
   }
   async function dropDemo() {
     demoBusy.value = true
-    try { const r = await dropDemoTeam(); if (!r.success) throw new Error(r.error); system.toast('샘플 팀을 지웠습니다', 'success'); demoSteps.value = []; await loadDefs() }
+    try { const r = await dropDemoTeam(); if (!r.success) throw new Error(r.error); system.toast('샘플 팀 삭제 완료', 'success'); demoSteps.value = []; await loadDefs() }
     catch (e) { system.toast(errorMessage(e), 'error') } finally { demoBusy.value = false }
   }
 
@@ -50,7 +50,7 @@ export const useAgentStore = defineStore('agent', () => {
   const turns = ref(0)
   let seq = 0
   function push(m: Omit<AgentMessage, 'id' | 'timestamp'>): AgentMessage { const msg = { id: ++seq, timestamp: now(), ...m }; messages.value.push(msg); return messages.value[messages.value.length - 1] }
-  function newConversation() { conversationId.value = ''; turns.value = 0; system.toast('새 대화 — 다음 질문은 새 conversation 으로', 'success') }
+  function newConversation() { conversationId.value = ''; turns.value = 0; system.toast('새 대화 시작', 'success') }
   async function send(text: string) {
     const q = text.trim()
     if (!q || sending.value || !team.value) return

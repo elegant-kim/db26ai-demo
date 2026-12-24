@@ -64,8 +64,8 @@ async def sync_space(key: str, *, base: dict[str, str] | None = None, upto: dict
         conn = await connect_standalone(call_timeout_ms=CALL_TIMEOUT_MS)
         try:
             edges, parts = await G.edges(conn, sp)
-            notes = mapped.notes + [f"넣지 않은 것 — {k} {n}건" for k, n in mapped.skipped.items()]
-            status = await T.save_graph(conn, key, snap, mapped, edges, O.tbox_version(), " / ".join(notes))
+            notes = mapped.notes + [f"적재 제외 — {k} {n}건" for k, n in mapped.skipped.items()]
+            status = await T.save_graph(conn, key, snap, mapped, edges, O.tbox_version(), " / ".join(notes), same=out["how"] == "none" and row.status == "READY")
             await conn.commit()
         finally:
             await G._close(conn)
@@ -81,7 +81,7 @@ async def sync_space(key: str, *, base: dict[str, str] | None = None, upto: dict
 
 async def _failed(key: str, e: BaseException) -> None:
     """실패를 적는다. 적지도 못하면(접속이 끊겼다) 로그만 — BUILDING 이 남고, 다음에 이어받는다."""
-    why = _first(e) if isinstance(e, Exception) else f"멈췄습니다({type(e).__name__})"
+    why = _first(e) if isinstance(e, Exception) else f"중단({type(e).__name__})"
     logger.warning("[di] %s 그래프 반영이 실패했다: %s", key, why)
     try:
         conn = await connect_standalone(call_timeout_ms=30_000)

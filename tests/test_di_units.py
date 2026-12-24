@@ -18,7 +18,7 @@ from app.di_facts import Facts
 from app.di_scope import Scopes
 
 RDF_TYPE = f"<{O.RDF_NS}type>"
-VERIFIED_IN_DB = "bf4a01468ee2"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
+VERIFIED_IN_DB = "abf3c30cfbfe"          # 통합 테스트(tests/test_di_graph.py)가 DB 에서 통과한 판의 지문 — TestSample 이 지킨다
 
 
 def _local(iri: str) -> str:
@@ -752,7 +752,7 @@ class TestGraphNames:
         lost = "DPY-4011: the database or network closed the connection"
         assert self._infer(monkeypatch, lost, "VALID") == (True, "new", [("old", "추론"), ("old", "close"), ("new", "settle")])
         for left in (None, "INCOMPLETE"):          # 지웠다(끝나지 못한 채 남아 있었다) · 덜 됐다
-            assert self._infer(monkeypatch, lost, left) == (True, "new", [("old", "추론"), ("old", "close"), ("new", "settle"), ("new", "추론 — 다시")])
+            assert self._infer(monkeypatch, lost, left) == (True, "new", [("old", "추론"), ("old", "close"), ("new", "settle"), ("new", "추론 — 재실행")])
         with pytest.raises(G.DiError, match="ORA-55330"):                       # 접속이 끊긴 것이 아니면 그대로 올린다
             self._infer(monkeypatch, "ORA-55330: rules index is busy", "VALID")
 

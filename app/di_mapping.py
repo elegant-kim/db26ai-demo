@@ -390,12 +390,12 @@ class Mapped:
 
 
 _MISS = {
-    "gone": "기준 버전에 없는 조문이나 용어, 요건을 가리켜 넣지 않은 관계",
-    "later": "기준 버전보다 뒤에 생긴 조문을 가리켜 넣지 않은 관계(그 문서의 버전 날짜가 개정보다 뒤입니다)",
-    "moved": "다른 조로 옮겨 간 조문(그래프에는 옛 윗단위 아래에 남습니다)",
-    "dict": "사전에 없는 이름이라 넣지 않은 것",
-    "date": "날짜로 읽지 못해 넣지 않은 시행일",
-    "event": "대상이 그래프에 없어 일부를 빼고 넣은 변경 이벤트",
+    "gone": "적재 제외 — 기준 버전에 없는 대상을 참조하는 관계",
+    "later": "적재 제외 — 기준 버전 이후 신설된 조항을 참조하는 관계",
+    "moved": "다른 조로 이동한 조항",
+    "dict": "적재 제외 — 사전에 등록되지 않은 이름",
+    "date": "적재 제외 — 시행일 형식 오류",
+    "event": "대상 일부를 제외하고 적재한 변경 이벤트",
 }
 
 
@@ -436,14 +436,14 @@ class _Mapper:
             self.events(prev, new)
         twice = f.drop_overlap()
         if twice:
-            self.skipped["규칙이 이미 추출한 것을 LLM 도 읽은 관계"] += twice
+            self.skipped["규칙 추출과 중복된 LLM 추출 관계"] += twice
         notes = [f"{_MISS[k]} {len(xs)}건: {', '.join(xs[:6])}{' …' if len(xs) > 6 else ''}" for k, xs in sorted(self.misses.items())]
         return Mapped(f, self.base, self.upto, [new.revision.key for _, new in steps], notes, dict(self.skipped))
 
     # ── 이름 ──
     def new(self, name: str, into: set[str]) -> None:
         if name in self.here or name in self.added:
-            raise MappingError(f"그래프의 이름이 겹칩니다: {name}")
+            raise MappingError(f"그래프 이름 중복: {name}")
         into.add(name)
 
     def known(self, name: str) -> bool:
@@ -491,7 +491,7 @@ class _Mapper:
     def requirements(self, v: Version) -> Iterable[Requirement]:
         for q in v.reqs.values():
             if q.unit in v.units and v.units[q.unit].addendum:
-                self.skipped["부칙의 숫자"] += 1
+                self.skipped["부칙의 수치"] += 1
             elif q.unit in v.units:
                 yield q
 
@@ -513,7 +513,7 @@ class _Mapper:
         if not self.known(s):                                     # 넣지 않은 것(부칙의 숫자)에 달린 관계
             return
         if self.own(v, src, r):
-            self.skipped["자기 윗단위나 아랫단위를 가리킨 인용"] += 1
+            self.skipped["동일 조항 계층 내 인용"] += 1
             return
         if not self.known(o):
             self.misses["gone" if r.doc else "dict"].append(f"{s} → {o}")
@@ -527,7 +527,7 @@ class _Mapper:
     # ── 개정 ──
     def new_nodes(self, prev: Version, new: Version) -> None:
         if new.revision is None:
-            raise MappingError(f"{new.code} {new.version} 은 앞 버전과 비교한 결과가 없습니다 — 개정판 비교를 먼저 저장해야 합니다")
+            raise MappingError(f"버전 비교 결과가 없습니다({new.code} {new.version}) — 버전 비교 후 동기화하세요")
         f, code, rev = self.f, new.code, new.revision
         self.new(local(rev.key), self.added)
         f.revision(local(rev.key), code, self.day(rev.effective, rev.key), rev.label)
@@ -604,7 +604,7 @@ def to_facts(snap: Snapshot, base: dict[str, str] | None = None, upto: dict[str,
     try:
         return _Mapper(snap, *choose_versions(snap, base, upto)).run()
     except ValueError as e:                                       # `Facts` 가 거부한 값(모르는 종류 · 관계 · 단위) — 테이블에 어휘에 없는 값이 있다
-        raise MappingError(f"어휘에 없는 값이 있어 그래프로 바꾸지 못했습니다: {e}") from e
+        raise MappingError(f"온톨로지에 정의되지 않은 값이 있어 트리플로 변환하지 못했습니다: {e}") from e
 
 
 # ── 정답과 비교 ──────────────────────────────────────────────────────────────

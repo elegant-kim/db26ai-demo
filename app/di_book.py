@@ -107,6 +107,7 @@ class Book:
     req_links: dict[tuple[str, str], Proof] = field(default_factory=dict)           # (요건, 받는 요건)
     uses: dict[tuple[str, str], Proof] = field(default_factory=dict)                # (조항, 쓰는 용어)
     term_rels: dict[tuple[str, str], Proof] = field(default_factory=dict)           # (용어, 따르거나 정의에 쓴 용어)
+    adopts: set[tuple[str, str]] = field(default_factory=set)                       # 그 가운데 같은 것을 가리키는 짝(adoptsTerm) — 나머지는 정의에 쓴 용어다
     partial: dict[str, list[tuple[str, Proof]]] = field(default_factory=dict)       # 새 의무가 적힌 조항 → 일부만 정해 둔 내부 조항
     changes: dict[str, ChangeText] = field(default_factory=dict)
     revisions: dict[str, Revision] = field(default_factory=dict)
@@ -232,10 +233,13 @@ async def read_book(conn, key: str) -> Book:
     for code, name, label, unit in await rows(
             conn, f"SELECT d.doc_code, t.term_key, t.label, p.prov_key FROM di_term t {src.format('t.def_clause_id')} ORDER BY d.version_label", s=key):
         b.terms.setdefault(_node(code, name), Term(_node(code, name), label, _node(code, unit)))
-    for code, name, tdoc, target, layer in await rows(
-            conn, "SELECT d.doc_code, t.term_key, td.doc_code, o.term_key, r.layer FROM di_term_rel r JOIN di_term t ON t.term_id = r.term_id "
+    for code, name, tdoc, target, layer, rel in await rows(
+            conn, "SELECT d.doc_code, t.term_key, td.doc_code, o.term_key, r.layer, r.rel_type FROM di_term_rel r JOIN di_term t ON t.term_id = r.term_id "
                   f"{in_graph.format('t.doc_id')} JOIN di_term o ON o.term_id = r.to_term_id JOIN di_doc td ON td.doc_id = o.doc_id", s=key):
-        b.term_rels[(_node(code, name), _node(tdoc, target))] = Proof(layer)
+        pair = (_node(code, name), _node(tdoc, target))
+        b.term_rels[pair] = Proof(layer)
+        if rel == "adoptsTerm":
+            b.adopts.add(pair)
     for code, unit, tdoc, target, layer in await rows(
             conn, f"SELECT d.doc_code, p.prov_key, td.doc_code, t.term_key, u.layer FROM di_term_use u {src.format('u.clause_id')} "
                   "JOIN di_term t ON t.term_id = u.term_id JOIN di_doc td ON td.doc_id = t.doc_id", s=key):

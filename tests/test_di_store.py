@@ -10,10 +10,12 @@ DB 테스트는 **테스트 전용 문서 세트 `pytest_store`** 만 만들고 
 ⑦ LLM 이 읽은 것을 저장하고 다시 읽으면 읽은 것에서 바로 만든 재료와 같다. 두 번 저장해도 줄이 늘지 않고, 사람이 물리친 것과 뺀 것은 되살아나지 않는다
 ⑧ 그래프로 바꿀 재료(스냅숏)는 규칙 층만 있으면 추출한 것에서 바로 만든 것과 같고, LLM · 사람이 넣은 것은 제 층을 달고 온다. 그래프의 상태는 만드는 동안
 다른 쪽이 못 들어오게 막고, 만드는 사이에 테이블이 바뀌었으면 「최신」 이라고 적지 않는다(그래프 없이 본다 — 실제 반영은 `tests/test_di_sync.py`).
+⑨ 화면에서 실행한 결과(DI_RUN)는 그대로 되읽히고 방식마다 정해진 건수만 남는다(고정한 것은 남는다). 예시 질문과 정답표는 통째로 바뀐다. 생성된 SQL 은 읽기 전용으로 돈다.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from pathlib import Path
 
 import di_infer
@@ -22,9 +24,12 @@ from di_fake_llm import sample_reader
 
 from app import di_book as B
 from app import di_diff as D
+from app import di_docs, di_scenario
 from app import di_extract as X
 from app import di_llm as L
 from app import di_mapping as M
+from app import di_nlsql as N
+from app import di_runs as R
 from app import di_split as S
 from app import di_store as T
 from app import di_vector as Z
@@ -117,6 +122,12 @@ async def _graph_side(conn, snap_of_rules: M.Snapshot) -> dict:
     out["roles"] = await T.read_graph_roles(conn, KEY)
     out["book"] = await B.read_book(conn, KEY)
     out["base_again"] = M.choose_versions(await T.read_snapshot(conn, KEY))[0]
+    await T._run(conn, "UPDATE di_space SET graph_built_at = TIMESTAMP '2026-01-02 03:04:05' WHERE space_key = :k", k=KEY)
+    out["built_at"] = []
+    for same in (True, False):                                                                       # 바뀐 것이 없는 동기화는 만든 때를 그대로 둔다
+        await T.save_graph(conn, KEY, snap, mapped, edges, "v1", "메모", same=same)
+        out["built_at"].append((await T.graph_row(conn, KEY)).built_at)
+    await conn.commit()
     # 만드는 사이에 테이블이 바뀌었다
     await T.claim_graph(conn, KEY, 3600)
     snap = await T.read_snapshot(conn, KEY)
@@ -195,6 +206,60 @@ async def _llm_side(conn, corpus: Corpus, got: dict, lib, diffs: dict, metas: di
     return out
 
 
+TRUTH = {"group": [{"node": "XB_a2-10", "fix": {"G03_a7": {"how": "mean", "fact": "7\\\\s?영업일", "why": "이유"}}, "check": {"G03_a11": {}}, "ok": {"nodes": ["M01_n20"]}},
+                   {"node": "XS_a30", "fix": {"R01_a52": {"how": "cite"}}, "check": {}, "ok": {"nodes": []}}]}
+
+
+async def _screen_side(conn) -> dict:
+    """⑨ 실행 결과, 예시 질문과 정답표, 생성된 SQL, 문서 목록."""
+    out: dict = {}
+    big = {"text": "가" * 40_000, "rows": [{"node": "d:G03_a7", "n": 1.5}], "none": None}      # 32KB 를 넘는 글
+    first = await R.save(conn, KEY, R.COMPARE, big, method="nlp", question="질문", subject=["d:a", "d:b"], elapsed_ms=1234, graph_built_at="2026-12-24T00:00:00Z")
+    got = await R.read(conn, KEY, first)
+    out["run_back"], out["head"] = got.payload == big, got.head()
+    out["pinned"] = await R.pin(conn, KEY, first, True)
+    for i in range(R.KEEP + 3):
+        last = await R.save(conn, KEY, R.COMPARE, {"i": i}, method="nlp")
+    other = await R.save(conn, KEY, R.COMPARE, {"v": 1}, method="vector")
+    rows = await R.listing(conn, KEY, R.COMPARE, limit=200)
+    out["kept"] = sum(r.method == "nlp" for r in rows), {first, last, other} <= {r.run_id for r in rows}, rows[0].run_id == other
+    out["latest"] = (await R.latest(conn, KEY, R.COMPARE, "nlp")).payload
+    out["no_run"] = [await R.latest(conn, KEY, R.IMPACT), await R.read(conn, "pytest_none", first), await R.remove(conn, KEY, first) and await R.read(conn, KEY, first)]
+    for _ in range(2):                                                          # 두 번 넣어도 늘지 않는다
+        await di_scenario.put(conn, KEY, ["첫 질문", " 둘째 질문 ", ""], TRUTH)
+    out["questions"], out["truth"] = await di_scenario.questions(conn, KEY), await di_scenario.truth(conn, KEY)
+    await di_scenario.put(conn, KEY, questions=["다른 질문"])
+    out["questions_only"] = await di_scenario.questions(conn, KEY), await di_scenario.truth(conn, KEY) == out["truth"]
+    out["docs"] = await di_docs.documents(conn, KEY)
+    await conn.rollback()
+
+    owner, nodes = await N.read_nodes(conn, KEY)
+    reader = await connect_standalone(call_timeout_ms=60000)
+
+    @contextlib.asynccontextmanager
+    async def borrow():
+        yield reader
+    tool = N.NlSql(KEY, owner, None, borrow, nodes)
+    try:
+        rows = await tool.run(f"SELECT c.CLAUSE_ID, d.TITLE, c.MARKER, c.BODY FROM DI_CLAUSE c JOIN {owner}.DI_DOC d ON d.DOC_ID = c.DOC_ID "
+                              f"WHERE d.SPACE_KEY = '{KEY}' AND c.BODY LIKE '%영업일%'")
+        out["sql_rows"] = rows.columns, sorted({n for n in rows.nodes if n}), sum(not n for n in rows.nodes)
+        out["sql_wrong"] = ""
+        try:
+            await tool.run("SELECT c.CLAUSE_ID FROM DI_CLAUSE c WHERE c.NO_SUCH_COLUMN = 1")
+        except N.SqlError as e:
+            out["sql_wrong"] = str(e)
+        await T._run(reader, "SET TRANSACTION READ ONLY")                        # 같은 방법으로 연 트랜잭션에서 쓰기는 DB 가 막는다
+        try:
+            await T._run(reader, "UPDATE di_space SET label = label WHERE space_key = :k", k=KEY)
+            out["write"] = ""
+        except Exception as e:
+            out["write"] = str(e)
+    finally:
+        await reader.close()
+    return out
+
+
 async def _scenario() -> dict:
     corpus = Corpus.load(str(SAMPLE))
     got, lib = X.extract_space(X.xdocs_of(corpus), roles=X.names_of(corpus.roles), scopes=X.names_of(corpus.scopes))
@@ -205,9 +270,9 @@ async def _scenario() -> dict:
     async def one(sql, **b):
         return (await T._rows(conn, sql, **b))[0]
 
-    async def others():
+    async def others():                        # 다른 문서 세트 — 나란히 도는 다른 통합 테스트의 전용 세트는 뺀다
         return (await T._rows(conn, "SELECT space_key, (SELECT COUNT(*) FROM di_doc d WHERE d.space_key = s.space_key) FROM di_space s "
-                                    "WHERE space_key <> :k ORDER BY space_key", k=KEY))
+                                    "WHERE space_key NOT LIKE 'pytest!_%' ESCAPE '!' ORDER BY space_key"))
 
     ids = ("SELECT 'T', t.term_id, t.term_key FROM di_term t JOIN di_doc d ON d.doc_id = t.doc_id WHERE d.space_key = :k UNION ALL "
            "SELECT 'Q', q.req_id, q.req_key FROM di_req q JOIN di_doc d ON d.doc_id = q.doc_id WHERE d.space_key = :k")
@@ -268,6 +333,7 @@ async def _scenario() -> dict:
         metas = {k: (corpus.doc(*k).owner, tuple(corpus.doc(*k).scopes)) for k in got}
         out["metas"] = await T.read_metas(conn, KEY) == metas
         out["graph"] = await _graph_side(conn, M.from_extraction(KEY, corpus.space, got, lib, diffs, metas))
+        out["screen"] = await _screen_side(conn)
         out["llm"] = await _llm_side(conn, corpus, got, lib, diffs, metas)
         out["still_same"] = T.differences(got, await T.read_space(conn, KEY))
         out["prov_first"] = dict(await T._rows(conn, "SELECT prov_key, first_version FROM di_prov WHERE space_key = :k AND doc_code = 'XS'", k=KEY))
@@ -333,6 +399,22 @@ async def _scenario() -> dict:
         await T.put_diffs(conn, KEY, D.diff_space(got, lib))
         out["after_replace"] = T.differences(got, await T.read_space(conn, KEY))
         out["counts3"] = await T.counts(conn, KEY)
+        await T._run(conn, "UPDATE di_space SET llm_extract = 1 WHERE space_key = :k", k=KEY)
+        before = await T.graph_row(conn, KEY)
+        run_id = await R.save(conn, KEY, R.IMPACT, {"x": 1}, pinned=True)
+        await di_scenario.put(conn, KEY, ["질문 하나", "질문 둘"], {"group": [{"node": "XS_a30", "label": "제30조", "fix": {"G03_a7": {"fact": "7영업일"}}}]})
+        links = await T.clear_docs(conn, KEY)                                    # scripts/di_load.py --replace 가 하는 차례
+        out["cleared"] = (links, (await one("SELECT COUNT(*) FROM di_doc WHERE space_key = :k", k=KEY))[0], (await one("SELECT COUNT(*) FROM di_prov WHERE space_key = :k", k=KEY))[0])
+        await T.save_space(conn, KEY, PREFIX, "테스트", corpus.space)
+        for c in sorted(got):
+            await T.put_doc(conn, KEY, got[c].doc)
+        await T.put_facts(conn, KEY, got, lib)
+        await T.put_diffs(conn, KEY, D.diff_space(got, lib))
+        out["relinked"] = sum([await Z.link(conn, KEY, *c, doc) for c, doc in links.items()])
+        out["reloaded"] = T.differences(got, await T.read_space(conn, KEY))
+        kept, now = await R.read(conn, KEY, run_id), await T.graph_row(conn, KEY)
+        out["reload_kept"] = (kept is not None and kept.pinned, await di_scenario.questions(conn, KEY), len((await di_scenario.truth(conn, KEY))["group"]), now.llm)
+        out["scn"] = (before.scn, now.scn)
         long = S.split(from_text("긴 서식\n[별표 1] 표\n" + "가나다 " * 10000 + "\n"), code="LONG", title="긴 서식", short="", kind="InternalForm",
                        version="2026-01-01", pages=1)
         await T.put_doc(conn, KEY, long)
@@ -395,7 +477,7 @@ class TestStore:
         assert g["same"]                                              # 규칙 층만 있으면 추출한 것에서 바로 만든 재료와 같다
         assert g["human_link"] and g["llm_tag"] and g["other_tags"] == 1 and g["removed_link"] == []
         assert g["llm_req"] == ("Duty", None, "광고 일정의 확보", "LLM", [("defersTo", "G03", "LLM")])
-        assert run["loose"] and "비교를 마치지 않은" in run["loose"]     # 조문 ID 가 정해지지 않은 채로는 그래프로 바꾸지 않는다
+        assert run["loose"] and "완료되지 않은 문서" in run["loose"]     # 조문 ID 가 정해지지 않은 채로는 그래프로 바꾸지 않는다
 
     def test_names_and_texts_for_the_analysis(self, run):
         """영향 분석이 읽는 조항의 이름과 글(`di_book.read_book`) — 원고에서 바로 만든 것과 같다. 번호, 조의 제목, 윗단위, 개정된 버전의 번호까지."""
@@ -412,6 +494,33 @@ class TestStore:
         assert len(rules) == 18 and rules - set(mine.links) == other and {(a, b) for a, _, b in other} <= {(a, b) for a, _, b in mine.links}
         assert all(D.plain(mine.links[k].sentence) in D.plain(want.links[k].sentence) for k in rules - other)
         assert {t.label for t in mine.terms.values()} == {t.label for t in want.terms.values()} and mine.names.items() >= want.names.items()
+
+    def test_runs_come_back_and_old_ones_go(self, run):
+        g = run["screen"]
+        assert g["run_back"] and g["pinned"] and (g["head"]["question"], g["head"]["subject"], g["head"]["elapsed_ms"], g["head"]["status"]) == ("질문", ["d:a", "d:b"], 1234, "OK")
+        assert "payload" not in g["head"] and g["head"]["created_at"].endswith("Z")
+        assert g["kept"] == (R.KEEP + 1, True, True) and g["latest"] == {"i": R.KEEP + 2} and g["no_run"] == [None, None, None]      # 고정한 것 하나 + 새것
+
+    def test_questions_and_answers_are_replaced_as_a_whole(self, run):
+        g = run["screen"]
+        assert g["questions"] == ["첫 질문", "둘째 질문"] and g["questions_only"] == (["다른 질문"], True)
+        assert g["truth"] == TRUTH
+
+    def test_generated_sql_runs_read_only(self, run):
+        columns, nodes, outside = run["screen"]["sql_rows"]
+        assert columns[:2] == ["CLAUSE_ID", "TITLE"] and "d:G03_a7_p1" in nodes and not [n for n in nodes if n[2] == "X"] and outside > 0      # 외부 규정의 행에는 이름이 붙지 않는다
+        assert run["screen"]["sql_wrong"].startswith("ORA-00904") and "ORA-01456" in run["screen"]["write"]
+
+    def test_the_document_list(self, run):
+        docs = run["screen"]["docs"]
+        assert len(docs) == 11 and sum(len(d["versions"]) for d in docs) == 14 and [d["internal"] for d in docs] == sorted(d["internal"] for d in docs)
+        for key, table in (("clauses", "di_clause"), ("links", "di_link"), ("terms", "di_term"), ("reqs", "di_req")):
+            assert sum(v[key] for d in docs for v in d["versions"]) <= run["counts"][table]
+        assert all(d["kind_label"] and (d["owner"] or not d["internal"]) and v["chunks"] == 0 for d in docs for v in d["versions"])
+        for d in docs:
+            for v in d["versions"]:
+                units = [u for u in run["got"][(d["code"], v["version"])].doc.by_addr.values() if not u.tomb]
+                assert (v["clauses"], v["articles"]) == (len(units), sum(u.parent is None and u.kind != "Addendum" for u in units)), (d["code"], v["version"])
 
     def test_what_the_llm_read_comes_back(self, run):
         g = run["llm"]
@@ -430,12 +539,13 @@ class TestStore:
 
     def test_only_one_builds_the_graph_at_a_time(self, run):
         g = run["graph"]
-        assert g["claimed"] == ("NONE", "BUILDING") and "지금 만드는 중" in g["claim_twice"] and g["claim_forced"] == "BUILDING"
+        assert g["claimed"] == ("NONE", "BUILDING") and "이미 진행 중" in g["claim_twice"] and g["claim_forced"] == "BUILDING"
         assert g["claim_abandoned"] >= 7200
 
     def test_the_graph_is_ready_only_if_the_tables_did_not_move(self, run):
         g = run["graph"]
         assert g["saved"] == "READY" and g["row"] == ("READY", "메모", "v1", True, None)
+        assert g["built_at"][0] == "2026-01-02T03:04:05Z" and g["built_at"][1] > "2026-12"      # 바뀐 것이 없으면 그대로, 다시 만들었으면 지금
         assert g["edges"] == [("d:A_a1", "cites", "d:B_a2", "REL", False, ""), ("d:A_a1", "fulfills", "d:B_a3", "INF", True, "CHAIN")]
         assert g["changed_meanwhile"] == "STALE" and g["touched"] == "STALE"
         assert g["failed"] == ("FAILED", "추론에서 멈췄습니다") and g["cleared"] == ("NONE", [], {}) and g["no_such"]
@@ -471,6 +581,13 @@ class TestStore:
     def test_removed_link_does_not_come_back(self, run):
         assert run["kept"]["link_off"] == (0,)
         assert run["kept"]["link_twin"] == (0,)
+
+    def test_reloading_every_document_keeps_what_people_made(self, run):
+        """2026-12-24: `di_load.py --replace` 가 문서 세트의 줄을 지워 실행 이력(고정한 것까지) · 예시 질문 · 정답표가 연쇄로 사라질 뻔했다."""
+        links, docs, provs = run["cleared"]
+        assert links and docs == provs == 0 and run["relinked"] == len(links) and run["reloaded"] == []
+        assert run["reload_kept"] == (True, ["질문 하나", "질문 둘"], 1, False)                      # LLM 이 추출한 것은 문서와 함께 사라졌다
+        assert run["scn"][1] >= run["scn"][0] > 0
 
     def test_same_version_is_refused_or_replaced(self, run):
         assert run["dup"] and "이미 올라와 있는 버전" in run["dup"]

@@ -706,7 +706,8 @@ class TestOciMonitorMove:
         subs = {"/graph": {"pg", "rdf"}, "/productivity": {"lockfree", "priority", "oci"}}
         graph_parts = {"explore", "ask", "pgq"}
         rdf_parts = {"define", "triples", "infer", "sparql"}
-        live_subs = {"agent": {"define", "run", "history"}, "docimpact": {"impact", "compare", "docs"}}
+        impact = {"impact": {"items", "changes", "gaps", "order", "conflicts"}, "compare": set(), "docs": {"list", "model", "graph"}}
+        live_subs = {"agent": {"define": set(), "run": set(), "history": set()}, "docimpact": impact, "docimpact_own": impact}      # 서브탭 → 안쪽 나눔
         parts = {"status", "resources", "history", "ask"}
         for f in FEATURES:
             url = urlparse(f["path"])
@@ -718,7 +719,9 @@ class TestOciMonitorMove:
             if url.path == "/graph" and q.get("sub") == "rdf":
                 assert q.get("part") in rdf_parts, f"{f['name']} → {f['path']}: RDF 에 없는 안쪽 나눔"
             if url.path == "/live" and "sub" in q:
-                assert q["sub"] in live_subs.get(q.get("demo", ""), set()), f"{f['name']} → {f['path']}: 그 데모에 없는 서브탭"
+                has = live_subs.get(q.get("demo", ""), {})
+                assert q["sub"] in has, f"{f['name']} → {f['path']}: 그 데모에 없는 서브탭"
+                assert "part" not in q or q["part"] in has[q["sub"]], f"{f['name']} → {f['path']}: 그 서브탭에 없는 안쪽 나눔"
             if q.get("sub") == "oci":
                 assert q.get("part") in parts, f"{f['name']} → {f['path']}: 안쪽 나눔(part)이 없거나 틀렸다"
         oci = [f for f in FEATURES if "sub=oci" in f["path"]]
@@ -728,9 +731,9 @@ class TestOciMonitorMove:
 class TestLiveDemoList:
     """⑦ 라이브 데모 — 목록의 기본값과 줄 모양(app/live.py). 공개 저장소라 기본 목록에는 중립 이름만 둔다."""
 
-    def test_기본_목록은_두_줄이고_키가_주소에_쓸_수_있다(self):
+    def test_기본_목록은_세_줄이고_키가_주소에_쓸_수_있다(self):
         from app import live
-        assert [d["key"] for d in live.DEFAULT_DEMOS] == ["docimpact", "agent"]
+        assert [(d["key"], d["space"]) for d in live.DEFAULT_DEMOS] == [("docimpact", "default"), ("docimpact_own", "own"), ("agent", None)]      # 받은 문서 · 가상 회사 · AI Agent
         for d in live.DEFAULT_DEMOS:
             assert d["kind"] in live.KINDS and d["key"].isascii() and d["label"]
 

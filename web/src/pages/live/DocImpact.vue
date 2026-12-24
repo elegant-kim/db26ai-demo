@@ -1,44 +1,74 @@
 <script setup lang="ts">
 /**
- * ⑦ 라이브 데모 › 문서 영향분석 (2026-12-17, 설계 docs/design/09).
- * 외부 규범 문서가 바뀌면 영향 받는 내부 조항을 찾고 고칠 방향을 안내한다 — 같은 일을 세 방식(자연어 처리만 · 벡터 검색 포함 · 온톨로지 함께)으로 견준다.
- * 지금은 뼈대다(구축 1단계) — 서브탭마다 들어올 내용과 구축 단계를 보인다. 정본은 `lib/live.ts` 의 DOCIMPACT_TABS.
- * 제목은 목록(DB 의 LIVE_DEMO)의 이름이다 — 시연 대상의 이름을 코드에 적지 않는다.
+ * ⑦ 라이브 데모 › 문서 변경 영향도 분석 (2026-12-24, 설계 docs/design/10 11절).
+ * 서브탭 `&sub=impact|compare|docs`. 데모 한 줄이 문서 세트 하나(`demo.space`)를 연다 — 제목은 목록(DB 의 LIVE_DEMO)의 이름이다.
+ * 화면은 조작과 결과만 둔다 — 쓰는 법과 설계의 까닭은 매뉴얼 · 설계서의 것이다.
  */
-import { computed } from 'vue'
-import { FileSearch, Columns3, Files, Hammer, type LucideIcon } from 'lucide-vue-next'
+import { computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { AlertTriangle, Columns3, FileSearch, Files, FolderOpen, type LucideIcon } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
+import EmptyState from '@/components/demo/EmptyState.vue'
 import Card from '@/components/ui/Card.vue'
-import Badge from '@/components/ui/Badge.vue'
+import Button from '@/components/ui/Button.vue'
+import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import { useSubTab } from '@/composables/useSubTab'
+import { fmtDateTime } from '@/lib/format'
 import { DOCIMPACT_TABS, type DocImpactTabId, type LiveDemo } from '@/lib/live'
+import { useDocImpact } from '@/stores/docimpact'
 import LiveDemoPicker from './LiveDemoPicker.vue'
+import CompareTab from './docimpact/CompareTab.vue'
+import ImpactTab from './docimpact/ImpactTab.vue'
+import DocsTab from './docimpact/DocsTab.vue'
+import ClausePanel from './docimpact/ClausePanel.vue'
 
 const props = defineProps<{ demo: LiveDemo }>()
+const s = useDocImpact(props.demo.space || 'default')
 const ICONS: Record<DocImpactTabId, LucideIcon> = { impact: FileSearch, compare: Columns3, docs: Files }
 const TABS = DOCIMPACT_TABS.map((t) => ({ id: t.id, label: t.label, icon: ICONS[t.id] }))
 const { sub, set } = useSubTab<DocImpactTabId>(DOCIMPACT_TABS.map((t) => t.id), 'impact', 'sub', '/live')
-const def = computed(() => DOCIMPACT_TABS.find((t) => t.id === sub.value)!)
+onMounted(() => { void s.load() })
+const graph = computed(() => s.info?.graph)
+const route = useRoute()
+const router = useRouter()
+function openGraph() { void router.replace({ query: { ...route.query, sub: 'docs', part: 'graph' } }) }
+const GRAPH_STATUS: Record<string, string> = { READY: '최신', STALE: '동기화 필요', BUILDING: '동기화 중', FAILED: '동기화 실패', NONE: '미생성' }
 </script>
 
 <template>
   <div class="flex flex-col gap-5">
-    <PageHeader menu="live" :title="props.demo.label" subtitle="문서 영향분석 — Select AI · AI Vector Search · RDF Graph"
-      desc="외부 기관의 지침 · 기준이 새로 나오거나 바뀌면, 영향 받는 내부 문서의 조항을 찾고 어디를 어떻게 고칠지 안내합니다. 같은 일을 「자연어 처리만」 · 「벡터 검색 포함」 · 「온톨로지 함께」 세 방식으로 견줍니다.">
+    <PageHeader menu="live" :title="props.demo.label" subtitle="문서 변경 영향도 분석">
       <template #actions><LiveDemoPicker /></template>
     </PageHeader>
-    <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as DocImpactTabId)" />
+    <div class="flex flex-wrap items-center gap-3">
+      <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as DocImpactTabId)" />
+      <span class="flex-1"></span>
+      <button v-if="graph" type="button" class="graph" @click="openGraph">
+        <i :class="graph.status"></i>RDF 그래프 {{ GRAPH_STATUS[graph.status] ?? graph.status }}<span v-if="graph.built_at">{{ fmtDateTime(graph.built_at) }}</span>
+      </button>
+    </div>
+    <div v-for="c in s.info?.cautions ?? []" :key="c.code" class="caution"><AlertTriangle :size="15" :stroke-width="1.75" class="shrink-0 mt-0.5" />{{ c.text }}</div>
 
-    <Card :title="`${def.label} — 준비 중`" :icon="Hammer" subtitle="아직 자리만 있습니다. 아래가 여기에 들어올 내용입니다.">
-      <template #actions><Badge tone="info">구축 {{ def.phase }}단계</Badge></template>
-      <ul class="m-0 p-0 list-none flex flex-col">
-        <li v-for="(it, i) in def.items" :key="it.name" class="py-2.5 flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-4"
-          :style="{ borderTop: i ? '1px solid var(--border-default)' : 'none' }">
-          <span class="text-sm font-medium shrink-0 sm:w-52" style="color: var(--text-primary);">{{ it.name }}</span>
-          <span class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">{{ it.desc }}</span>
-        </li>
-      </ul>
-    </Card>
+    <Card v-if="s.error"><EmptyState :icon="FolderOpen" :title="s.error"><Button size="sm" variant="secondary" @click="s.load(true)">다시 조회</Button></EmptyState></Card>
+    <Card v-else-if="!s.info"><LoadingBlock label="문서 세트를 조회하는 중" /></Card>
+    <DocsTab v-else-if="sub === 'docs'" :store="s" />
+    <Card v-else-if="!s.info.ready"><EmptyState :icon="FolderOpen" :title="s.info.reason"><Button size="sm" variant="secondary" @click="openGraph">RDF 그래프</Button></EmptyState></Card>
+    <KeepAlive v-else>
+      <ImpactTab v-if="sub === 'impact'" :store="s" />
+      <CompareTab v-else :store="s" :demo="props.demo.key" />
+    </KeepAlive>
+    <ClausePanel :store="s" :methods="sub === 'compare'" />
   </div>
 </template>
+
+<style scoped>
+.graph { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: none; border-radius: var(--radius-control); background: transparent; font-size: 12px; color: var(--text-secondary); }
+.graph:hover { background: var(--bg-hover); color: var(--text-primary); }
+.graph span { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.graph i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.graph i.READY { background: var(--accent-positive); }
+.graph i.STALE, .graph i.BUILDING { background: var(--accent-warm); }
+.graph i.FAILED { background: var(--accent-negative); }
+.caution { display: flex; gap: 8px; padding: 8px 12px; border-left: 3px solid var(--accent-warm); border-radius: var(--radius-control); background: var(--accent-warm-soft); font-size: 13px; color: var(--text-primary); }
+</style>

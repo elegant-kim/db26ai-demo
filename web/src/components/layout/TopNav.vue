@@ -87,12 +87,12 @@ watch(() => route.fullPath, () => close())
 
     <Teleport to="body">
       <div
-        v-if="open" ref="listEl" role="menu" aria-label="라이브 데모 고르기"
+        v-if="open" ref="listEl" role="menu" aria-label="라이브 데모 선택"
         class="live-demo-list fixed z-50 rounded-md overflow-hidden py-1"
         :style="{ top: pos.top + 'px', left: pos.left + 'px', width: '288px', background: 'var(--bg-elevated)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-elevated)' }"
         @keydown.down="(e) => moveFocus(e, 1)" @keydown.up="(e) => moveFocus(e, -1)"
       >
-        <div class="px-3 pt-1.5 pb-1 text-xs" style="color: var(--text-muted);">데모 고르기</div>
+        <div class="px-3 pt-1.5 pb-1 text-xs" style="color: var(--text-muted);">데모 선택</div>
         <button
           v-for="d in live.demos" :key="d.key" role="menuitem"
           class="live-demo-item w-full flex items-start gap-2 px-3 py-2 text-left"

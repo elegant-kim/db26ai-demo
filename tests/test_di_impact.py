@@ -112,7 +112,7 @@ class TestWorklist:
     def test_a_value_that_is_enough_for_the_outside_but_not_for_its_upper_provision(self):
         """매뉴얼 4.1(7영업일)은 협회 기준(7)에 맞지만 지침 제4조를 고쳐야 한다 — 그 지침을 고치면 다시 본다."""
         f = next(f for f in _items(result("trip"))["M_n4"].findings if f.kind == "value")
-        assert (f.action, f.facts["verdict"], f.upstream) == (E.FOLLOW, "meets", "d:G_a4_p1") and "상위 조항을 고치면 다시 본다" in f.why
+        assert (f.action, f.facts["verdict"], f.upstream) == (E.FOLLOW, "meets", "d:G_a4_p1") and "상위 조항 개정 시 재검토" in f.why
 
     @pytest.mark.parametrize("text, hit", [("지체 없이 알린다", True), ("즉시 멈춘다", True), ("곧바로 알린다", True), ("바로 알린다", True), ("잘못을 바로잡는다", False), ("바로 앞의 항", False)])
     def test_words_for_at_once(self, text, hit):
@@ -300,7 +300,7 @@ class TestView:
         cited = steps[("R01_a52_i2", "cites", "XS_a30_i4")]
         assert cited["basis"] == "text" and cited["cited_as"] and "".join(cited["cited_as"].split()) in "".join(cited["sentence"].split())
         req = steps[("M02_n12-1", "fulfills", "G03_a7_p1")]
-        assert (req["basis"], req["rule"]) == ("inferred", "요건끼리의 이행에서") and req["requirements"][0]["mine"]["text"] == "5영업일 이상" and req["requirements"][0]["ai"]
+        assert (req["basis"], req["rule"]) == ("inferred", "요건 이행 관계의 프로퍼티 체인") and req["requirements"][0]["mine"]["text"] == "5영업일 이상" and req["requirements"][0]["ai"]
         up = steps[("G02_a5_i2", "inheritsContent", "XS_a20_p2_i1")]
         assert (up["upper"], up["upper_rel"], up["of"]["basis"]) == ("d:G02_a5", "근거", "text")      # 제2호는 조의 첫머리가 적은 근거를 물려받는다
         assert steps[("XS_a12", "⊃", "XS_a12_p1")]["basis"] == "structure"
@@ -325,7 +325,7 @@ class TestView:
         assert md.startswith("# 외부 규정 개정에 따른 내규 영향 분석") and "정비 대상 11개 조 — 개정 필요 8, 개정 검토 3" in md
         rows = [ln for ln in md.splitlines() if ln.startswith("| ")]
         assert len(rows) == 1 + 16 and all(ln.count("|") == 7 for ln in rows)                      # 머리줄과, 손댈 것 11 · 연동 5
-        for head in ("## 미반영 의무와 반영 위치", "## 정비 순서", "## 개정과 관계없이 어긋나 있는 내규", "## 적용 범위가 달라 제외한 내규"):
+        for head in ("## 미반영 의무와 반영 위치", "## 정비 순서", "## 내규 간 불일치(개정 무관)", "## 적용 범위 상이로 제외한 내규"):
             assert head in md
         assert "당사 해당 없음" in md
 

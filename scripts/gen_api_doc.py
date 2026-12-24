@@ -25,7 +25,7 @@ GROUPS = [
     ("⑤ 개발생산성 향상", ["/productivity/"]),
     ("⑥ DB성능관리 › 1.분석 — LLM 리포트 분석(시연용)", ["/awr/"]),
     ("⑥ DB성능관리 › 1.분석 자료 넣기 · 참고-KMS", ["/perf/"]),
-    ("⑦ 라이브 데모 — 데모 목록", ["/live/"]),
+    ("⑦ 라이브 데모 — 데모 목록 · 문서 변경 영향도 분석", ["/live/"]),
     ("⑦ 라이브 데모 › AI Agent (Select AI Agent)", ["/agent/"]),
     ("매뉴얼", ["/guide/"]),
 ]
@@ -92,7 +92,7 @@ lines = [f"""# API 명세서
 | DB 미연결 | `503` + `"데이터베이스에 연결되지 않았습니다."` |
 | 미정의 `/api/*` | `404` JSON (SPA 셸을 주지 않는다 — `main.py` catch-all) |
 | 타임아웃 | DB call 120초 = 프론트엔드 fetch 타임아웃 |
-| SSE | `POST /api/vector/upload` · `/api/nl2sql/fewshot/register` · `/api/nl2sql/accuracy-scenario` · `/api/nl2sql/compare-profiles` 만 `text/event-stream`. AWR 분석(`/api/awr/analyze`)은 JSON 1회 |
+| SSE | `POST /api/vector/upload` · `/api/nl2sql/fewshot/register` · `/api/nl2sql/accuracy-scenario` · `/api/nl2sql/compare-profiles` · `/api/rdf/sample/create` · `/api/live/spaces/{{space}}/` 의 `compare` · `advice` · `graph/sync` 만 `text/event-stream`. AWR 분석(`/api/awr/analyze`)은 JSON 1회 |
 
 ### ⚠ 결과 배열 키가 엔드포인트마다 다르다 (부채 D11)
 

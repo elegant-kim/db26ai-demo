@@ -60,3 +60,25 @@ export function highlightJson(v: unknown): string {
     .replace(/\b(-?\d+(?:\.\d+)?)\b/g, '<span class="tk-num">$1</span>')
     .replace(/\b(true|false|null)\b/g, '<span class="tk-bind">$1</span>')
 }
+
+// ── SPARQL — 변수(?x) · 접두 이름(:partOf, d:G03_a8) · 경로 연산자 ──
+const SPARQL_WORDS = new Set([
+  'PREFIX','SELECT','DISTINCT','ASK','WHERE','OPTIONAL','UNION','MINUS','FILTER','NOT','EXISTS','VALUES','BIND','AS','ORDER','GROUP','BY','ASC','DESC','LIMIT','OFFSET','HAVING','IN','GRAPH',
+])
+const SPARQL_FNS = new Set(['IF','COALESCE','BOUND','STR','LANG','DATATYPE','REGEX','CONTAINS','STRSTARTS','STRENDS','LCASE','UCASE','COUNT','SUM','MIN','MAX','AVG','ISIRI','ISLITERAL','CONCAT','REPLACE'])
+// 주석 | IRI | 글 | 변수 | 접두 이름 | 숫자 | 낱말
+const SPARQL_TOKEN = /(#[^\n]*)|(&lt;[^\s<>]*?&gt;)|("(?:[^"\\]|\\.)*")|([?$][A-Za-z_]\w*)|((?:[A-Za-z][\w-]*)?:[\w-]+)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)/g
+
+export function highlightSparql(text: string | null | undefined): string {
+  if (!text) return ''
+  return esc(text).replace(SPARQL_TOKEN, (m, cmt, iri, str, variable, name, num, word) => {
+    if (cmt) return `<span class="tk-cmt">${m}</span>`
+    if (iri || str) return `<span class="tk-str">${m}</span>`
+    if (variable) return `<span class="tk-bind">${m}</span>`
+    if (name) return `<span class="tk-fn">${m}</span>`
+    if (num) return `<span class="tk-num">${m}</span>`
+    if (word && SPARQL_WORDS.has(m.toUpperCase())) return `<span class="tk-kw">${m}</span>`
+    if (word && SPARQL_FNS.has(m.toUpperCase())) return `<span class="tk-kw">${m}</span>`
+    return m
+  })
+}

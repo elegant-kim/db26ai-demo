@@ -6,6 +6,7 @@
     ./venv/bin/python scripts/di_compare.py own --only XB_a2-10 --methods vector      # 외부 조항 하나만
 
   --methods …       nlp(자연어 처리만) · vector(벡터 검색 포함) · ontology(온톨로지 함께). 안 주면 셋 다
+  --question "…"    질문. 안 주면 「이번 개정으로 고치거나 확인해야 하는 내규 조항은 어디이고, 어떻게 고쳐야 하나?」
   --runs 1          LLM 을 부르는 두 방식을 돌릴 횟수 — 답이 매번 조금씩 다르다. 온톨로지 방식은 늘 같은 답이라 한 번만 계산한다
   --advice-from 파일  앞서 남긴 개정 검토 의견(scripts/di_impact.py --advice 의 advice.json). 온톨로지 방식의 「고칠 내용」 으로 쓴다
   --out 폴더         compare.json(답 전부) · compare.txt(센 것). 받은 문서의 글이 들어 있다 — 공개 저장소에 두지 않는다
@@ -15,6 +16,7 @@
 """
 import argparse
 import asyncio
+import contextlib
 import json
 import sys
 import time
@@ -28,6 +30,7 @@ from app import di_advice as V  # noqa: E402
 from app import di_analyze as A  # noqa: E402
 from app import di_compare as C  # noqa: E402
 from app import di_compare_score as S  # noqa: E402
+from app import di_nlsql as N  # noqa: E402
 from app import di_vector as Z  # noqa: E402
 from app.database import connect_standalone  # noqa: E402
 from app.llm_client import ChatPool  # noqa: E402
@@ -40,6 +43,7 @@ async def main() -> int:
     ap.add_argument("space")
     ap.add_argument("--only", nargs="+")
     ap.add_argument("--methods", nargs="+", choices=list(C.METHODS), default=list(C.METHODS))
+    ap.add_argument("--question", default="")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--truth")
     ap.add_argument("--advice-from")
@@ -57,15 +61,23 @@ async def main() -> int:
     advices = V.load(json.loads(Path(args.advice_from).read_text(encoding="utf-8"))) if args.advice_from else None
     where, lock, conn = Z.Locator(book), asyncio.Lock(), await connect_standalone(call_timeout_ms=60_000)
 
-    async def find(queries):                                      # 임베딩 모델은 접속마다 올라간다 — 접속 하나를 돌려쓴다
+    @contextlib.asynccontextmanager
+    async def only_one():                                         # 임베딩 모델은 접속마다 올라간다 — 접속 하나를 돌려쓴다
         async with lock:
-            return await Z.search(conn, args.space, queries, where)
+            yield conn
+
+    async def find(queries):
+        async with only_one() as c:
+            return await Z.search(c, args.space, queries, where)
+
+    owner, nodes = await N.read_nodes(conn, args.space)
 
     answers: dict[str, list[dict[str, C.Answer]]] = {}            # 방식 → 번마다 {개정 조항: 답}
     t0 = time.time()
     try:
         async with ChatPool(args.parallel, {"temperature": 0, "max_tokens": 12000}, call_timeout_ms=LLM_TIMEOUT_MS) as chat:
-            makers = {C.NLP: lambda c: C.nlp(c, book, chat.ask), C.VECTOR: lambda c: C.vector(c, book, chat.ask, find)}
+            tool = N.NlSql(args.space, owner, chat.ask, only_one, nodes)
+            makers = {C.NLP: lambda c: C.nlp(c, book, chat.ask, tool, question=args.question), C.VECTOR: lambda c: C.vector(c, book, chat.ask, find, question=args.question)}
             todo = [(k, i, c) for k in makers if k in args.methods for i in range(args.runs) for c in cards]
             got = await asyncio.gather(*(makers[k](c) for k, _, c in todo))
         for (k, i, c), a in zip(todo, got, strict=True):
@@ -81,7 +93,9 @@ async def main() -> int:
         print(f"\n■ 「{c.doc}」 {c.label}({c.title})")
         for k in args.methods:
             a = answers[k][0][c.node]
-            print(f"  {C.METHODS[k]} — {(a.elapsed_ms + a.shared_ms) / 1000:.1f}초, LLM {a.calls}번" + (f" ※ {a.error}" if a.error else ""))
+            print(f"  {C.METHODS[k]} — {(a.elapsed_ms + a.shared_ms) / 1000:.1f}초, 조회 {len(a.found)}개 조, LLM {a.calls}번" + (f" ※ {a.error}" if a.error else ""))
+            if a.text:
+                print(f"    답: {a.text}")
             for p in a.picks:
                 print(f"    [{C.PICKS[p.action]}] {book.name(p.node, title=True)} — {p.change or p.why}")
             for p in a.near:

@@ -23,7 +23,7 @@ const { sub, set } = useSubTab<TabId>(['define', 'run', 'history'], 'define', 's
 
 <template>
   <div class="flex flex-col gap-5">
-    <PageHeader menu="live" title="Select AI Agent" subtitle="DBMS_CLOUD_AI_AGENT — 툴 · 에이전트 · 팀 · RUN_TEAM" :icon="Bot" desc="DBMS_CLOUD_AI_AGENT — 툴(SQL) · 에이전트 · 태스크 · 팀이 DB 안의 객체로 있고, RUN_TEAM 한 줄이 에이전트가 도구를 골라 쓰며 답을 만든다. 「정의」에서 샘플 팀을 만들고 「실행」에서 대화, 「Agent History」에서 되짚는다.">
+    <PageHeader menu="live" title="Select AI Agent" subtitle="DBMS_CLOUD_AI_AGENT" :icon="Bot">
       <template #actions><LiveDemoPicker /></template>
     </PageHeader>
     <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as TabId)" />

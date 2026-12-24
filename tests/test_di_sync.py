@@ -39,9 +39,9 @@ ASKED = ("impact", "value_impact", "renumbered_cited", "gap", "changes", "intern
 
 
 async def _outside(conn) -> tuple:
-    """이 테스트가 건드리면 안 되는 것 — 다른 문서 세트의 상태와 표본 그래프."""
+    """이 테스트가 건드리면 안 되는 것 — 다른 문서 세트(나란히 도는 다른 통합 테스트의 전용 세트는 빼고)의 상태와 표본 그래프."""
     st = await rdf._status(conn, rdf.SETS["sample"])
-    spaces = await T._rows(conn, "SELECT space_key, graph_status, (SELECT COUNT(*) FROM di_edge e WHERE e.space_key = s.space_key) FROM di_space s WHERE space_key <> :k ORDER BY 1", k=KEY)
+    spaces = await T._rows(conn, "SELECT space_key, graph_status, (SELECT COUNT(*) FROM di_edge e WHERE e.space_key = s.space_key) FROM di_space s WHERE space_key NOT LIKE 'pytest!_%' ESCAPE '!' ORDER BY 1")
     return spaces, st["triples"], [(i["name"], i["status"], i["triples"]) for i in st["inferred"]]
 
 
@@ -86,6 +86,7 @@ async def _scenario() -> dict:
         out["built"] = await S.sync_space(KEY)
         out["first"] = await _look(conn)
         out["again"] = await S.sync_space(KEY)
+        out["again_at"] = (await T.graph_row(conn, KEY)).built_at
 
         # LLM 이 읽은 것 — 지침의 신청 기한은 협회의 심사 기한을 받고, 매뉴얼의 기간은 지침의 기한을 받는다. 글에 인용이 없어 규칙은 잇지 못했다
         await T.touch(conn, KEY)
@@ -168,6 +169,7 @@ class TestSync:
 
     def test_nothing_to_do_the_second_time(self, run):
         assert (run["again"]["how"], run["again"]["steps"], run["again"]["graph_status"]) == ("none", [], "READY")
+        assert run["again_at"] == run["first"]["state"]["built_at"]        # 바뀐 것이 없으면 저장해 둔 분석과 개정안이 그대로 이 그래프의 것이다
 
     def test_what_the_llm_adds_is_inferred_incrementally(self, run):
         more = run["more"]
@@ -181,8 +183,8 @@ class TestSync:
         assert _by_unit(run["first"], "a30_i4_num") == {"M01_n20", "M01_n20-2", "R01_a52", "R01_a52_i2", "R01_a52_i2_s1"}
         assert len(run["first"]["q"]["renumbered_cited"]) == 2
         # 값이 바뀐 것 — 글에 인용이 있는 보존 기간(5 → 7년)은 규칙만으로, 인용이 없는 심사 기한(3 → 7영업일)은 LLM 이 이어야 지침과 매뉴얼에 닿는다
-        retention = {("G03_a9_p1", "10", "더 엄격(유지 가능)"), ("G03_a9_p1", "5", "고쳐야 함")}
-        assert _verdicts(run["first"]) == retention and _verdicts(run["second"]) == retention | {("G03_a7_p1", "3", "고쳐야 함"), ("M02_n12-1", "5", "고쳐야 함")}
+        retention = {("G03_a9_p1", "10", "강화 기준"), ("G03_a9_p1", "5", "기준 미달")}
+        assert _verdicts(run["first"]) == retention and _verdicts(run["second"]) == retention | {("G03_a7_p1", "3", "기준 미달"), ("M02_n12-1", "5", "기준 미달")}
         reach = {"G03_a7", "G03_a7_p1", "G03_a11", "M02_n12", "M02_n12-1", "F04_xf1"}
         assert not _by_unit(run["first"], "a2-10_p1_mod") & reach and reach <= _by_unit(run["second"], "a2-10_p1_mod")
         # 「받는 내부 요건이 없다」 는 답은 이어지기 전에는 거짓이다
@@ -203,7 +205,7 @@ class TestSync:
         assert "value" in kinds and "number" not in kinds and {c.revision for c in run["one_revision"].changes} == {"d:rev_XB_20270104"}
 
     def test_the_state_of_the_graph_is_told_with_the_result(self, run):
-        assert "아직 없습니다" in run["too_early"] and "그래프에 없는 개정" in run["no_such_revision"]
+        assert "RDF 그래프가 없습니다" in run["too_early"] and "RDF 그래프에 없는 개정" in run["no_such_revision"]
         assert [c["code"] for c in run["material"].cautions] == ["rules_only"]          # 요건 둘을 손으로 이었을 뿐 LLM 추출은 돌리지 않았다
         assert [c["code"] for c in run["behind"]][:2] == ["stale", "rules_only"]
 

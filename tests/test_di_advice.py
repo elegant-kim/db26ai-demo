@@ -177,8 +177,8 @@ class TestWithoutLlm:
         a = ruled().by_node["d:G_a4"]
         assert [r["text"] for r in a.reasons] == [
             "「출장기준(예시)」 제6조제1항(2027. 1. 4. 시행) 지원금의 심사 기한: 3영업일 → 7영업일.",
-            "현행 5영업일은 개정 전 기한 3영업일에 이 조의 다른 기한(제4조제2항 2영업일)을 더한 값과 같다. 같은 셈으로 새 기한 7영업일에 2영업일을 더하면 9영업일이다."]
-        assert any("이 조의 다른 기한(제4조제2항 2영업일)을 줄이면" in x["text"] for x in a.check)
+            "현행 5영업일 = 개정 전 기한 3영업일 + 동일 조의 기한(제4조제2항 2영업일). 개정 후 7영업일 + 2영업일 = 9영업일."]
+        assert any("동일 조의 다른 기한(제4조제2항 2영업일) 단축 시" in x["text"] for x in a.check)
 
     def test_without_the_other_deadline_the_margin_is_left_to_a_person(self):
         """어디에서 온 여유인지 모르면 새 기준에만 맞추고, 같은 여유를 두려면 얼마인지를 알린다."""
@@ -186,29 +186,29 @@ class TestWithoutLlm:
         less = replace(b, reqs={k: q for k, q in b.reqs.items() if q.unit != "d:G_a4_p2"})
         got = asyncio.run(V.write(r, a, less, docs, None, nodes=["d:G_a4"])).by_node["d:G_a4"]
         assert "7영업일 전까지" in texts(got)["제4조제1항"]
-        assert any("2영업일 길었다. 같은 여유를 두려면 9영업일로 정한다" in x["text"] for x in got.check)
+        assert any("2영업일 여유 포함. 동일한 여유 적용 시 9영업일" in x["text"] for x in got.check)
 
     def test_a_stricter_upper_provision_wins_over_the_outside(self):
         """매뉴얼의 보관 기간은 외부 기준(7년)이 아니라 상위 지침(10년)에 맞춘다 — 지침은 이번에 고치지 않는다."""
         a = write(None, "sample").by_node["d:M02_n20"]
-        assert "10년" in texts(a)["20.1"] and a.reasons[0]["text"] == "상위 내규에 맞춘다 — 「투자광고 심의 지침」 제9조제1항 10년."
+        assert "10년" in texts(a)["20.1"] and a.reasons[0]["text"] == "상위 내규 기준 적용 — 「투자광고 심의 지침」 제9조제1항 10년."
 
     def test_what_the_proposal_makes_short(self):
         """매뉴얼 4.1(7영업일)은 협회 기준에 맞지만 지침을 9영업일로 고치면 모자란다."""
         got = ruled()
         assert [(r["lower_unit"], r["mine"], r["upper_unit"], r["theirs"]) for r in got.ripples] == [("d:M_n4-1", 7, "d:G_a4_p1", 9.0)]
         a = got.by_node["d:M_n4"]
-        assert a.ripple and "9영업일 전까지" in texts(a)["4.1"] and a.reasons[0]["text"].startswith("상위 내규의 개정안에 맞춘다 — 「출장 관리 지침」 제4조제1항 9영업일")
+        assert a.ripple and "9영업일 전까지" in texts(a)["4.1"] and a.reasons[0]["text"].startswith("상위 내규 개정안 기준 적용 — 「출장 관리 지침」 제4조제1항 9영업일")
 
     def test_terms_follow_the_new_name_and_moved_numbers_say_what_took_the_place(self):
         got = write(None, "sample").by_node
-        assert "투자광고등" in texts(got["d:M02_n15"])["15."] and got["d:M02_n15"].head == "용어의 이름 정비 — 「투자광고등」"
+        assert "투자광고등" in texts(got["d:M02_n15"])["15."] and got["d:M02_n15"].head == "용어 명칭 정비 — 「투자광고등」"
         assert "제30조제5호" in texts(got["d:R01_a52"])["제52조제2호"]
-        assert "그대로 두면 그 자리에 새로 들어온 조항(「제20조제2항에 따라 보고된 매매명세가" in got["d:R01_a52"].reasons[0]["text"]
+        assert "현행 유지 시 신설 조항(「제20조제2항에 따라 보고된 매매명세가" in got["d:R01_a52"].reasons[0]["text"]
 
     def test_what_needs_writing_is_said_to_be_unwritten(self):
         got = ruled().by_node
-        assert {n for n, a in got.items() if a.failed} == WRITTEN and {a.failed for a in got.values() if a.failed} == {"LLM 을 부르지 않았다"}
+        assert {n for n, a in got.items() if a.failed} == WRITTEN and {a.failed for a in got.values() if a.failed} == {"LLM 미호출"}
         assert all(got[n].reasons for n in WRITTEN)                    # 글은 없어도 사유는 규칙이 적는다
 
 
@@ -416,7 +416,7 @@ class TestWriting:
         b = brief("G03_a5", "sample")
         pen = Pen({"투자광고 심의 지침 제5조": answer(("N1", b.lines[0].text + " 회사는 디지털 채널에 게시한 광고물을 연 1회 이상 점검한다."), head="디지털 채널 광고물의 연 1회 점검 의무 추가")})
         a = write(pen, "sample", nodes=["d:G03_a5"]).by_node["d:G03_a5"]
-        assert a.head == "디지털 채널 광고물의 연 1회 점검 의무 추가; 용어의 이름 정비 — 「투자광고등」" and a.issues == []
+        assert a.head == "디지털 채널 광고물의 연 1회 점검 의무 추가; 용어 명칭 정비 — 「투자광고등」" and a.issues == []
         assert "투자광고등은 이 지침에서" in texts(a)["제5조"] and "이미 고쳐 둔 것이다: N1 의 용어" in pen.prompts[("write", "투자광고 심의 지침 제5조")][0]
 
     def test_what_was_wrong_is_told_and_written_again(self):
@@ -457,7 +457,7 @@ class TestWriting:
             await real(self, b, **kw)
         monkeypatch.setattr(V.Writer, "_write", broken)
         got = write(Pen(GOOD)).by_node
-        assert got["d:G_a3"].failed == "쓰다가 오류가 났다(KeyError)" and "d:G_a3" in caplog.text
+        assert got["d:G_a3"].failed == "처리 중 오류(KeyError)" and "d:G_a3" in caplog.text
         assert not any(a.failed for n, a in got.items() if n != "d:G_a3") and "9영업일" in texts(got["d:M_n3"])["3.1"]
 
     def test_a_broken_sentence_goes_back(self):
@@ -486,7 +486,7 @@ class TestLookFirst:
     def test_as_it_is(self):
         pen = Pen(clash=[{"clash": False, "words": "", "why": "기한은 그대로다"}] * 3 + [{"clash": True, "words": "10일", "why": "다르다"}] * 2)
         a = write(pen, "sample", nodes=["d:G02_a8"]).by_node["d:G02_a8"]
-        assert (a.rows, a.rounds, a.failed, a.issues) == ([], 0, "", []) and a.head.startswith("고칠 것 없음") and V.kinds_of(a) == "AI 검토"
+        assert (a.rows, a.rounds, a.failed, a.issues) == ([], 0, "", []) and a.head.startswith("개정 불필요") and V.kinds_of(a) == "LLM 검토"
         assert pen.count("clash") == V.LOOKS and pen.count("write") == 0 and "기한은 그대로다" in a.check[0]["text"]
 
     def test_the_words_that_clash(self):
@@ -537,7 +537,7 @@ class TestOrder:
         w = V.Writer(r, a, b, docs, None)
         w.values = {q: 9.0 for q, x in b.reqs.items() if x.unit == "d:G_a4_p1"}
         w.out.by_node.update({n: V.Advice(n) for n in ("d:M_n3", "d:M_n4")})
-        assert w._ripple() == [] and w.out.by_node["d:M_n4"].issues[0]["text"] == "「총무 업무 매뉴얼」 4.1의 값이 「출장 관리 지침」 제4조제1항의 개정안에 못 미친다"
+        assert w._ripple() == [] and w.out.by_node["d:M_n4"].issues[0]["text"] == "「총무 업무 매뉴얼」 4.1 — 상위 내규 개정안(「출장 관리 지침」 제4조제1항)의 기준에 미달"
 
 
 # ── 신·구조문대비표와 보고서 ─────────────────────────────────────────────────
@@ -558,12 +558,26 @@ class TestComparison:
         rows = R.comparison(b, a)
         assert [r["kind"] for r in rows] == ["head", *["gone"] * (len(rows) - 1)] and rows[1]["new"] == [["ins", "〈삭제〉"]]
         assert [r["label"] for r in rows[2:]] == [u.label for u in b.body("d:G02_a5")[1:]] and all(r["new"] == [] for r in rows[2:])
-        assert a.head == "근거 조항의 삭제에 따른 삭제"
-        assert any(x["text"].startswith("삭제할 조항(제5조)을 인용한 내규도 함께 고쳐야 한다 — 「컴플라이언스 업무 매뉴얼」 22.") for x in a.check)
+        assert a.head == "근거 조항 삭제에 따른 조항 삭제"
+        assert any(x["text"].startswith("삭제 대상 조항(제5조)을 인용한 내규의 연동 개정 필요 — 「컴플라이언스 업무 매뉴얼」 22.") for x in a.check)
 
     @pytest.mark.parametrize("label, want", [("제15조제5항", "⑤"), ("제71조제2항제5호", "5."), ("제2조제1항제1호나목", "나."), ("5.6", "5.6"), ("제3조제21항", "(21)")])
     def test_the_head_of_a_new_item(self, label, want):
         assert R._marker(label) == want
+
+    @pytest.mark.parametrize("code, text, want", [
+        ("part", "새 의무 가운데 빠진 것이 있다 — 「심사자료의 관리」", "「심사자료의 관리」"),
+        ("broken", "제2조제2호 의 문장이 깨졌다: 「만들거나 싣는 혹은 게시하는」 — 나열의 모양이 맞지 않는다", "제2조제2호, 「만들거나 싣는 혹은 게시하는」"),
+        ("lost", "18.1 의 현행 문장이 달라졌다(「영업규정 제2-42조에 따라 정한다」) — 그 문장은 글자 그대로 두고, 그 뒤에 「다만 …」 을 새 문장으로 더한다", "18.1, 「영업규정 제2-42조에 따라 정한다」"),
+        ("cite", "제5조제3항 의 「제99조」 — 그런 조항이 없다", "제5조제3항, 「제99조」"),
+        ("style", "제5조제3항 의 말투가 내규와 다르다 — 「…한다」 로 쓴다", "제5조제3항"),
+        ("number", "새 항목 제5조제4항 — 이번 개정으로 달라지지 않은 값을 바꾸었다: 「3년」. 그대로 둔다", "새 항목 제5조제4항, 「3년」"),
+        ("shape", "답이 정해 준 모양의 JSON 이 아니다", ""),
+        ("mismatch", "「업무 매뉴얼」 4.1 — 상위 내규 개정안(「지침」 제4조제1항)의 기준에 미달", "「업무 매뉴얼」 4.1 — 상위 내규 개정안(「지침」 제4조제1항)의 기준에 미달"),
+    ])
+    def test_failed_checks_are_shown_as_places_not_instructions(self, code, text, want):
+        """검사가 적은 글은 LLM 에 돌려보내는 지시문이다 — 화면과 보고서에는 조항과 문제가 된 문구만."""
+        assert R._issue({"code": code, "text": text}) == {"code": code, "label": R.ISSUE_NAMES[code], "text": want}
 
     @pytest.mark.parametrize("which, pen", [("trip", Pen(GOOD)), ("sample", None)])
     def test_view_and_report(self, which, pen):
@@ -572,12 +586,13 @@ class TestComparison:
         v = R.advice_view(got, b)
         assert json.loads(json.dumps(v, ensure_ascii=False)) == v
         md = R.markdown(R.view(r, b), v)
+        assert md.index("이하 개정안은 초안이다") < md.index("## 개정 검토 의견")
         assert "d:" not in md and md.count("## 개정 검토 의견 — ") == len(got.by_node)
         for a in v["items"].values():
             assert a["by_label"] and all(s["name"] for x in a["reasons"] for s in x["sources"])
         assert not [ln for ln in md.splitlines() if re.search(r"[」)\d조항호목] (?:의|을|를|이|가|은|는) ", ln) and ln.startswith("- ")]      # 이름 뒤에 띄어 쓴 조사
         if which == "trip":
-            assert "- 「총무 업무 매뉴얼」 4.1 7영업일 — 「출장 관리 지침」 제4조제1항의 개정안 9영업일" in md and "총무팀은 출장 **보고서와 영수증을** 문서함에" in md
+            assert "- 「총무 업무 매뉴얼」 4.1 7영업일 — 「출장 관리 지침」 제4조제1항 개정안 9영업일" in md and "총무팀은 출장 **보고서와 영수증을** 문서함에" in md
 
     def test_old_and_new_text_are_never_mixed_up(self):
         for which, pen in (("trip", Pen(GOOD)), ("sample", None)):

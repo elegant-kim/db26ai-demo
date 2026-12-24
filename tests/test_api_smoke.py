@@ -968,6 +968,81 @@ class TestLiveDemos:
         assert "/live?demo=agent&sub=run" in paths
 
 
+class TestDocImpact:
+    """⑦ 라이브 데모 › 문서 변경 영향도 분석 (2026-12-24) — 읽는 API. 실행(LLM · 저장)은 부르지 않는다: Mac 과 운영이 같은 DB 라 시연용 이력에 테스트의 것이 섞인다."""
+    BASE = "/api/live/spaces"
+
+    @pytest.fixture(scope="class")
+    def space(self, client):
+        """그래프까지 있는 문서 세트 하나 — 없으면(다른 DB) 건너뛴다."""
+        for demo in client.get("/api/live/demos").json()["demos"]:
+            if demo["kind"] == "docimpact" and demo["space"]:
+                r = client.get(f"{self.BASE}/{demo['space']}")
+                if r.status_code == 200 and r.json()["ready"]:
+                    return demo["space"], r.json()
+        pytest.skip("분석할 수 있는 문서 세트가 없다")
+
+    def test_없는_문서_세트는_400(self, client):
+        for path in ("no_such_space", "no_such_space/docs", "no_such_space/docs/X", "no_such_space/clause/X_a1", "no_such_space/graph", "no_such_space/graph/triples",
+                     "no_such_space/ontology", "no_such_space/impact", "no_such_space/runs", "no_such_space/runs/1"):
+            r = client.get(f"{self.BASE}/{path}")
+            assert r.status_code == 400 and r.json()["error"], path
+
+    def test_첫_화면(self, space):
+        _, d = space
+        assert d["cards"] and d["revisions"] and set(d["methods"]) == {"nlp", "vector", "ontology"} and d["articles"] > 0
+        for c in d["cards"]:
+            assert c["node"].startswith("d:") and c["name"] and c["types"] and c["rows"] and "d:" not in c["text"]
+
+    def test_문서와_조항(self, client, space):
+        key, d = space
+        docs = client.get(f"{self.BASE}/{key}/docs").json()["docs"]
+        assert any(x["internal"] for x in docs) and any(not x["internal"] for x in docs)
+        one = next(x for x in docs if x["internal"])
+        got = client.get(f"{self.BASE}/{key}/docs/{one['code']}").json()["doc"]
+        assert got["articles"] and all(a["label"] and a["node"] for a in got["articles"])
+        c = client.get(f"{self.BASE}/{key}/clause/{d['cards'][0]['node'].removeprefix('d:')}").json()["clause"]
+        assert c["units"] and c["name"] and (c["in"] or c["out"]) and all(x["rel_name"] and x["basis"] for x in (*c["in"], *c["out"]))
+        assert client.get(f"{self.BASE}/{key}/clause/NO_a1").status_code == 400
+
+    def test_온톨로지와_그래프(self, client, space):
+        key, _ = space
+        m = client.get(f"{self.BASE}/{key}/ontology").json()
+        assert len(m["classes"]) > 20 and len(m["relations"]) > 60 and len(m["chains"]) == 11 and m["totals"]["asserted"] > 0
+        assert all(x["label"] and x["layer_label"] for x in m["relations"])
+        g = client.get(f"{self.BASE}/{key}/graph").json()
+        assert g["ready"] and [x["key"] for x in g["layers"]][-1] == "INF" and all(s["sql"] for s in g["statements"]) and g["examples"]
+        t = client.get(f"{self.BASE}/{key}/graph/triples", params={"layer": "REL", "size": 3}).json()
+        assert len(t["rows"]) == 3 and t["total"] > 3 and t["predicates"] and "RDFM" in t["sql"]
+        assert client.get(f"{self.BASE}/{key}/graph/triples", params={"layer": "X"}).status_code == 400
+
+    def test_트리플은_짧은_이름으로_찾는다(self, client, space):
+        """화면이 보여 주는 이름(`rdf:type` · `d:<조항>`)을 그대로 넣는다 — DB 에는 IRI 가 들어 있다."""
+        key, d = space
+        find = lambda **p: client.get(f"{self.BASE}/{key}/graph/triples", params={"size": 5, **p}).json()      # noqa: E731
+        kind = find(layer="STR", pred="rdf:type")
+        assert kind["total"] > 0 and {r["p"] for r in kind["rows"]} == {"rdf:type"}
+        node = d["cards"][0]["node"]
+        got = find(layer="STR", q=node)
+        assert got["total"] > 0 and all(node in r["s"] or node in r["o"] for r in got["rows"])
+
+    def test_SPARQL(self, client, space):
+        key, _ = space
+        run = lambda q: client.post(f"{self.BASE}/{key}/graph/sparql", json={"query": q})      # noqa: E731
+        ok = run("SELECT ?c ?t WHERE { ?c :changes ?t }").json()
+        assert ok["ok"] and ok["count"] > 0 and ok["rows"][0][0]["t"].startswith("d:") and "SEM_MATCH" in ok["sql"]
+        bad = run("SELECT ?x WHERE { ?x :partOf }")
+        assert bad.status_code == 200 and bad.json()["ok"] is False and "ORA-" in bad.json()["error"]
+        assert run("DELETE WHERE { ?s ?p ?o }").status_code == 400
+
+    def test_실행_이력(self, client, space):
+        key, _ = space
+        assert client.get(f"{self.BASE}/{key}/runs").json()["runs"] is not None
+        assert client.get(f"{self.BASE}/{key}/runs/999999999").status_code == 400
+        r = client.post(f"{self.BASE}/{key}/ask", json={"question": "   "})
+        assert r.status_code == 400 and "질문" in r.json()["error"]
+
+
 class TestPerfBundle:
     """⑥ DB성능관리 › 1.분석 — AWR 수집 결과(csv.zip). 올리기는 PERF_UPLOAD=on 인 서버에서만."""
 

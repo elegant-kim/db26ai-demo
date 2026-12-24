@@ -3,7 +3,7 @@
  * ⑦ 라이브 데모 (2026-12-17, 옛 「AI Agent」 자리 — 설계 docs/design/09 3절).
  * 주소의 `?demo=<키>` 가 어느 데모인지 정하고, 그 데모의 `kind` 가 화면을 정한다:
  *   docimpact = 문서 영향분석(`live/DocImpact`) · agent = Select AI Agent(`Agent.vue` — 옛 화면 그대로).
- * 데모 목록은 DB 의 LIVE_DEMO(stores/live.ts) — 상단 메뉴의 펼침 목록과 페이지 머리의 고르기가 같은 것을 쓴다.
+ * 데모 목록은 DB 의 LIVE_DEMO(stores/live.ts) — 상단 메뉴의 펼침 목록과 페이지 머리의 선택 상자가 같은 것을 쓴다.
  * `demo` 가 없으면 마지막에 고른 것(없으면 목록의 첫 줄)으로 주소를 채운다. 페이지가 KeepAlive 라 주소를 감시한다.
  */
 import { computed, onMounted, ref, watch } from 'vue'

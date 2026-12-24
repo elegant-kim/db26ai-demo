@@ -1,0 +1,339 @@
+"""문서 변경 영향도 분석 — 화면이 부르는 서비스(`app/routers/live.py`). 설계 `docs/design/10` 11절.
+
+  space      문서 세트 하나의 첫 화면 — 그래프의 상태, 개정과 개정 조항, 예시 질문
+  ask        질의 분석 — 질문이 어느 개정 조항에 관한 것인가
+  compare    질문을 방식 하나로 실행한다(자연어 처리만 · 벡터 검색 포함 · 온톨로지 함께). 단계마다 tell 로 알리고 결과를 저장한다
+  impact     영향 분석 실행        advice   개정안 생성        report   보고서(Markdown)
+방식을 실행할 때마다 질의와 LLM 호출을 새로 한다 — 저장한 결과(DI_RUN)는 다시 열어 볼 때만 쓴다.
+
+질의 분석과 앞의 두 방식에 필요한 재료(조항의 이름과 글, 개정 조항)는 프로세스 안에 둔다(`context`). 그래프의 상태 · 만든 때 · 온톨로지 버전이 달라지면 다시 읽는다.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+
+from app import di_advice as V
+from app import di_analyze as A
+from app import di_ask as K
+from app import di_compare as C
+from app import di_compare_score as S
+from app import di_docs as X
+from app import di_evidence as D
+from app import di_graph as G
+from app import di_impact as E
+from app import di_nlsql as N
+from app import di_paths as P
+from app import di_report as W
+from app import di_runs as R
+from app import di_scenario as J
+from app import di_store as T
+from app import di_sync as Y
+from app import di_vector as Z
+from app.database import connect_standalone
+from app.di_book import Book
+from app.llm_client import ChatPool
+
+logger = logging.getLogger(__name__)
+
+LLM = {"temperature": 0, "max_tokens": 12000}
+LLM_TIMEOUT_MS = 60_000          # 보통 5~20초다. 답이 없으면 끊고 다시 묻는다
+SECOND_AFTER = (8, 25)          # 초. 낮은 강도의 질문은 1~3초, 나머지는 5~20초다 — 그보다 오래 답이 없으면 하나 더 보낸다
+FINDS = 3                        # 한꺼번에 실행할 벡터 검색과 생성된 SQL 의 수 — 풀(5개)을 다 쥐지 않는다
+SQL_TIMEOUT_MS = 60_000          # 앱이 쓰지 않은 문장(LLM 이 만든 SQL, 화면에서 입력한 SPARQL)의 실행 제한
+QUESTION_MAX = 400
+Tell = Callable[[dict], None]
+
+
+class LiveError(Exception):
+    """화면에 그대로 보여 줄 오류(400)."""
+
+
+# ── 재료 ─────────────────────────────────────────────────────────────────────
+@dataclass
+class Context:
+    row: T.GraphRow
+    result: E.Result
+    material: A.Material
+    cards: list[C.Card]
+    owner: str
+    nodes: dict[int, str]
+    where: Z.Locator
+    depth: int                                 # 조항 사이의 경로를 따라갈 걸음 수(그래프에서 잰 값)
+    tag: tuple = field(default=())
+
+    @property
+    def revisions(self) -> set[str]:
+        return set(self.material.book.revisions)
+
+    @property
+    def book(self) -> Book:
+        return self.material.book
+
+
+_contexts: dict[str, Context] = {}
+_locks: dict[str, asyncio.Lock] = {}
+_writing: dict[str, asyncio.Lock] = {}         # 개정안 생성 — 문서 세트마다 한 번에 하나
+
+
+def _tag(row: T.GraphRow) -> tuple:
+    return row.status, row.built_at, row.onto_version, row.scn
+
+
+@asynccontextmanager
+async def limited() -> AsyncIterator:
+    """풀 밖 접속 하나 — 앱이 쓰지 않은 문장을 실행 제한을 걸고 돌린다. 풀의 접속에는 제한이 없어 오래 도는 문장 하나가 접속을 붙잡는다."""
+    conn = await connect_standalone(call_timeout_ms=SQL_TIMEOUT_MS)
+    try:
+        yield conn
+    finally:
+        await G._close(conn)
+
+
+async def row(pool, key: str) -> T.GraphRow:
+    """문서 세트의 줄 — 그래프의 상태. 없는 세트면 LiveError."""
+    async with pool.acquire() as conn:
+        try:
+            return await T.graph_row(conn, key)
+        except T.StoreError as e:
+            raise LiveError("등록된 문서 세트가 없습니다") from e
+
+
+async def context(pool, key: str) -> Context:
+    tag = _tag(await row(pool, key))
+    got = _contexts.get(key)
+    if got and got.tag == tag:
+        return got
+    async with _locks.setdefault(key, asyncio.Lock()):             # 같은 화면이 동시에 여럿을 부른다 — 한 번만 읽는다
+        got = _contexts.get(key)
+        if got and got.tag == tag:
+            return got
+        try:
+            result, m = await A.run(key)
+        except A.AnalyzeError as e:
+            raise LiveError(str(e)) from e
+        async with pool.acquire() as conn:
+            owner, nodes = await N.read_nodes(conn, key)
+        got = Context(m.graph, result, m, C.cards(result.changes, m.book), owner, nodes, Z.Locator(m.book), P.path_depth(m.answers.edges, m.answers.rows["parts"]), _tag(m.graph))
+        _contexts[key] = got
+        return got
+
+
+async def names(pool, key: str, nodes: Iterable[str]) -> dict[str, str]:
+    """트리플과 SPARQL 의 결과에 함께 보일 이름. 그래프가 준비되지 않은 문서 세트면 빈 것 — 결과는 그대로 보인다."""
+    try:
+        c = await context(pool, key)
+    except LiveError as e:
+        logger.warning("[live] %s 의 이름을 읽지 못했다: %s", key, e)
+        return {}
+    return X.names(c.book, c.result.changes, nodes)
+
+
+def _pick(c: Context, nodes: Sequence[str]) -> list[C.Card]:
+    chosen = [x for x in c.cards if x.node in set(nodes)]
+    if not chosen:
+        raise LiveError("분석할 개정 조항을 선택하세요")
+    return chosen
+
+
+def _card(card: C.Card, book: Book) -> dict:
+    u = book.unit(card.node)
+    return {"node": card.node, "name": book.name(card.node, new=True), "doc": u.doc, "doc_title": card.doc, "label": card.label, "title": card.title, "changes": card.changes,
+            "types": list(dict.fromkeys(W.CHANGE_TYPES[t] for r in card.rows for t in r["types"])), "text": card.text,
+            "rows": [{**r, "types": [W.CHANGE_TYPES[t] for t in r["types"]], "name": book.name(r["unit"], new=True)} for r in card.rows]}
+
+
+# ── 첫 화면 ──────────────────────────────────────────────────────────────────
+async def space(pool, key: str) -> dict:
+    """문서 세트의 상태와 고를 것. 그래프가 없거나 만드는 중이면 ready 가 거짓이고 까닭을 싣는다."""
+    g = await row(pool, key)
+    async with pool.acquire() as conn:
+        out = {"space": {"key": g.key, "label": g.label}, "graph": {"status": g.status, "built_at": g.built_at, "note": g.note, "running_for": g.running_for, "llm": g.llm},
+               "questions": await J.questions(conn, key), "truth": await J.truth(conn, key) is not None, "vectors": sum(r["vec_doc_id"] is not None for r in await Z.linked(conn, key)),
+               "runs": {k: r.head() if (r := await R.latest(conn, key, kind)) else None for k, kind in (("impact", R.IMPACT), ("advice", R.ADVICE))}}
+    try:
+        c = await context(pool, key)
+    except LiveError as e:
+        return {**out, "ready": False, "reason": str(e), "cautions": [], "revisions": [], "cards": [], "methods": C.METHODS}
+    v = W.view(c.result, c.book)
+    return {**out, "ready": True, "reason": "", "cautions": v["cautions"], "revisions": v["revisions"], "cards": [_card(x, c.book) for x in c.cards], "methods": C.METHODS, "articles": len(Z.tops_of(c.book))}
+
+
+# ── 세 방식 비교 ─────────────────────────────────────────────────────────────
+def _question(text: str) -> str:
+    text = " ".join((text or "").split())
+    if not text:
+        raise LiveError("질문을 입력하세요")
+    if len(text) > QUESTION_MAX:
+        raise LiveError(f"질문은 {QUESTION_MAX}자까지 입력할 수 있습니다")
+    return text
+
+
+async def ask(pool, key: str, question: str) -> dict:
+    question = _question(question)
+    c = await context(pool, key)
+    async with ChatPool(4, LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:
+        got = await K.understand(question, c.cards, chat.ask)
+    return got.view()
+
+
+async def compare(pool, key: str, *, method: str, question: str, cards: Sequence[str], kind: str = "fix", near_run: int | None = None, tell: Tell | None = None) -> dict:
+    """질문을 방식 하나로. 개정 조항이 여럿이면 조항마다 함께 돌린다."""
+    if method not in C.METHODS:
+        raise LiveError(f"지원하지 않는 방식입니다: {method}")
+    question, kind = _question(question), kind if kind in K.KINDS else "fix"
+    c, t0 = await context(pool, key), time.time()
+    chosen, table, text = _pick(c, cards), None, ""
+    told = lambda card: (lambda d: tell({"card": card.node, **d})) if tell else None      # noqa: E731
+    if method == C.ONTOLOGY:
+        answers, text, table = await _ontology(pool, key, c, chosen, kind, near_run, tell)
+    else:
+        async with ChatPool(max(8, 3 * len(chosen)), LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:       # 연관 조항의 판정은 개정 대상마다 하나 — 접속은 쓸 때만 열린다
+            gate = asyncio.Semaphore(FINDS)
+            if method == C.NLP:
+                @asynccontextmanager
+                async def borrow():
+                    async with gate, limited() as conn:
+                        yield conn
+
+                tool = N.NlSql(key, c.owner, chat.ask, borrow, c.nodes)
+                answers = list(await asyncio.gather(*(C.nlp(x, c.book, chat.ask, tool, question=question, tell=told(x)) for x in chosen)))
+            else:
+                async def find(queries):
+                    async with gate, pool.acquire() as conn:
+                        return await Z.search(conn, key, queries, c.where)
+
+                answers = list(await asyncio.gather(*(C.vector(x, c.book, chat.ask, find, question=question, tell=told(x)) for x in chosen)))
+    ms, failed = int((time.time() - t0) * 1000), sum(bool(a.error) for a in answers)
+    async with pool.acquire() as conn:
+        truth = await J.truth(conn, key)
+        groups = S.groups(truth) if truth else {}
+        views = [{**C.view(a, x, c.book), "score": J.score(a, groups.get(x.node))} for a, x in zip(answers, chosen, strict=True)]
+        listed = {n for a in views if a["score"] for k in ("fix", "check", "wrong", "missed_fix", "missed_check") for n in a["score"][k]}       # 정답표에만 있는 조항도 화면이 이름으로 보인다
+        out = {"question": question, "kind": kind, "kind_label": K.KINDS[kind], "method": method, "method_label": C.METHODS[method], "cards": [x.node for x in chosen], "text": text, "table": table,
+               "answers": views, "names": {n: {"name": c.book.name(n), "title": c.book.unit(n).title} for n in sorted(listed) if n in c.book.units}, "calls": sum(a.calls for a in answers), "elapsed_ms": ms}
+        status = "ERROR" if failed == len(answers) and not any(a.picks for a in answers) else "PARTIAL" if failed else "OK"
+        run_id = await R.save(conn, key, R.COMPARE, out, method=method, question=question, subject=out["cards"], status=status, elapsed_ms=ms, graph_built_at=c.row.built_at)
+        await conn.commit()
+    return {**out, "run_id": run_id, "status": status}
+
+
+async def _ontology(pool, key: str, c: Context, chosen: list[C.Card], kind: str, near_run: int | None, tell: Tell | None) -> tuple[list[C.Answer], str, dict | None]:
+    mine = {k for x in chosen for k in x.changes}
+    sp = Y.space_of(c.row)
+    extra = D.extra([x for x in c.result.changes if x.key in mine], sp.iri, c.depth)
+    if tell:
+        tell({"card": "", "key": "graph", "label": "SPARQL 실행", "status": "running"})
+    try:
+        m = await A.gather(key, extra=extra)
+    except A.AnalyzeError as e:
+        raise LiveError(str(e)) from e
+    t0 = time.time()
+    result = E.analyze(m.answers, m.book)
+    analyze_ms = int((time.time() - t0) * 1000)
+    async with pool.acquire() as conn:
+        drafted = await R.latest(conn, key, R.ADVICE)
+        looked = await R.read(conn, key, near_run) if near_run else None
+    seen = {x.revision for x in result.changes if x.key in mine}
+    advices = V.load(drafted.payload) if drafted and drafted.graph_built_at == m.graph.built_at and seen <= _scope(drafted, m.book) else None      # 그래프가 바뀌기 전이나 다른 개정만 보고 만든 것은 쓰지 않는다
+    near = {a["card"]: C.Answer(C.VECTOR, a["card"], [C.Pick(p["node"], p["action"], p["why"], p["change"], similarity=p["similarity"]) for p in a["picks"]])
+            for a in (looked.payload["answers"] if looked and looked.method == C.VECTOR else [])}
+    shared = m.elapsed_ms + analyze_ms
+    answers = [C.ontology(x, result, m.book, advices, near.get(x.node), shared_ms=shared,
+                          steps=D.steps(m.queries, m.answers.rows, result, set(x.changes), m.book, gather_ms=m.elapsed_ms, analyze_ms=analyze_ms, workers=A.WORKERS, kind=kind)) for x in chosen]
+    text, table = K.compose(kind, chosen, answers, result, m.book, m.answers.rows.get(D.AFTER, []))
+    if tell:
+        for x, a in zip(chosen, answers, strict=True):
+            for s in a.steps:
+                tell({"card": x.node, **s, "status": "done"})
+    return answers, text, table
+
+
+# ── 영향 분석 ────────────────────────────────────────────────────────────────
+def _scope(run: R.Run, book: Book) -> set[str]:
+    """그 실행이 본 개정 — 고르지 않았으면 그래프에 반영된 개정 전부. 개정안은 만들 때 본 개정을 결과에 적어 둔다(subject 는 고른 조항이다)."""
+    return set((run.payload or {}).get("revisions", []) if run.kind == R.ADVICE else run.subject) or set(book.revisions)
+
+
+async def impact(pool, key: str, revisions: Sequence[str] = ()) -> dict:
+    """영향 분석을 실행하고 저장한다."""
+    await row(pool, key)
+    t0 = time.time()
+    try:
+        result, m = await A.run(key, list(revisions) or None)
+    except A.AnalyzeError as e:
+        raise LiveError(str(e)) from e
+    ms = int((time.time() - t0) * 1000)
+    if set(revisions) >= set(m.book.revisions):
+        revisions = ()                                                          # 전부 고른 것은 고르지 않은 것과 같다
+    view = {**W.view(result, m.book), "queries": [{"key": q["key"], "title": q["title"], "count": q["count"], "ms": q["elapsed_ms"]} for q in m.queries]}
+    async with pool.acquire() as conn:
+        run_id = await R.save(conn, key, R.IMPACT, view, subject=revisions, elapsed_ms=ms, graph_built_at=m.graph.built_at)
+        await conn.commit()
+        run = await R.read(conn, key, run_id)
+    return {"run": run.head(), "view": view, "outdated": False, **await _advice(pool, key, m.graph.built_at, run)}
+
+
+async def last_impact(pool, key: str) -> dict:
+    """마지막으로 실행한 결과. 없으면 run 이 비었다."""
+    g = await row(pool, key)
+    async with pool.acquire() as conn:
+        run = await R.latest(conn, key, R.IMPACT)
+    return {"run": run.head() if run else None, "view": run.payload if run else None, "outdated": bool(run) and run.graph_built_at != g.built_at, **await _advice(pool, key, g.built_at, run)}
+
+
+async def _advice(pool, key: str, built_at: str, seen: R.Run | None) -> dict:
+    """마지막 개정안 — 이름을 붙여야 해서 조항의 정보가 있을 때만. seen = 화면에 있는 영향 분석: 그래프나 본 개정이 그 분석과 다르면 outdated 다."""
+    async with pool.acquire() as conn:
+        run = await R.latest(conn, key, R.ADVICE)
+    if run is None:
+        return {"advice": None, "advice_run": None}
+    view, outdated = None, run.graph_built_at != built_at
+    try:
+        c = await context(pool, key)
+        view = W.advice_view(V.load(run.payload), c.book)
+        outdated = outdated or (seen is not None and _scope(run, c.book) != _scope(seen, c.book))
+    except LiveError as e:
+        logger.info("[di] 개정안을 붙이지 못했다: %s", e)
+    return {"advice": view, "advice_run": {**run.head(), "outdated": outdated}}
+
+
+async def advice(pool, key: str, nodes: Sequence[str] = (), tell: Tell | None = None) -> dict:
+    """개정안 생성 — 마지막 영향 분석의 정비 대상 조 전부, 또는 고른 조만(나머지는 마지막 개정안을 잇는다). 한 번에 하나만 돈다: 겹치면 나중 것이 앞의 것을 덮는다."""
+    async with _writing.setdefault(key, asyncio.Lock()):
+        c, t0 = await context(pool, key), time.time()
+        async with pool.acquire() as conn:
+            seen, last, docs = await R.latest(conn, key, R.IMPACT), await R.latest(conn, key, R.ADVICE), await T.read_docs(conn, key)
+        scope = (_scope(seen, c.book) & c.revisions if seen else set()) or c.revisions
+        whole = scope == c.revisions
+        result = c.result if whole else E.analyze(c.material.answers, c.book, scope)
+        todo = [i.node for i in result.items if i.action in E.TO_DO]
+        if unknown := [n for n in nodes if n not in {i.node for i in result.items}]:
+            raise LiveError(f"정비 목록에 없는 조항입니다: {', '.join(c.book.name(n) for n in unknown)}")
+        prior = V.load(last.payload) if nodes and last and last.graph_built_at == c.row.built_at and _scope(last, c.book) == scope else None
+        on_step = (lambda node, state: tell({"node": node, "name": c.book.name(node, title=True), "state": state})) if tell else None
+        if tell:
+            tell({"todo": [{"node": n, "name": c.book.name(n, title=True)} for n in (nodes or todo)]})
+        async with ChatPool(12, LLM, call_timeout_ms=90_000, second_after=SECOND_AFTER) as chat:
+            got = await V.write(result, c.material.answers, c.book, docs, chat.ask, nodes=list(nodes) or None, on_step=on_step, prior=prior)
+        ms, failed = int((time.time() - t0) * 1000), sum(bool(a.failed) for a in got.by_node.values())
+        async with pool.acquire() as conn:
+            await R.save(conn, key, R.ADVICE, {**got.dump(), "revisions": [] if whole else sorted(scope)}, subject=nodes, status="PARTIAL" if failed else "OK", elapsed_ms=ms,
+                         graph_built_at=c.row.built_at)
+            await conn.commit()
+    return await _advice(pool, key, c.row.built_at, seen)
+
+
+async def report(pool, key: str) -> str:
+    """마지막 영향 분석과 개정안으로 만든 보고서(Markdown)."""
+    got = await last_impact(pool, key)
+    if got["view"] is None:
+        raise LiveError("영향 분석을 먼저 실행하세요")
+    notes = ["분석 이후 RDF 그래프가 변경됨 — 영향 분석 재실행 필요"] if got["outdated"] else []
+    if got["advice"] and got["advice_run"]["outdated"]:
+        notes.append("개정안은 다른 분석 결과를 기준으로 생성됨 — 개정안 재생성 필요")
+    return W.markdown(got["view"], got["advice"], notes)

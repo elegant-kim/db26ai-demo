@@ -114,7 +114,7 @@ async def _run(conn, sql: str, **binds) -> int:
 async def touch(conn, key: str) -> None:
     """문서 세트의 줄을 잠그고, 그래프가 최신이었으면 낡았다고 적는다. 테이블을 고치는 쪽은 고치기 전에 부른다."""
     if not await _run(conn, "UPDATE di_space SET graph_status = DECODE(graph_status, 'READY', 'STALE', graph_status) WHERE space_key = :s", s=key):
-        raise StoreError(f"없는 문서 세트입니다: {key}")
+        raise StoreError(f"문서 세트를 찾을 수 없습니다: {key}")
 
 
 async def save_space(conn, key: str, prefix: str, label: str, cfg: dict, note: str | None = None) -> None:
@@ -143,7 +143,7 @@ async def read_cfg(conn, key: str) -> dict:
     """테이블의 사전 → 문서 세트의 설정(`space.toml` 의 모양)."""
     space = await _rows(conn, "SELECT company_key, company_label, licenses, approvals FROM di_space WHERE space_key = :k", k=key)
     if not space:
-        raise StoreError(f"없는 문서 세트입니다: {key}")
+        raise StoreError(f"문서 세트를 찾을 수 없습니다: {key}")
     ck, cl, lic, appr = space[0]
 
     async def table(sql: str, second: str | None = None) -> dict[str, dict]:
@@ -170,13 +170,27 @@ async def read_names(conn, key: str) -> tuple[dict[str, list[str]], dict[str, li
 
 
 async def drop_space(conn, key: str) -> bool:
-    """문서 세트와 그 안의 문서 · 조문 · 추출한 사실을 모두 지운다(그래프는 `di_graph.drop`). 있었으면 True."""
+    """문서 세트를 딸린 것까지 모두 지운다 — 문서 · 조문 · 추출한 사실, 예시 질문과 정답표, 실행 이력(그래프는 `di_graph.drop`). 있었으면 True."""
     # 딸린 줄이 많은 쪽부터 지운다 — 문서 세트 한 줄을 지워 연쇄로 지우면 조문 ID 와 조문이 서로를 붙든다
     await _run(conn, "DELETE FROM di_scenario WHERE space_key = :k", k=key)
-    await _run(conn, "DELETE FROM di_revision WHERE space_key = :k", k=key)
-    await _run(conn, "DELETE FROM di_doc WHERE space_key = :k", k=key)
-    await _run(conn, "DELETE FROM di_prov WHERE space_key = :k", k=key)
+    await _drop_docs(conn, key)
     return bool(await _run(conn, "DELETE FROM di_space WHERE space_key = :k", k=key))
+
+
+async def clear_docs(conn, key: str) -> dict[tuple[str, str], int]:
+    """문서를 통째로 다시 넣기 전에 — 문서 · 조문 · 추출한 사실만 지운다 → 버전마다 연결돼 있던 ② Vector Search 의 문서(다시 넣은 뒤 `di_vector.link` 로 잇는다).
+
+    문서 세트의 줄은 남긴다: 지우면 예시 질문, 정답표, 실행 이력(고정한 것까지)이 함께 사라진다."""
+    await touch(conn, key)
+    links = {(c, v): int(i) for c, v, i in await _rows(conn, "SELECT doc_code, version_label, vec_doc_id FROM di_doc WHERE space_key = :k AND vec_doc_id IS NOT NULL", k=key)}
+    await _drop_docs(conn, key)
+    await _run(conn, "UPDATE di_space SET llm_extract = 0 WHERE space_key = :k", k=key)
+    return links
+
+
+async def _drop_docs(conn, key: str) -> None:
+    for table in ("di_revision", "di_doc", "di_prov"):
+        await _run(conn, f"DELETE FROM {table} WHERE space_key = :k", k=key)
 
 
 # ── 문서와 조문 ──────────────────────────────────────────────────────────────
@@ -670,7 +684,7 @@ async def read_snapshot(conn, key: str) -> M.Snapshot:
     b = M.Builder(key, await read_cfg(conn, key))
     loose = await _rows(conn, "SELECT doc_code, version_label FROM di_doc WHERE space_key = :s AND aligned = 0 ORDER BY 1, 2", s=key)
     if loose:
-        raise StoreError(f"개정판 비교를 마치지 않은 문서가 있습니다 — 먼저 비교 결과를 저장해야 합니다: {', '.join(f'{c} {v}' for c, v in loose)}")
+        raise StoreError(f"버전 비교가 완료되지 않은 문서가 있습니다 — {', '.join(f'{c} {v}' for c, v in loose)}")
     by_doc = "JOIN di_doc d ON d.doc_id = {} AND d.space_key = :s"
     ids: dict[tuple[str, str], dict[str, str]] = {}
     for code, version, addr, name in await _rows(
@@ -738,15 +752,16 @@ class GraphRow:
     built_at: str                # UTC, ISO 8601
     running_for: int | None      # BUILDING 이면 시작한 뒤 흐른 시간(초)
     llm: bool = False            # LLM 으로 추출한 것이 들어 있다
+    scn: int = 0                 # 이 줄이 마지막으로 바뀐 때(SCN) — 테이블을 고치는 쪽은 이 줄부터 고친다(`touch`). 같으면 테이블도 그대로다
 
 
 async def graph_row(conn, key: str) -> GraphRow:
     rows = await _rows(conn, "SELECT space_key, graph_prefix, label, graph_status, graph_note, onto_version, TO_CHAR(graph_built_at, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), "
-                             "ROUND((CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - CAST(graph_started_at AS DATE)) * 86400), llm_extract FROM di_space WHERE space_key = :k", k=key)
+                             "ROUND((CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - CAST(graph_started_at AS DATE)) * 86400), llm_extract, ORA_ROWSCN FROM di_space WHERE space_key = :k", k=key)
     if not rows:
-        raise StoreError(f"없는 문서 세트입니다: {key}")
-    k, prefix, label, status, note, onto, built, secs, llm = rows[0]
-    return GraphRow(k, prefix, label, status, note or "", onto or "", built or "", int(secs) if status == "BUILDING" and secs is not None else None, bool(llm))
+        raise StoreError(f"문서 세트를 찾을 수 없습니다: {key}")
+    k, prefix, label, status, note, onto, built, secs, llm, scn = rows[0]
+    return GraphRow(k, prefix, label, status, note or "", onto or "", built or "", int(secs) if status == "BUILDING" and secs is not None else None, bool(llm), int(scn or 0))
 
 
 async def claim_graph(conn, key: str, stale_after_s: int, force: bool = False) -> GraphRow:
@@ -756,15 +771,16 @@ async def claim_graph(conn, key: str, stale_after_s: int, force: bool = False) -
                             "AND (graph_status <> 'BUILDING' OR :f = 1 OR graph_started_at IS NULL OR graph_started_at < SYS_EXTRACT_UTC(SYSTIMESTAMP) - NUMTODSINTERVAL(:n, 'SECOND'))",
                       k=key, f=int(force), n=stale_after_s):
         await conn.rollback()
-        raise StoreError(f"{row.label} 의 그래프를 지금 만드는 중입니다({row.running_for or 0}초째). 끊긴 것이 확실하면 강제로 다시 시작할 수 있습니다.")
+        raise StoreError(f"RDF 그래프 동기화가 이미 진행 중입니다({row.running_for or 0}초 경과) — {row.label}")
     await conn.commit()
     return row
 
 
-async def save_graph(conn, key: str, snap: M.Snapshot, mapped: M.Mapped, edges: list, onto_version: str, note: str) -> str:
+async def save_graph(conn, key: str, snap: M.Snapshot, mapped: M.Mapped, edges: list, onto_version: str, note: str, *, same: bool = False) -> str:
     """그래프를 다 만든 뒤의 기록 — 한 단계 관계, 버전마다의 자리(graph_role), 상태. → READY 또는 STALE. 커밋은 부르는 쪽이 한다.
 
     문서 세트의 줄을 잠그고 테이블을 다시 읽는다: 만드는 사이에 바뀌었으면(다른 문서를 올렸다) 그래프는 이미 낡은 것이다.
+    same = 그래프에서 바뀐 것이 없다. 만든 때를 그대로 둔다 — 저장해 둔 분석과 개정안이 이 그래프의 것인지를 그 때로 가린다.
     """
     await _rows(conn, "SELECT space_key FROM di_space WHERE space_key = :k FOR UPDATE", k=key)
     try:
@@ -776,8 +792,8 @@ async def save_graph(conn, key: str, snap: M.Snapshot, mapped: M.Mapped, edges: 
                 [{"k": key, "s": e.src, "r": e.rel, "d": e.dst, "o": e.origin, "v": int(e.via_llm), "u": e.rule or None} for e in edges])
     await _many(conn, "UPDATE di_doc SET graph_role = :r WHERE space_key = :k AND doc_code = :c AND version_label = :v",
                 [{"k": key, "c": c, "v": v, "r": role} for (c, v), role in mapped.roles(snap).items()])
-    await _run(conn, "UPDATE di_space SET graph_status = :st, onto_version = :ov, graph_built_at = SYS_EXTRACT_UTC(SYSTIMESTAMP), graph_started_at = NULL, graph_note = :note "
-                     "WHERE space_key = :k", st=status, ov=onto_version, note=note[:NOTE_MAX] or None, k=key)
+    await _run(conn, "UPDATE di_space SET graph_status = :st, onto_version = :ov, graph_built_at = CASE WHEN :same = 1 AND graph_built_at IS NOT NULL THEN graph_built_at ELSE SYS_EXTRACT_UTC(SYSTIMESTAMP) END, "
+                     "graph_started_at = NULL, graph_note = :note WHERE space_key = :k", st=status, ov=onto_version, same=int(same), note=note[:NOTE_MAX] or None, k=key)
     return status
 
 

@@ -170,6 +170,8 @@ async def _snapshot() -> dict:
             await conn.close()
         snap["one_change"] = await _ask(Q.for_change(Q.QUERIES["impact"], SP.iri("c5")))
         snap["impact_of"] = await _ask(Q.impact_of(SP.iri("XS_a12_p3")))
+        snap["two_changes"] = await _ask(Q.for_change(Q.QUERIES["impact"], f"{SP.iri('c5')} {SP.iri('c14')}"))
+        snap["value_after"] = await _ask(Q.value_after(f"{SP.iri('c5')} {SP.iri('c14')}").sparql)
         snap["broken"] = await _ask("SELECT ?x WHERE { ?x :partOf }")
         # 만들다 끊겨 묶음이 없는 채로 남았다고 하고 마무리한다 — 추론은 그대로 두고 묶음과 통계만 한다
         conn = await connect_standalone(call_timeout_ms=300_000)
@@ -347,7 +349,7 @@ class TestBuild:
     def test_syncing_picks_the_cheapest_way(self, di):
         """동기화는 그래프에 든 사실을 읽어 원하는 사실과 비교한다 — 넣은 글이 그대로 읽혀야 비교가 된다. 더하기는 `tests/test_di_sync.py` 가 본다."""
         assert di["read_back"]
-        assert di["built"]["how"] == "build" and "만들다 말았다" in di["built"]["why"]
+        assert di["built"]["how"] == "build" and "생성 중단" in di["built"]["why"]
         assert (di["sync_same"]["how"], di["sync_same"]["steps"], di["sync_same"]["ready"]) == ("none", [], True)
         assert (di["chg_one"]["how"], di["chg_one"]["replaced"]) == ("replace", ["CHG"])
         assert di["finished"]["how"] == "finish"                                # 추론은 끝났는데 묶음이 없었다
@@ -361,7 +363,7 @@ class TestBuild:
         assert half["inferred"]["status"] == "VALID" and not half["ready"] and not half["collection"]["exists"]
         assert {g["layer"] for g in half["graphs"] if g["exists"]} == {"ONTO", "STR", "REL", "LLM"}
         assert _layer_counts(half)["ONTO"] == len(O.tbox()) and _layer_counts(half)["STR"] == 0
-        assert "다 있지 않습니다" in di["half_finish"]
+        assert "일부 그래프가 없어" in di["half_finish"]
 
     def test_every_answer_shows_up_in_the_sample(self, di):
         """설계 2절의 답마다 질의가 돌고, 표본에서 한 줄 이상 나온다."""
@@ -370,7 +372,7 @@ class TestBuild:
             assert di["q"][key], key
 
     def test_a_broken_query_is_reported(self, di):
-        assert isinstance(di["broken"], str) and di["broken"].startswith("질의가 실패했습니다")
+        assert isinstance(di["broken"], str) and di["broken"].startswith("SPARQL 실행 오류")
 
 
 # ── 답 1: 여러 단계 영향 ─────────────────────────────────────────────────────
@@ -449,6 +451,12 @@ class TestImpact:
         internal = _internal(di)
         assert _by_change(P.internal_rows(di["one_change"], internal)) == {"c5": IMPACT["c5"]}
         assert {_n(x) for (x,) in P.internal_rows(di["impact_of"], internal, at=0)} == IMPACT["c14"]
+        assert _by_change(P.internal_rows(di["two_changes"], internal)) == {"c5": IMPACT["c5"], "c14": IMPACT["c14"]}      # 세 방식 비교의 과정이 개정 조항 하나로 좁혀 묻는다
+
+    def test_the_value_after_the_revision(self, di):
+        """개정 후 기준 수치 — DB 의 답이 파이썬으로 옮긴 것과 같다(개정안의 셈과 같다는 것은 그쪽에서 `tests/test_di_live.py` 가 본다)."""
+        want = [r for r in di_infer.Graph(di_sample.build(SP.key)).rows("value_after") if _n(r[0]) in ("c5", "c14")]
+        assert sorted(di["value_after"]) == want and {(_n(r[1]), r[2], r[6]) for r in want} >= {("G03_a7_p1", "3", "7"), ("M02_n12-1", "5", "7")}
 
     def test_paths_longer_than_ten_steps_are_followed(self, di):
         """깊이 옵션(`ALL_MAX_PP_DEPTH(0)`)이 빠지거나 꺼지면 경로 질의는 열 걸음에서 말없이 잘린다 — 열두 걸음짜리 사슬로 지킨다."""
@@ -648,13 +656,13 @@ class TestAnswers:
         raw = di["q"]["value_check"]                                                  # 요건이 받는 요건 전부 — 매뉴얼이 지침의 요건을 받는 줄도 온다
         assert ("d:ir_sched", "d:ir_review") in {(r[0], r[3]) for r in raw} and len(P.external_rows(raw, internal, at=8)) < len(raw)
         now = {_n(r[0]): (r[1], r[4], r[7]) for r in P.external_rows(raw, internal, at=8)}      # 외부 문서에 적힌 요건까지 따라간 것만
-        assert now == {"ir_review": ("3", "3", "맞음"), "ir_copy": ("3", "3", "맞음"), "ir_sched": ("5", "3", "더 엄격(유지 가능)"),
-                       "ir_keep": ("10", "5", "더 엄격(유지 가능)"), "ir_keep2": ("3", "5", "고쳐야 함"), "ir_keep_e": ("5", "5", "맞음"),
-                       "ir_report": ("5", "10", "단위가 달라 사람 확인")}
+        assert now == {"ir_review": ("3", "3", "기준 충족"), "ir_copy": ("3", "3", "기준 충족"), "ir_sched": ("5", "3", "강화 기준"),
+                       "ir_keep": ("10", "5", "강화 기준"), "ir_keep2": ("3", "5", "기준 미달"), "ir_keep_e": ("5", "5", "기준 충족"),
+                       "ir_report": ("5", "10", "단위 상이")}
         after = {(_n(r[0]), _n(r[1])): (_n(r[2]), r[3], r[6], r[9]) for r in di["q"]["value_impact"]}
-        assert after == {("c5", "ir_review"): ("G03_a7_p1", "3", "7", "고쳐야 함"), ("c5", "ir_copy"): ("G03_a7_p1", "3", "7", "고쳐야 함"),
-                         ("c5", "ir_sched"): ("M02_n12-1", "5", "7", "고쳐야 함"),
-                         ("c14", "ir_keep"): ("G03_a9_p1", "10", "7", "더 엄격(유지 가능)"), ("c14", "ir_keep2"): ("M02_n20-1", "3", "7", "고쳐야 함")}
+        assert after == {("c5", "ir_review"): ("G03_a7_p1", "3", "7", "기준 미달"), ("c5", "ir_copy"): ("G03_a7_p1", "3", "7", "현행화 필요"),
+                         ("c5", "ir_sched"): ("M02_n12-1", "5", "7", "기준 미달"),
+                         ("c14", "ir_keep"): ("G03_a9_p1", "10", "7", "강화 기준"), ("c14", "ir_keep2"): ("M02_n20-1", "3", "7", "기준 미달")}
         assert di["q"]["deferred"] == [("d:c14", "d:ir_def", "d:R01_a31_p2", "d:er_keep")]
         # 내부 불일치는 같은 종류의 요건끼리만 — 지침의 신청 기한(3)과 매뉴얼의 심의 기간(5)은 같은 종류라 나오고,
         # 옮겨 적은 협회의 통보 기한(3)은 같은 외부 요건을 받지만 종류가 달라 매뉴얼의 5 와 견주지 않는다
@@ -749,7 +757,7 @@ class TestLayers:
         internal = _internal(di)
         assert _layer_counts(one)["CHG"] == 13 and one["inferred"] == di["built"]["inferred"] and one["ready"]
         assert _by_change(P.internal_rows(di["chg_one_impact"], internal)) == {"c5": IMPACT["c5"]}
-        assert {(_n(r[1]), r[9]) for r in di["chg_one_value"]} == {("ir_review", "고쳐야 함"), ("ir_sched", "고쳐야 함"), ("ir_copy", "고쳐야 함")}
+        assert {(_n(r[1]), r[9]) for r in di["chg_one_value"]} == {("ir_review", "기준 미달"), ("ir_sched", "기준 미달"), ("ir_copy", "현행화 필요")}
         assert _layer_counts(back) == _layer_counts(di["built"]) and back["inferred"] == di["built"]["inferred"]
         assert _by_change(P.internal_rows(di["chg_back_impact"], internal)) == IMPACT
 
@@ -777,7 +785,7 @@ class TestLayers:
         running, status_then = di["seen_running"]
         assert running is True and status_then != "VALID"
         waited = [s for s in di["finish_meanwhile"]["steps"] if s["key"] == "infer"]
-        assert len(waited) == 1 and waited[0]["status"] == "done" and "기다렸다" in waited[0]["label"]
+        assert len(waited) == 1 and waited[0]["status"] == "done" and "추론 대기 완료" in waited[0]["label"]
         assert _keys(di["finish_meanwhile"]) == ["infer", "stats"] and di["finish_meanwhile"]["ready"]      # 지우지도, 추론을 또 부르지도 않았다
 
     def test_a_cancelled_inference_is_dropped_and_done_again(self, di):

@@ -142,11 +142,13 @@ class Graph:
     @staticmethod
     def _verdict(iv: str, iu: str, ev: str, eu: str, way: str) -> str:
         if iu != eu:
-            return "단위가 달라 사람 확인"
+            return "단위 상이"
         a, b = float(iv), float(ev)
-        if way == ":AtLeast" and a < b or way == ":AtMost" and a > b or way == ":Exactly" and a != b:
-            return "고쳐야 함"
-        return "맞음" if a == b else "더 엄격(유지 가능)"
+        if way == ":Exactly" and a != b:
+            return "현행화 필요"
+        if way == ":AtLeast" and a < b or way == ":AtMost" and a > b:
+            return "기준 미달"
+        return "기준 충족" if a == b else "강화 기준"
 
     # ── 질의 ── (이름은 `di_queries.QUERIES` 의 키 앞에 밑줄)
     def _impact(self):
@@ -194,6 +196,23 @@ class Graph:
         return [(c, ir, x, val[ir], unit[ir], er, new[c], unit[er], way[ir], self._verdict(val[ir], unit[ir], new[c], unit[er], way[ir]))
                 for c, er in self.all["affectsRequirement"] if c in new and er in unit for ir, e in got if e == er and ir in val and ir in unit and ir in way
                 for i, x in self.all["statedIn"] if i == ir]
+
+    def _value_after(self):
+        """`di_queries.value_after` — 외부의 기한 + 같은 조의 다른 기한으로 잡아 둔 값은 같은 셈으로 다시 계산한다."""
+        a = self.all
+        val, unit, at, kind = self._of("paramValue"), self._of("paramUnit"), self._of("statedIn"), self._of("paramKind")
+        old, new, up, got = self._of("oldValue"), self._of("newValue"), self._of("partOf"), self._received()
+        out = []
+        for c, er in a["affectsRequirement"]:
+            if c not in new or c not in old:
+                continue
+            for base in {b for b, e in a["implementsRequirement"] if e == er and unit.get(b) == unit[er] and b in val}:
+                more = [val[q] for q, x in at.items() if up.get(x) and up.get(x) == up.get(at[base]) and kind.get(q) == ":Deadline" and unit.get(q) == unit[er]
+                        and float(val[base]) == float(old[c]) + float(val[q]) and (q, er) not in a["implementsRequirement"]]
+                for ir in {base, *(x for x, y in got if y == base)}:
+                    if unit.get(ir) == unit[er] and ir in val:
+                        out += [(c, at[ir], val[ir], old[c], new[c], r, f"{float(new[c]) + float(r or 0):g}", unit[er]) for r in (more or [""])]
+        return out
 
     def _deferred(self):
         return [(c, ir, x, er) for c, er in self.all["affectsRequirement"] for ir, e in self.all["defersTo"] if e == er for i, x in self.all["statedIn"] if i == ir]
@@ -331,7 +350,9 @@ def _doc(b: B.Book, d, *, first: bool) -> None:
                 b.terms.setdefault(f"d:{m.name}", B.Term(f"d:{m.name}", m.shown, node))
                 for x in (*m.adopts, *m.using):
                     b.term_rels[(f"d:{m.name}", f"d:{x}")] = B.Proof()
+                b.adopts.update((f"d:{m.name}", f"d:{x}") for x in m.adopts)
                 for x in m.covered:
                     b.term_rels[(f"d:{x}", f"d:{m.name}")] = B.Proof("LLM")
+                    b.adopts.add((f"d:{x}", f"d:{m.name}"))
             elif m.kind == "term":
                 b.uses[(node, f"d:{m.name}")] = B.Proof()

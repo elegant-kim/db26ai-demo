@@ -180,7 +180,7 @@ class TestLayers:
 
     def test_the_rule_wins_when_both_found_it(self):
         m = M.to_facts(add_ref(pair(), "G", "a2", M.Ref("basedOn", "K", "a3_p1", "LLM")))
-        assert not m.facts.counts()["LLM"] and m.skipped["규칙이 이미 추출한 것을 LLM 도 읽은 관계"] == 1
+        assert not m.facts.counts()["LLM"] and m.skipped["규칙 추출과 중복된 LLM 추출 관계"] == 1
         assert not G.overlaps(m.facts.layers())
 
     def test_a_duty_read_by_the_llm_keeps_its_skeleton_in_the_llm_layer(self):
@@ -197,7 +197,7 @@ class TestLayers:
         add_ref(s, "G", "a1", M.Ref("hasTopic", "", "t_없다", "LLM"))
         m = M.to_facts(s)
         assert ("d:G_a1", ":responsibleRole", "d:R_a") in facts_of(m)["LLM"]
-        assert len(m.notes) == 1 and "사전에 없는" in m.notes[0]
+        assert len(m.notes) == 1 and "사전에 등록되지 않은" in m.notes[0]
 
     def test_owner_and_scope_of_a_document(self):
         cfg = {"org": {"U_a": {"label": "준법감시실"}}, "scope": {"sc_a": {"label": "펀드"}, "sc_b": {"label": "일임"}}}
@@ -295,12 +295,12 @@ class TestRevisions:
         s = snap(doc(OUT, "2026-01-01"), doc(OUT + "제4조(점검) 회사는 광고물을 점검하여야 한다.\n", "2026-06-01"),
                  doc("제1조(점검) 마케팅부는 기준 제4조에 따라 점검한다.\n", "2026-07-01", "G", "지침", "InternalGuideline"))
         m = M.to_facts(s)
-        assert len(m.notes) == 1 and "G_a1 → K_a4" in m.notes[0] and "뒤에 생긴" in m.notes[0]
+        assert len(m.notes) == 1 and "G_a1 → K_a4" in m.notes[0] and "이후 신설된" in m.notes[0]
 
     def test_no_comparison_stored(self):
         s = pair(OUT.replace("5년", "7년"))
         s.series["K"][1].revision = None
-        with pytest.raises(M.MappingError, match="비교한 결과가 없습니다"):
+        with pytest.raises(M.MappingError, match="버전 비교 결과가 없습니다"):
             M.to_facts(s)
 
 
@@ -309,14 +309,14 @@ class TestWhatStaysOut:
         s = pair()
         assert any(r.key == "a3_p2_i1" for r in s.series["K"][0].units["a3_p2"].refs)
         m = M.to_facts(s)
-        assert m.skipped == {"자기 윗단위나 아랫단위를 가리킨 인용": 1}
+        assert m.skipped == {"동일 조항 계층 내 인용": 1}
         assert not [t for t in facts_of(m)["REL"] if t[0] == "d:K_a3_p2" and t[2] == "d:K_a3_p2_i1"]
 
     def test_numbers_in_the_addendum(self):
         s = snap(doc(OUT + "부칙 <2026. 1. 1.>\n제1조(시행일) 이 기준은 공포 후 3개월 이내에 시행한다.\n", "2026-01-01"))
         assert [q for q in s.series["K"][0].reqs.values() if q.unit.startswith("ad")]
         m = M.to_facts(s)
-        assert m.skipped["부칙의 숫자"] == 1 and not [t for t in facts_of(m)["REL"] if t[0].startswith("d:K_ad") and t[1] == ":statedIn"]
+        assert m.skipped["부칙의 수치"] == 1 and not [t for t in facts_of(m)["REL"] if t[0].startswith("d:K_ad") and t[1] == ":statedIn"]
 
     def test_a_date_that_is_not_a_date(self):
         s = pair(OUT.replace("5년", "7년"))
@@ -327,7 +327,7 @@ class TestWhatStaysOut:
     def test_values_outside_the_vocabulary_are_refused(self):
         s = pair()
         s.series["G"][0].reqs["a2_q1"] = replace(s.series["G"][0].reqs["a2_q1"], kind="Weekly")
-        with pytest.raises(M.MappingError, match="어휘에 없는"):
+        with pytest.raises(M.MappingError, match="정의되지 않은 값"):
             M.to_facts(s)
         with pytest.raises(M.MappingError, match="문서 코드"):
             M.to_facts(snap(doc(OUT, "2026-01-01", "k-1")))

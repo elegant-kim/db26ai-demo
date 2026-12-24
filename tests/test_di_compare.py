@@ -1,14 +1,15 @@
 """문서 변경 영향도 분석 — 세 방식 비교(`app/di_compare.py`), 벡터 검색과의 연결(`app/di_vector.py`), 정답표와의 비교(`app/di_compare_score.py`). DB 도 LLM 도 없이.
 
-지키는 것: ① 개정 조항마다 하나의 질문이 되고 세 방식이 같은 재료를 받는다 ② 「자연어 처리만」 에는 내규의 글이 새지 않고, 「벡터 검색 포함」 에는 찾은 조항의 글만 들어간다
-③ LLM 이 답하지 못한 것은 「없다」 가 아니라 오류다 ④ 온톨로지의 답은 영향 분석의 결과 그대로이고, 벡터 검색이 더 고른 것은 섞이지 않는다 ⑤ 조항 단위로 자른 조각이
-빠짐없이 제 조로 돌아온다 ⑥ 정답표로 세는 법.
+지키는 것: ① 개정 조항마다 하나의 질문이 되고 세 방식이 같은 재료를 받는다 ② 앞의 두 방식에는 쿼리가 가져온 조항의 글만 들어간다(자연어 처리만 = 만들어진 SQL 의
+결과, 벡터 검색 포함 = 유사도 상위) ③ SQL 이 실패했거나 LLM 이 답하지 못한 것은 「없다」 가 아니라 오류다 ④ 온톨로지의 답은 영향 분석의 결과 그대로이고, 벡터 검색이 더 고른
+것은 섞이지 않는다 ⑤ 방식마다의 과정(단계, 쿼리, 리턴 결과)이 남는다 ⑥ 조항 단위로 자른 청크가 빠짐없이 제 조로 돌아온다 ⑦ 정답표로 세는 법.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import re
+from dataclasses import asdict, replace
 from functools import cache
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from app import di_book as B
 from app import di_compare as C
 from app import di_compare_score as SC
 from app import di_impact as E
+from app import di_nlsql as N
 from app import di_prompts as P
 from app import di_vector as Z
 from app.di_diff import plain
@@ -53,7 +55,7 @@ def card(node: str = "XB_a2-10") -> C.Card:
 
 def number(prompt: str, name: str) -> str:
     """질문에서 그 조에 붙은 번호."""
-    return re.search(rf"\[(A\d+)\] [^\n]*{re.escape(name)}", prompt).group(1)
+    return re.search(rf"^\[(A\d+)\] [^\n]*{re.escape(name)}$", prompt, re.M).group(1)
 
 
 class LLM:
@@ -85,6 +87,30 @@ def finder(*rankings, then=None):
     return find
 
 
+SQL = "SELECT c.CLAUSE_ID, d.TITLE, c.MARKER, c.BODY FROM DI_CLAUSE c JOIN DI_DOC d ON d.DOC_ID = c.DOC_ID WHERE c.BODY LIKE '%영업일%' OR c.TITLE LIKE '%긴급%'"
+
+
+class Sql:
+    """정해 둔 조항을 돌려주는 SQL 도구. then = 연관 조항을 찾는 SQL 이 돌려줄 조항(없으면 같은 것), failed = 실행이 차례로 낼 오류(다 쓰면 성공한다), made = 만들 때 낼 오류."""
+    space = "sample"
+
+    def __init__(self, *nodes, then=None, failed=(), made=None):
+        self.nodes, self.then, self.failed, self.made, self.asked, self.ran = nodes, nodes if then is None else then, list(failed), made, [], []
+
+    async def make(self, prompt):
+        self.asked.append(prompt)
+        if self.made:
+            raise N.SqlError(self.made)
+        return SQL
+
+    async def run(self, sql):
+        self.ran.append(sql)
+        if self.failed and (e := self.failed.pop(0)):
+            raise N.SqlError(e)
+        rows = [f"d:{n}" if n else "" for n in (self.then if self.asked[-1].startswith(P.COMPARE_SQL_NEXT) else self.nodes)]
+        return N.Rows(["CLAUSE_ID", "TITLE", "MARKER", "BODY"], [(i, "", "", "") for i, _ in enumerate(rows)], rows)
+
+
 # ── ① 묻는 단위 ──────────────────────────────────────────────────────────────
 class TestCards:
     def test_one_question_for_each_revised_external_article(self):
@@ -107,41 +133,152 @@ class TestCards:
 
 # ── ② 자연어 처리만 ──────────────────────────────────────────────────────────
 class TestNlp:
-    def test_only_the_titles_of_the_rules_are_shown(self):
-        llm = LLM(lambda p: {"items": []})
-        got = asyncio.run(C.nlp(card(), book(), llm.ask))
-        [prompt] = llm.asked
-        tops = Z.tops_of(book())
-        assert len(re.findall(r"\[A\d+\]", prompt)) >= len(tops) and all(u.title in prompt for u in tops)
-        said = card().text
-        leaked = [t for u in tops for x in book().body(u.node) if len(t := plain(x.text)) > 20 and t in prompt and t not in said]
-        assert not leaked
-        assert (got.picks, got.calls, got.error) == ([], 1, "")
+    def test_select_ai_gets_the_question_and_what_the_tables_hold(self):
+        sql = Sql("G03_a7_p1")
+        asyncio.run(C.nlp(card(), book(), LLM(lambda p: {"items": []}).ask, sql, question="심사 신청은 며칠 전까지 해야 하나?"))
+        [prompt] = sql.asked
+        assert card().text in prompt and "심사 신청은 며칠 전까지 해야 하나?" in prompt and "SPACE_KEY 는 'sample'" in prompt
+        said, tops = card().text, Z.tops_of(book())
+        assert not [t for u in tops for x in book().body(u.node) if len(t := plain(x.text)) > 20 and t in prompt and t not in said]      # 내규의 글은 새지 않는다
 
-    def test_the_answer_is_read_by_number(self):
+    def test_only_what_the_sql_returned_is_read(self):
         def choose(p):
             a, b = number(p, "제7조(심사 신청)"), number(p, "제11조(긴급 광고의 특례)")
             return {"items": [{"id": b, "action": "check", "why": "특례"}, {"id": f"[{a}]", "action": "fix", "why": "기한", "change": "7영업일로"}, {"id": a, "action": "check"},
-                              {"id": "A999", "action": "fix"}, {"id": number(p, "제5조(심의 대상)"), "action": "keep"}]}
-        got = asyncio.run(C.nlp(card(), book(), LLM(choose).ask))
-        assert [(p.node, p.action, p.change) for p in got.picks] == [("d:G03_a7", "fix", "7영업일로"), ("d:G03_a11", "check", "")]      # 고칠 것부터, 모르는 번호와 모르는 조치는 버린다
+                              {"id": "A9999", "action": "fix"}, {"id": "여비 규정 제3조", "action": "fix"}, {"id": b, "action": "keep"}], "answer": f"{a}의 신청 기한을 고친다."}
+        llm = LLM(choose)
+        got = asyncio.run(C.nlp(card(), book(), llm.ask, Sql("G03_a11", "G03_a7_p1", "G03_a7", "R01_ad1", then=())))
+        assert [(p.node, p.action, p.change) for p in got.picks] == [("d:G03_a7", "fix", "7영업일로"), ("d:G03_a11", "check", "")]      # 고칠 것부터, 모르는 조항과 모르는 조치는 버린다
+        [prompt] = llm.asked
+        body = prompt.split("[회사의 내규 조항]")[1]
+        assert len(re.findall(r"^\[A\d+\]", body, re.M)) == 2 and "5영업일" not in body and "3영업일 전까지" in body                      # 리턴된 조의 글만, 전부
+        assert [(f.node, f.rows, f.rank, f.given) for f in got.found] == [("d:G03_a7", 2, 0, True), ("d:G03_a11", 1, 0, True)]           # 조 단위로 모은다 — 부칙은 빼고, 순위는 없다
+        assert "영업일" in got.found[0].terms and "긴급" in got.found[1].terms
+        assert (got.calls, got.error, got.text) == (3, "", "「투자광고 심의 지침」 제7조의 신청 기한을 고친다.")
+
+    @staticmethod
+    def _follow(answer):
+        """제7조를 고친다고 고른 뒤, 연관 조항의 판정에는 answer 를 준다."""
+        def choose(p):
+            if p.startswith(P.COMPARE_NEXT):
+                return answer(p) if callable(answer) else answer
+            return {"items": [{"id": number(p, "제7조(심사 신청)"), "action": "fix", "why": "기한", "change": "9영업일 전까지"}, {"id": number(p, "제11조(긴급 광고의 특례)"), "action": "check"}]}
+        return LLM(choose)
+
+    def test_what_depends_on_the_article_to_fix_is_asked_with_one_more_sql(self):
+        """개정된 글의 낱말이 없는 조항은 첫 SQL 에 걸리지 않는다 — 개정 대상을 인용한 조항을 SQL 로 한 번 더 찾는다. 벡터 방식의 「한 번 더 검색」 과 같은 자리, 같은 질문이다."""
+        llm = self._follow(lambda p: {"items": [{"id": number(p, "12. 광고 일정 수립"), "why": "제7조의 기한을 따른다"}, {"id": number(p, "제11조(긴급 광고의 특례)"), "why": "특례"}]})
+        sql, told = Sql("G03_a7_p1", "G03_a11", then=("G03_a7", "G03_a11", "M02_n12-1", "M02_n15")), []
+        got = asyncio.run(C.nlp(card(), book(), llm.ask, sql, tell=told.append))
+        assert [(p.node, p.action, p.via) for p in got.picks] == [("d:G03_a7", "fix", ""), ("d:G03_a11", "check", ""), ("d:M02_n12", "check", "d:G03_a7")]      # 이미 고른 것은 그대로
+        [_, follow] = sql.asked
+        assert "9영업일 전까지" in follow and "[고칠 조항]\n투자광고 심의 지침 제7조(심사 신청)" in follow and card().text not in follow
+        [_, prompt] = llm.asked
+        listed = prompt.split("[다른 내규 조항]")[1]
+        assert "제7조(심사 신청)" not in listed and "12. 광고 일정 수립" in listed and "제11조(긴급 광고의 특례)" in listed      # 고칠 조항 자신은 다시 묻지 않는다
+        assert [(s["key"], s["label"]) for s in got.steps[3:]] == [("next_make", "연관 조항 SQL 생성"), ("next_run", "연관 조항 조회")] and all(s["how"] for s in got.steps)
+        assert got.steps[-1]["detail"] == "4건 리턴, 조 단위 3건, 연동 확인 1건 추가" and got.steps[-1]["result"]["count"] == 4
+        assert (got.calls, got.error) == (4, "") and [f.node for f in got.found] == ["d:G03_a7", "d:G03_a11", "d:M02_n12", "d:M02_n15"]
+        assert [(t["key"], t["status"]) for t in told[6:]] == [("next_make", "running"), ("next_make", "done"), ("next_run", "running"), ("next_run", "done")]
+        assert [(p["name"], p["action"]) for p in told[5]["picks"]] == [("「투자광고 심의 지침」 제7조", "fix"), ("「투자광고 심의 지침」 제11조", "check")]      # 첫 판정은 끝나는 대로 알린다
+
+    def test_what_was_chosen_stays_when_the_second_sql_fails(self):
+        got = asyncio.run(C.nlp(card(), book(), self._follow({"items": []}).ask, Sql("G03_a7", "G03_a11", failed=[None, *["ORA-00904: 없는 열"] * C.TRIES])))
+        assert [p.node for p in got.picks] == ["d:G03_a7", "d:G03_a11"] and "ORA-00904" in got.error
+        got = asyncio.run(C.nlp(card(), book(), self._follow(RuntimeError("ORA-20429: 할당량")).ask, Sql("G03_a7", "G03_a11")))
+        assert [p.node for p in got.picks] == ["d:G03_a7", "d:G03_a11"] and "개정 대상 1개 조 가운데 1개" in got.error
+
+    def test_the_process_is_kept(self):
+        told = []
+        got = asyncio.run(C.nlp(card(), book(), LLM(lambda p: {"items": []}).ask, Sql("G03_a7_p1"), tell=told.append))
+        assert [(s["key"], s["label"]) for s in got.steps] == [("make", "SQL 생성"), ("run", "SQL 실행"), ("pick", "LLM 판정")] and all(s["how"] for s in got.steps)
+        assert got.steps[0]["query"] == {"lang": "sql", "text": SQL} and got.steps[0]["terms"] == ["영업일", "긴급"]
+        [row] = got.steps[1]["result"]["rows"]
+        assert (row["node"], row["terms"]) == ("d:G03_a7_p1", ["영업일"]) and got.steps[1]["result"]["count"] == 1
+        assert [(t["key"], t["status"]) for t in told] == [("make", "running"), ("make", "done"), ("run", "running"), ("run", "done"), ("pick", "running"), ("pick", "done")]
+
+    def test_a_statement_that_fails_is_made_once_more(self):
+        sql, llm = Sql("G03_a7", failed=["ORA-00904: 없는 열"]), LLM(lambda p: {"items": []})
+        got = asyncio.run(C.nlp(card(), book(), llm.ask, sql))
+        assert not got.error and got.calls == 3 and len(sql.asked) == 2 and "ORA-00904" in got.steps[1]["detail"]
+        for broken in (Sql("G03_a7", failed=["ORA-00904: 없는 열"] * C.TRIES), Sql(made="HTTP 429")):
+            got = asyncio.run(C.nlp(card(), book(), llm.ask, broken))
+            assert "SQL 실행 실패" in got.error and not got.picks and got.calls == C.TRIES
+            assert [s["key"] for s in got.steps if s.get("failed")] == ["run"] * C.TRIES + ["stop"]      # 화면이 완료 표시를 붙이지 않는다
+
+    def test_nothing_returned_is_said_without_asking_the_llm(self):
+        llm = LLM(lambda p: {"items": []})
+        got = asyncio.run(C.nlp(card(), book(), llm.ask, Sql("", "R01_ad1")))
+        assert (got.text, got.error, llm.asked) == ("조회된 내규 조항이 없습니다.", "", [])
 
     def test_what_the_llm_wrote_is_made_readable(self):
-        """질문에서 붙인 번호와 이상한 줄표가 글에 섞여 온다 — 조항의 이름과 보통 글자로 바꾼다."""
+        """질문에서 붙인 번호와 이상한 줄표가 글에 섞여 온다 — 조항의 이름과 보통 글자로 바꾸고, 뒤의 조사는 이름의 받침에 맞춘다."""
         def choose(p):
             a, b, m = number(p, "제7조(심사 신청)"), number(p, "제11조(긴급 광고의 특례)"), number(p, "12. 광고 일정 수립")
-            return {"items": [{"id": a, "action": "fix", "why": f"{b}가 {a}를 따른다. A4 용지에 적는다", "change": f"{m}‑12.1 과 [{m}] 의 7\u202f영업일, 제2‑10조. A999 는 그대로"},
-                              {"id": m, "action": "check", "why": f"{m} 12.1 은 {a}①과 같다", "change": f"{m} 12. 광고 일정 수립의 글과 {b} 제11조(긴급 광고의 특례)"}]}
-        got = {p.node: p for p in asyncio.run(C.nlp(card(), book(), LLM(choose).ask)).picks}
+            return {"items": [{"id": a, "action": "fix", "why": f"{b}이 {a}을 따른다. A4 용지에 적는다", "change": f"{m}\u201112.1 과 [{m}] 의 7\u202f영업일, 제2\u201110조. A9999 는 그대로"},
+                              {"id": m, "action": "check", "why": f"{m} 12.1 은 {a}①과 같다", "change": f"{m} 12. 광고 일정 수립의 글과 {b} 제11조(긴급 광고의 특례)"}],
+                    "answer": f"{m}은 고치고 {a}은 그대로 둔다"}
+        out = asyncio.run(C.nlp(card(), book(), LLM(choose).ask, Sql("G03_a7", "G03_a11", "M02_n12")))
+        got = {p.node: p for p in out.picks}
         assert got["d:G03_a7"].why == "제11조가 제7조를 따른다. A4 용지에 적는다"      # 종이 크기는 번호가 아니다
-        assert got["d:G03_a7"].change == "「마케팅 업무 매뉴얼」 12.1 과 「마케팅 업무 매뉴얼」 「12. 광고 일정 수립」 의 7 영업일, 제2-10조. A999 는 그대로"
-        assert got["d:M02_n12"].why == "12.1 은 「투자광고 심의 지침」 제7조①과 같다"
+        assert got["d:G03_a7"].change == "「마케팅 업무 매뉴얼」 12.1 과 「마케팅 업무 매뉴얼」 「12. 광고 일정 수립」 의 7 영업일, 제2-10조. A9999 는 그대로"
+        assert got["d:M02_n12"].why == "12.1 은 「투자광고 심의 지침」 제7조제1항과 같다"
         assert got["d:M02_n12"].change == "12. 광고 일정 수립의 글과 제11조(긴급 광고의 특례)"             # 이름이 바로 뒤에 또 적혀 있으면 번호만 걷는다
+        assert out.text == "「마케팅 업무 매뉴얼」 「12. 광고 일정 수립」은 고치고 「투자광고 심의 지침」 제7조는 그대로 둔다"
+
+    @pytest.mark.parametrize("said, want", [
+        ("{a}(투자광고 심의 지침 제7조)를 고친다", "제7조를 고친다"), ("{a}(투자광고 심의 지침 제7조(심사 신청))을 고친다", "제7조를 고친다"), ("{a}(심사 신청) 조항의 기한", "제7조(심사 신청) 조항의 기한"),
+        ("{a}(심사 신청)을 고친다", "제7조(심사 신청)를 고친다"), ("‘투자광고 심의 지침 제7조’({a})를 따른다", "‘투자광고 심의 지침 제7조’를 따른다"), ("심사 신청({a})을 따른다", "심사 신청을 따른다"),
+        ("{a}-②는 남긴다", "제7조제2항은 남긴다"), ("{a}(신청 기한이 짧다)를 본다", "제7조(신청 기한이 짧다)를 본다"), ("{m}(마케팅 업무 매뉴얼 12. 광고 일정 수립)을 본다", "「마케팅 업무 매뉴얼」 「12. 광고 일정 수립」을 본다"),
+        ("{m}(광고 일정 수립)을 본다", "「마케팅 업무 매뉴얼」 「12. 광고 일정 수립」을 본다"), ("{m} 12.1을 고친다", "「마케팅 업무 매뉴얼」 12.1을 고친다"), ("{a} 투자광고 심의 지침 제7조(심사 신청)를 고친다", "투자광고 심의 지침 제7조(심사 신청)를 고친다")])
+    def test_a_name_beside_the_number_is_said_once(self, said, want):
+        names = C.Names(book())
+        assert names.read(said.format(a=names.code["d:G03_a7"], m=names.code["d:M02_n12"]), "d:G03_a11") == want
+
+    def test_our_number_written_as_an_article_number_is_undone(self):
+        """회귀 가드(2026-12-24): [A24] 를 붙였더니 「제24조(광고물의 점검)」 로 옮겨 적은 답이 왔다 — 그 조는 제17조다. 번호를 어느 글에도 없는 큰 수로 붙이고, 그렇게 적은 것을 되돌린다."""
+        names = C.Names(book())
+        n = names.code["d:G03_a7"][1:]
+        assert int(n) > 900 and not any(f"제{n}조" in x.text for x in book().units.values())
+        assert names.read(f"제{n}조(심사 신청)을 고친다", "d:G03_a11") == "제7조(심사 신청)를 고친다"
+        assert names.read("제2-44조와 제11조는 그대로 둔다") == "제2-44조와 제11조는 그대로 둔다"
+        assert names.find(f"투자광고 심의 지침 제{n}조(심사 신청)") == "d:G03_a7"
+
+    def test_the_numbers_stay_clear_of_what_the_texts_cite(self):
+        b = I.book(corpus())
+        k = next(iter(b.units))
+        b.units[k] = replace(b.units[k], text="상법 제905조와 제1002조에 따른다")
+        assert min(C.Names(b).back) == 1101
+
+    @pytest.mark.parametrize("word, j, want", [("제7조", "을", "를"), ("제2항", "를", "을"), ("20.1", "가", "이"), ("5.2", "은", "는"), ("5.7", "으로", "로"), ("제3항", "로", "으로"), ("「12. 일정」", "는", "은"), ("ABC", "을", "을")])
+    def test_the_particle_follows_the_name(self, word, j, want):
+        assert C._josa(word, j) == want
+
+    @pytest.mark.parametrize("said", ["투자광고 심의 지침 제7조(심사 신청)", "「투자광고 심의 지침」 제7조(심사 신청)", "제7조(심사 신청)", "[투자광고 심의 지침 제7조 (심사 신청)]", "투자광고 심의 지침 제7조",
+                                      "투자광고 심의 지침 제7조제1항", "투자광고 심의 지침 제7조(심사 신청) 제2항", "투자광고 심의 지침 제24조(심사 신청)", "지침 제7조(심사 신청)"])
+    def test_a_name_written_a_little_differently_is_the_same_article(self, said):
+        """회귀 가드(2026-12-24): 이름을 조금 다르게 적은 줄을 말없이 버려서, 답변 글에는 조항 셋이 있는데 목록은 비어 있었다."""
+        assert C.Names(book()).find(said) == "d:G03_a7"
+
+    def test_every_name_leads_back_to_its_article(self):
+        names = C.Names(book())
+        assert {n: names.find(C.article(book(), n).split("\n")[0]) for n in names.at} == {n: n for n in names.at}
+        assert {x.node: names.find(book().name(x.node)) for n in names.at for x in book().body(n)} == {x.node: n for n in names.at for x in book().body(n)}      # 항과 호의 이름은 그 조로
+        assert [names.find(x) for x in ("", None, "제7조", "목적", "여비 규정 제3조", "제1조(목적)")] == [None] * 6                                              # 하나로 정해지지 않으면 모른다
+
+    def test_a_name_that_fits_no_article_is_not_an_empty_answer(self):
+        """답은 왔는데 조항을 하나도 식별하지 못했다 — 한 번 더 묻고, 그래도 그러면 「없다」 가 아니라 오류다."""
+        lost = {"items": [{"id": "여비 규정 제3조", "action": "fix"}, {"id": "제1조", "action": "fix"}]}
+        out = asyncio.run(C.nlp(card(), book(), LLM(lambda p: lost).ask, Sql("G03_a7", "G03_a11")))
+        assert "식별하지 못했습니다" in out.error and not out.picks and out.calls == 3
+        turns = iter([lost, {"items": [{"id": "투자광고 심의 지침 제7조(심사 신청)", "action": "check"}]}])
+        out = asyncio.run(C.nlp(card(), book(), LLM(lambda p: next(turns)).ask, Sql("G03_a7", "G03_a11")))
+        assert [p.node for p in out.picks] == ["d:G03_a7"] and (out.calls, out.error) == (3, "")
 
     @pytest.mark.parametrize("answer", [RuntimeError("ORA-20429: 할당량"), "답할 수 없습니다"])
     def test_no_answer_is_an_error_not_an_empty_list(self, answer):
-        got = asyncio.run(C.nlp(card(), book(), LLM(lambda p: answer).ask))
-        assert got.error and not got.picks
+        got = asyncio.run(C.nlp(card(), book(), LLM(lambda p: answer).ask, Sql("G03_a7")))
+        assert got.error and not got.picks and got.steps[-1]["key"] == "stop" and got.steps[-1]["failed"]
 
 
 # ── ③ 벡터 검색 포함 ─────────────────────────────────────────────────────────
@@ -156,8 +293,12 @@ class TestVector:
         body = llm.asked[-1].split("[회사의 내규 조항]")[1]
         assert "제7조(심사 신청)" in body and "제11조(긴급 광고의 특례)" not in body
         assert "5영업일" in body                                                                  # 찾은 조항은 글까지 보인다
-        assert [(p.node, p.similarity) for p in got.picks] == [("d:G03_a7", 0.9)] and got.calls == 2 and [s["label"] for s in got.steps][1].endswith("의미 검색")
+        assert [(p.node, p.similarity) for p in got.picks] == [("d:G03_a7", 0.9)] and got.calls == 2 and [s["label"] for s in got.steps] == ["질의 재작성", "벡터 검색", "LLM 판정"]
         assert len(find.asked) == 1                                                               # 고칠 조항이 없으면 한 번 더 찾지 않는다
+        assert [(f.node, f.rank, f.given) for f in got.found] == [("d:M02_n12", 1, True), ("d:G03_a7", 2, True), ("d:G03_a11", 3, False)]      # 찾았지만 보이지 않은 것도 남는다
+        done = got.steps[1]
+        assert done["query"]["lang"] == "sql" and "VECTOR_DISTANCE" in done["query"]["text"] and done["query"]["binds"]["q"] == find.asked[0]
+        assert [r["rank"] for r in done["result"]["rows"]] == [1, 2, 3] and all(r["name"] and "similarity" in r for r in done["result"]["rows"])
 
     @staticmethod
     def _follow(answer):
@@ -170,17 +311,19 @@ class TestVector:
 
     def test_each_article_to_fix_is_searched_once_more(self):
         find = finder(["G03_a7"], then=[["G03_a7", "G03_a11", "M02_n15"]])
-        llm = self._follow(lambda p: {"items": [{"id": number(p, "제11조(긴급 광고의 특례)"), "why": "제7조를 줄인다"}, {"id": number(p, "제11조(긴급 광고의 특례)")}, "A3", {"id": "A999"}]})
+        llm = self._follow(lambda p: {"items": [{"id": number(p, "제11조(긴급 광고의 특례)"), "why": "제7조를 줄인다"}, {"id": number(p, "제11조(긴급 광고의 특례)")}, "제7조", {"id": "여비 규정 제3조"}]})
         got = asyncio.run(C.vector(card(), book(), llm.ask, find, shown=1))
         assert [t.split("\n")[0] for t in find.asked[1]] == ["투자광고 심의 지침 제7조(심사 신청)"] and "3영업일 전까지" in find.asked[1][0]      # 고칠 조항의 글로 찾는다
         said = llm.asked[-1]
         assert "[고칠 내용] 7영업일로" in said and "15. 디지털 채널" in said and len(re.findall(r"\[A\d+\] 투자광고 심의 지침 제7조", said)) == 0      # 고칠 조항 자신은 고를 것에 넣지 않는다
         assert [(p.node, p.action, p.via) for p in got.picks] == [("d:G03_a7", "fix", ""), ("d:G03_a11", "check", "d:G03_a7")]
         assert got.calls == 3 and got.seen == ["d:G03_a7", "d:G03_a11", "d:M02_n15"] and not got.error
+        [looked] = got.steps[-1]["result"]["rows"]
+        assert got.steps[-1]["key"] == "next" and looked["node"] == "d:G03_a7" and [r["node"] for r in looked["rows"]] == ["d:G03_a11", "d:M02_n15"]
 
     def test_a_lost_follow_up_question_is_said(self):
         got = asyncio.run(C.vector(card(), book(), self._follow(RuntimeError("DPY-4024: 시간")).ask, finder(["G03_a7", "G03_a11"])))
-        assert [p.node for p in got.picks] == ["d:G03_a7"] and "1개는 함께 확인할 조항을 묻지 못했습니다" in got.error      # 고른 것은 남긴다
+        assert [p.node for p in got.picks] == ["d:G03_a7"] and "개정 대상 1개 조 가운데 1개는 연동 확인 조항을 판정하지 못했습니다" in got.error      # 고른 것은 남긴다
 
     def test_without_a_rewritten_sentence_the_revised_text_is_used(self):
         find = finder(["G03_a7"])
@@ -189,7 +332,7 @@ class TestVector:
 
     def test_nothing_uploaded_is_an_error(self):
         got = asyncio.run(C.vector(card(), book(), LLM(lambda p: {"items": []}).ask, finder([])))
-        assert "Vector Search 에 올라가 있는 내규가 없습니다" in got.error
+        assert "Vector Search에 등록된 내규가 없습니다" in got.error
 
     def test_a_failed_search_is_an_error(self):
         async def find(queries):
@@ -232,8 +375,16 @@ class TestOntology:
         assert "d:M01_n20" not in {p.node for p in got.picks}
 
     def test_three_answers_at_once(self):
-        got = asyncio.run(C.compare(card(), result(), book(), LLM(lambda p: {"items": [{"id": number(p, "제7조(심사 신청)"), "action": "fix"}]}).ask, finder(["G03_a7"])))
+        got = asyncio.run(C.compare(card(), result(), book(), LLM(lambda p: {"items": [{"id": number(p, "제7조(심사 신청)"), "action": "fix"}]}).ask, finder(["G03_a7"]), Sql("G03_a7")))
         assert list(got) == list(C.METHODS) and all(a.method == m and a.card == card().node and not a.error for m, a in got.items())
+        for a in got.values():                                                                    # 화면에 준 것을 저장하고 되읽는다
+            v = C.view(a, card(), book())
+            assert json.loads(json.dumps(v, ensure_ascii=False)) == v and all(p["name"] and p["action_label"] in C.PICKS.values() for p in v["picks"])
+            assert C.load(json.loads(json.dumps(asdict(a), ensure_ascii=False))) == a
+
+    def test_every_reached_article_is_counted(self):
+        got = C.ontology(card(), result(), book())
+        assert {p.node for p in got.picks} <= {f.node for f in got.found} and not any(f.given for f in got.found)      # LLM 에게 보인 것은 없다
 
 
 # ── ⑤ 조항 단위 청킹 ─────────────────────────────────────────────────────────
