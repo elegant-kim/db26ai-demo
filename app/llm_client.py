@@ -115,15 +115,29 @@ async def _call_oci_chat(prompt: str, system_prompt: str = None) -> str:
         await conn.close()
 
 
-async def _generate(conn, text: str, attributes: dict | None = None) -> str:
-    """chat 한 번. `attributes` 는 이번 호출에만 쓰는 프로필 속성이다(temperature · max_tokens · model) — 프로필은 그대로 둔다."""
+def mended(text: str) -> str:
+    """LLM 의 답에 드물게 섞여 오는 깨진 글자(U+FFFD)를 되돌린다. 2026-12-24 실측(gpt-oss-120b, 답 500개 남짓)에서 셋이었고 모두 「바뀌면」 · 「바뀌어」 의 「뀌」 자리였다 — 그 자리만 고친다."""
+    if "\ufffd" not in text:
+        return text
+    text = text.replace("바\ufffd", "바뀌")
+    if "\ufffd" in text:
+        i = text.index("\ufffd")
+        logger.warning("LLM 의 답에 깨진 글자가 있다: …%s…", redact(text[max(0, i - 12):i + 12]))
+    return text
+
+
+async def _generate(conn, text: str, attributes: dict | None = None, action: str = "chat") -> str:
+    """GENERATE 한 번. `attributes` 는 이번 호출에만 쓰는 프로필 속성이다(temperature · max_tokens · model · object_list) — 프로필은 그대로 둔다.
+    action = chat(기본) 또는 showsql(자연어 → SQL 문장 — object_list 의 테이블로)."""
+    if action not in ("chat", "showsql"):
+        raise ValueError(f"모르는 action 입니다: {action}")
     async with conn.cursor() as cur:
         lob = await conn.createlob(oracledb.DB_TYPE_CLOB, text)
         out = cur.var(oracledb.DB_TYPE_CLOB)
-        await cur.execute("BEGIN :r := DBMS_CLOUD_AI.GENERATE(prompt => :p, profile_name => :n, action => 'chat', attributes => :a); END;",
+        await cur.execute(f"BEGIN :r := DBMS_CLOUD_AI.GENERATE(prompt => :p, profile_name => :n, action => '{action}', attributes => :a); END;",
                           {"r": out, "p": lob, "n": settings.OCI_CHAT_PROFILE, "a": json.dumps(attributes) if attributes else None})
         v = out.getvalue()
-        return str((await v.read()) if hasattr(v, "read") else (v or ""))
+        return mended(str((await v.read()) if hasattr(v, "read") else (v or "")))
 
 
 class ChatPool:
@@ -135,12 +149,15 @@ class ChatPool:
     답은 질문의 차례대로 온다. 다시 물어도 실패한 자리에는 예외를 그대로 돌려준다 — 부르는 쪽이 몇 개가 왜 실패했는지 말할 수 있게.
     effort = 추론 강도(low · medium · high, 비우면 모델의 기본). 2026-12-23 실측(gpt-oss-120b, 조문 몇 개가 든 질문): low 가 medium 보다 세 배쯤 빠르다.
     커넥션은 처음 쓸 때 열고, 실패한 커넥션은 닫고 새로 연다(끊긴 접속으로 되풀이하지 않는다).
+    second_after = (낮은 강도, 그 밖) 초. 그때까지 답이 없으면 같은 질문을 남는 커넥션으로 하나 더 보내고 먼저 온 답을 쓴다 — 화면에서 부르는 자리에만 준다.
+      2026-12-24 실측: 보통 5~20초인 질문이 500번에 한 번쯤 60초 제한까지 답이 없었다(다시 물으면 바로 온다). 늦은 쪽은 끊지 않고 저절로 끝나게 두며, 통로가 닫힌 뒤에 끝나면 제 커넥션을 닫는다.
     """
+    _late: set[asyncio.Task] = set()                    # 버린 질문 — 끝날 때까지 붙들어 둔다(참조가 없으면 도는 중에 사라질 수 있다)
 
-    def __init__(self, parallel: int = 6, attributes: dict | None = None, *, retries: int = 2, call_timeout_ms: int = 180_000):
-        self.attributes, self.retries, self.call_timeout_ms = attributes, retries, call_timeout_ms
+    def __init__(self, parallel: int = 6, attributes: dict | None = None, *, retries: int = 2, call_timeout_ms: int = 180_000, second_after: tuple[float, float] | None = None):
+        self.attributes, self.retries, self.call_timeout_ms, self.second_after = attributes, retries, call_timeout_ms, second_after
         self._idle: asyncio.LifoQueue = asyncio.LifoQueue()
-        self._parallel = max(1, parallel)
+        self._parallel, self._closed = max(1, parallel), False
 
     async def __aenter__(self) -> "ChatPool":
         for _ in range(self._parallel):
@@ -148,6 +165,7 @@ class ChatPool:
         return self
 
     async def __aexit__(self, *exc) -> None:
+        self._closed = True
         while not self._idle.empty():
             await self._close(self._idle.get_nowait())
 
@@ -159,29 +177,82 @@ class ChatPool:
             except Exception as e:      # 제한 시간에 끊긴 접속은 드라이버가 RuntimeError 도 낸다 — 닫다가 난 오류가 다른 질문의 답까지 버리게 두지 않는다
                 logger.warning("LLM 커넥션을 닫지 못했다: %s", redact(str(e)))
 
-    async def ask(self, prompts: list[str], effort: str | None = None) -> list[str | Exception]:
-        attributes = {**(self.attributes or {}), "reasoning_effort": effort} if effort else self.attributes
-        return list(await asyncio.gather(*(self._one(p, attributes) for p in prompts)))
+    async def ask(self, prompts: list[str], effort: str | None = None, *, action: str = "chat", attributes: dict | None = None) -> list[str | Exception]:
+        """attributes 를 주면 이 통로의 것 대신 쓴다(showsql 은 테이블 목록까지 따로 준다)."""
+        attributes = attributes if attributes is not None else self.attributes
+        if effort:
+            attributes = {**(attributes or {}), "reasoning_effort": effort}
+        if self.second_after is None:
+            return list(await asyncio.gather(*(self._one(p, attributes, action) for p in prompts)))
+        return list(await asyncio.gather(*(self._first_of_two(p, attributes, action, self.second_after[effort != "low"]) for p in prompts)))
 
-    async def _one(self, prompt: str, attributes: dict | None) -> str | Exception:
+    @classmethod
+    def _drop(cls, task: asyncio.Task) -> None:
+        cls._late.discard(task)
+        if not task.cancelled() and (e := task.exception()):
+            logger.warning("버린 LLM 질문이 오류로 끝났다: %s", redact(str(e))[:200])
+
+    async def _first_of_two(self, prompt: str, attributes: dict | None, action: str, after: float) -> str | Exception:
+        """after 초까지 답이 없으면 하나 더 보낸다. 남는 커넥션이 없으면 보내지 않는다 — 다른 질문의 자리를 빼앗지 않는다."""
+        began: dict[asyncio.Task, asyncio.Event] = {}
+        got: str | Exception = RuntimeError("묻지 못했습니다")
+
+        def send() -> asyncio.Task:
+            on = asyncio.Event()
+            task = asyncio.create_task(self._one(prompt, attributes, action, on))
+            began[task] = on
+            return task
+
+        try:
+            first = send()
+            await began[first].wait()                   # 커넥션을 기다린 시간은 세지 않는다
+            done, waiting = await asyncio.wait({first}, timeout=after)
+            if not done and not self._idle.empty():
+                logger.warning("LLM 의 답이 %g초 동안 없다 — 같은 질문을 하나 더 보낸다", after)
+                waiting = {first, send()}
+            while True:
+                for t in done:
+                    got = t.result()
+                    if not isinstance(got, Exception):
+                        return got
+                if not waiting:
+                    return got
+                done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t, on in began.items():
+                if not t.done():
+                    if on.is_set():                     # 도는 질문은 끊지 않는다(커넥션이 망가진다) — 저절로 끝나게 둔다
+                        self._late.add(t)
+                        t.add_done_callback(self._drop)
+                    else:
+                        t.cancel()
+
+    async def _one(self, prompt: str, attributes: dict | None, action: str = "chat", began: asyncio.Event | None = None) -> str | Exception:
         conn = await self._idle.get()
+        if began:
+            began.set()
         last: Exception = RuntimeError("묻지 못했습니다")
         try:
             for attempt in range(self.retries + 1):
                 try:
                     if conn is None:
                         conn = await connect_standalone(self.call_timeout_ms)
-                    return await _generate(conn, prompt, attributes)
+                    return await _generate(conn, prompt, attributes, action)
                 except (oracledb.Error, OSError) as e:
                     last = e
                     logger.warning("LLM 질문 실패(%d번째): %s", attempt + 1, redact(str(e))[:400])
                     await self._close(conn)
                     conn = None
+                    if self._closed:                    # 기다리는 사람이 없다 — 다시 묻지 않는다
+                        break
                     if attempt < self.retries:
                         await asyncio.sleep(2 * (attempt + 1))
             return last
         finally:
-            self._idle.put_nowait(conn)
+            if self._closed:                            # 버린 질문이 통로가 닫힌 뒤에 끝났다
+                await self._close(conn)
+            else:
+                self._idle.put_nowait(conn)
 
 
 async def call_llm(prompt: str, provider: str = None, system_prompt: str = None) -> str:

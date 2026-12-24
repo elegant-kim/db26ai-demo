@@ -1,6 +1,8 @@
 """단위 테스트 — DB·서버 없이 도는 순수 함수 검증."""
 from __future__ import annotations
 
+import asyncio
+
 import oracledb
 import pytest
 
@@ -398,6 +400,16 @@ class TestLlmProvider:
         assert "parse_error" not in js and js["score"] == 70 and "둘째 줄" in js["summary"]
 
 
+class TestMended:
+    """LLM 의 답에 섞여 온 깨진 글자 — 실측한 자리만 되돌리고, 모르는 자리는 그대로 두고 로그에 남긴다."""
+
+    def test_바뀌_만_되돌린다(self, caplog):
+        from app.llm_client import mended
+        assert mended("제6조 내용이 바\ufffd면 정의가 바\ufffd어") == "제6조 내용이 바뀌면 정의가 바뀌어" and not caplog.records
+        assert mended("그대로") == "그대로"
+        assert mended("광\ufffd물") == "광\ufffd물" and "깨진 글자" in caplog.text
+
+
 class TestChatPool:
     """여러 질문을 동시에 보내는 통로 — 접속 하나가 끊겨도 그 질문만 다시 묻고, 나머지 질문의 답을 잃지 않는다."""
 
@@ -411,13 +423,14 @@ class TestChatPool:
                 raise self.close_error
 
     def _patch(self, monkeypatch, answer, close_error=None):
-        opened = []
+        opened, self.sent = [], []
 
         async def connect(call_timeout_ms=None, **kw):
             opened.append(self.Conn(close_error))
             return opened[-1]
 
-        async def generate(conn, text, attributes=None):
+        async def generate(conn, text, attributes=None, action="chat"):
+            self.sent.append((action, attributes))
             got = answer(text, len(opened))
             if isinstance(got, Exception):
                 raise got
@@ -430,6 +443,13 @@ class TestChatPool:
     @staticmethod
     async def _no_wait(_):
         return None
+
+    @staticmethod
+    async def _nap(seconds):
+        """asyncio.sleep 은 위에서 바꿔 두었다."""
+        done = asyncio.Event()
+        asyncio.get_running_loop().call_later(seconds, done.set)
+        await done.wait()
 
     async def test_끊긴_접속을_닫다가_난_오류가_답을_버리지_않는다(self, monkeypatch):
         """회귀 가드(2026-12-23): 제한 시간에 끊긴 접속의 close() 가 RuntimeError 를 내서, 함께 묻던 질문 열다섯 개의 답을 모두 잃었다."""
@@ -445,6 +465,96 @@ class TestChatPool:
         async with ChatPool(2, retries=1) as chat:
             a, b = await chat.ask(["가", "나"])
         assert isinstance(a, oracledb.DatabaseError) and b == "답"
+
+    async def test_SQL_만들기는_테이블_목록까지_따로_준다(self, monkeypatch):
+        from app import llm_client
+        self._patch(monkeypatch, lambda text, n: "SELECT 1 FROM dual")
+        async with llm_client.ChatPool(1, {"temperature": 0}) as chat:
+            await chat.ask(["가"], "low")
+            await chat.ask(["나"], action="showsql", attributes={"object_list": [{"name": "T"}]})
+        assert self.sent == [("chat", {"temperature": 0, "reasoning_effort": "low"}), ("showsql", {"object_list": [{"name": "T"}]})]      # 준 것만 쓴다 — 통로의 속성과 섞지 않는다
+
+    async def test_답이_늦으면_하나_더_보내고_먼저_온_답을_쓴다(self, monkeypatch):
+        """2026-12-24: 화면에서 돌리던 질문 하나가 60초 제한까지 답이 없었다. 늦은 쪽의 커넥션도 끝나면 닫힌다."""
+        from app import llm_client
+        opened, release = self._patch(monkeypatch, lambda text, n: "쓰지 않는다"), asyncio.Event()
+
+        async def generate(conn, text, attributes=None, action="chat"):
+            self.sent.append(text)
+            if text == "늦는 질문" and self.sent.count(text) == 1:
+                await release.wait()
+                return "늦은 답"
+            return f"답 {text}"
+        monkeypatch.setattr("app.llm_client._generate", generate)
+        async with llm_client.ChatPool(3, second_after=(0.01, 0.02)) as chat:
+            assert await chat.ask(["늦는 질문", "나"]) == ["답 늦는 질문", "답 나"]
+        assert self.sent.count("늦는 질문") == 2 and self.sent.count("나") == 1
+        assert len(llm_client.ChatPool._late) == 1 and [c.closed for c in opened].count(False) == 1
+        release.set()
+        await self._nap(0.01)
+        assert not llm_client.ChatPool._late and all(c.closed for c in opened)
+
+    async def test_남는_커넥션이_없으면_하나_더_보내지_않는다(self, monkeypatch):
+        from app import llm_client
+        self._patch(monkeypatch, lambda text, n: "쓰지 않는다")
+
+        async def generate(conn, text, attributes=None, action="chat"):
+            self.sent.append(text)
+            await self._nap(0.05)
+            return f"답 {text}"
+        monkeypatch.setattr("app.llm_client._generate", generate)
+        async with llm_client.ChatPool(1, second_after=(0.01, 0.01)) as chat:
+            assert await chat.ask(["가", "나"]) == ["답 가", "답 나"]
+        assert self.sent == ["가", "나"]
+
+    async def test_버린_질문은_통로가_닫힌_뒤에_실패해도_다시_묻지_않는다(self, monkeypatch):
+        from app import llm_client
+        opened, release = self._patch(monkeypatch, lambda text, n: "쓰지 않는다"), asyncio.Event()
+
+        async def generate(conn, text, attributes=None, action="chat"):
+            self.sent.append(text)
+            if len(self.sent) == 1:
+                await release.wait()
+                raise oracledb.DatabaseError("DPY-4024")
+            return "답"
+        monkeypatch.setattr("app.llm_client._generate", generate)
+        async with llm_client.ChatPool(2, second_after=(0.01, 0.01)) as chat:
+            assert await chat.ask(["가"]) == ["답"]
+        release.set()
+        await self._nap(0.02)
+        assert self.sent == ["가", "가"] and all(c.closed for c in opened) and not llm_client.ChatPool._late
+
+    async def test_시작하지_못한_질문은_버릴_때_취소한다(self, monkeypatch):
+        """커넥션을 기다리던 질문을 붙들어 두면 통로가 닫힌 뒤 끝없이 기다린다."""
+        from app import llm_client
+        self._patch(monkeypatch, lambda text, n: "쓰지 않는다")
+
+        async def generate(conn, text, attributes=None, action="chat"):
+            self.sent.append(text)
+            await self._nap(0.03)
+            return "답"
+        monkeypatch.setattr("app.llm_client._generate", generate)
+        async with llm_client.ChatPool(1, second_after=(9, 9)) as chat:
+            asking = asyncio.create_task(chat.ask(["가", "나"]))
+            await self._nap(0.01)
+            asking.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asking
+            assert len(llm_client.ChatPool._late) == 1              # 도는 「가」 만 — 「나」 는 취소했다
+        await self._nap(0.05)
+        assert self.sent == ["가"] and not llm_client.ChatPool._late
+
+    async def test_둘_다_실패하면_예외가_온다(self, monkeypatch):
+        from app import llm_client
+        self._patch(monkeypatch, lambda text, n: oracledb.DatabaseError("DPY-4024"))
+        async with llm_client.ChatPool(2, retries=0, second_after=(0.01, 0.01)) as chat:
+            [got] = await chat.ask(["가"])
+        assert isinstance(got, oracledb.DatabaseError)
+
+    async def test_모르는_action_은_DB_에_보내지_않는다(self):
+        from app.llm_client import _generate
+        with pytest.raises(ValueError, match="action"):
+            await _generate(None, "가", None, "runsql")
 
 
 class TestProfileWizard:
