@@ -84,7 +84,7 @@ scripts/deploy.sh
 
 | 파일 | 줄수 | 역할 |
 |------|-----|------|
-| `main.py` | ~175 | FastAPI 엔트리, static 마운트, 라우터 등록, DB 풀 + 벡터 테이블 초기화 + **커넥션 풀 워밍** + keepalive 스케줄러. **DB 를 기다리는 일은 전부 백그라운드** — DB 에 닿지 않는 곳에서도 서버는 바로 뜬다(2026-12-04, 현장에서 쓰는 참고-KMS). 2026-12-25: 요청 검사 실패(422)도 `{success: false, error, detail}` · 환경변수 `WARM_POOL=off` 면 예열을 건너뛴다(같은 DB 에 확인용 서버를 하나 더 띄울 때) · uvicorn `reload_excludes` 로 `.claude/`(다른 세션의 워크트리)를 뺀다 |
+| `main.py` | ~175 | FastAPI 엔트리, static 마운트, 라우터 등록, DB 풀 + 벡터 테이블 초기화 + **커넥션 풀 워밍** + keepalive 스케줄러. **DB 를 기다리는 일은 전부 백그라운드** — DB 에 닿지 않는 곳에서도 서버는 바로 뜬다(2026-12-04, 현장에서 쓰는 참고-KMS). 2026-12-25: 요청 검사 실패(422)도 `{success: false, error, detail}` · 환경변수 `WARM_POOL=off` 면 예열을 건너뛴다(같은 DB 에 확인용 서버를 하나 더 띄울 때) · uvicorn `reload_excludes` 로 `.claude/`(다른 세션의 워크트리)를 뺀다 **`reload_excludes` 는 `.claude` 폴더가 있을 때만 준다** — 없는 절대 경로를 주면 uvicorn 이 기동하지 못한다(2026-12-25 운영 VM 이 그렇게 내려갔다) |
 | `app/sqlsafe.py` · `app/sse.py` | ~30 · ~70 | **SQL 에 끼우는 이름의 검사**(2026-12-25 — bind 로 넘길 수 없는 테이블·컬럼·뷰·모델 이름: `ident` · `one_of` · `literal`, 틀리면 ValueError → 400) · **SSE 응답 도우미**(`sse.stream(run(emit), cancel_on_disconnect)` — `step`(또는 지정한 이름) · `done` · `error`, 오류 로그는 가린다. DB 에 임시 객체를 만들고 지우는 작업은 `cancel_on_disconnect=False` 로 끝까지 돈다) |
 | `app/config.py` | ~50 | `.env` → Settings 클래스 (DB, 임베딩, LLM 설정) |
 | `app/database.py` | ~110 | oracledb 비동기 커넥션 풀 (min=1, max=5, 120초 타임아웃) · `connect_standalone(call_timeout_ms, keepalive_min)` — 풀 밖 단독 커넥션(LLM 호출 · RDF 만들기와 추론). `keepalive_min` 을 주면 그 분마다 TCP keepalive(`expire_time`) — 호출 하나가 몇 분씩 도는 추론에서 오가는 것이 없는 접속이 끊기지 않게(2026-12-23) |
