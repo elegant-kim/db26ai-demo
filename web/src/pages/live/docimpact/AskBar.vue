@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 세 방식 비교 — 자연어 질문과 질의 분석(어느 개정 조항에 관한 질문이고, 어느 내규의 이름을 들었나). 식별된 개정 조항은 사용자가 바꾸고, 대상 내규는 해제할 수 있다. */
+/** 처리방식 비교 — 자연어 질문과 질의 분석(어느 개정 조항에 관한 질문이고, 어느 내규의 이름을 들었나). 식별된 개정 조항은 사용자가 바꾸고, 대상 내규는 해제할 수 있다. */
 import { computed } from 'vue'
 import { Check, History, Search, X as XIcon } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'

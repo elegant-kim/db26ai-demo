@@ -1,7 +1,7 @@
 """⑦ 라이브 데모 — 메뉴에서 고르는 데모 목록(LIVE_DEMO) (2026-12-17, 설계 `docs/design/09` 3절).
 
 상단 「라이브 데모」 를 누르면 이 목록이 펼쳐지고, 고른 항목의 `kind` 가 어느 화면을 열지 정한다:
-`docimpact` = 문서 변경 영향도 분석(영향 분석 · 세 방식 비교 · 문서), `agent` = Select AI Agent(정의 · 실행 · Agent History).
+`docimpact` = 문서 변경 영향도 분석(영향도 분석 · 처리방식 비교 · 문서), `agent` = Select AI Agent(정의 · 실행 · Agent History).
 `docimpact` 는 문서 세트(`space_key` → `DI_SPACE`)마다 한 줄이다 — 같은 화면을 다른 문서로 연다.
 
 **목록의 이름은 DB 에 둔다** — 저장소가 공개라 시연 대상의 이름을 코드 · 화면 문구 · 주소에 적지 않는다.
@@ -19,9 +19,9 @@ KINDS = ("docimpact", "agent")
 # 표가 없는 DB · DB 에 닿지 않는 곳에서 쓰는 기본 목록. 시드(62번)와 같은 세 줄이다
 DEFAULT_DEMOS = [
     {"key": "docimpact", "label": "문서 변경 영향도 분석", "kind": "docimpact", "space": "default",
-     "note": "외부 규정 개정에 따른 내규 영향 분석", "sort_order": 10},
+     "note": "외부 규정 개정에 따른 내규 영향도 분석", "sort_order": 10},
     {"key": "docimpact_own", "label": "샘플 자산운용사", "kind": "docimpact", "space": "own",
-     "note": "외부 규정 개정에 따른 내규 영향 분석 — 가상 내규", "sort_order": 20},
+     "note": "외부 규정 개정에 따른 내규 영향도 분석 — 가상 내규", "sort_order": 20},
     {"key": "agent", "label": "AI Agent", "kind": "agent", "space": None,
      "note": "Select AI Agent — 툴 · 에이전트 · 팀 · RUN_TEAM", "sort_order": 90},
 ]

@@ -692,7 +692,7 @@ class TestService:
         listed = {i["node"] for i in one["view"]["items"]}
         assert "개정안 재생성 필요" in said and said.count("## 개정 검토 의견") == sum(n in listed for n in drafts) < len(drafts)
         live.saved[-1] = dataclasses.replace(live.saved[-1], graph_built_at="2026-12-23T00:00:00Z")
-        assert "영향 분석 재실행 필요" in asyncio.run(L.report(live.pool, "s"))
+        assert "영향도 분석 재실행 필요" in asyncio.run(L.report(live.pool, "s"))
 
     def test_a_follow_up_draft_goes_with_the_one_that_caused_it(self):
         """개정안대로 고치면 새로 어긋나는 조는 정비 목록에 없을 수 있다 — 그 까닭인 상위 조가 보고서에 있을 때만 함께 싣는다."""

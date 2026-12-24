@@ -28,7 +28,7 @@ export interface SpaceInfo {
   methods: Record<MethodId, string>; articles?: number
 }
 
-// ── 세 방식 비교 ─────────────────────────────────────────────────────────────
+// ── 처리방식 비교 ─────────────────────────────────────────────────────────────
 export type AskKind = 'fix' | 'gap' | 'number' | 'order' | 'conflict' | 'none'
 /** 질문이 이름을 든 내규 — 세 방식의 답과 정답 대조를 그 내규로 좁힌다. 비어 있으면 내규 전체 */
 export interface DocRef { code: string; title: string }
@@ -79,7 +79,7 @@ export interface CompareResult {
   names?: Record<string, { name: string; title: string }>       // 정답표에만 있는 조항의 이름
 }
 
-// ── 영향 분석 ────────────────────────────────────────────────────────────────
+// ── 영향도 분석 ────────────────────────────────────────────────────────────────
 export type Action = 'revise' | 'add' | 'review' | 'follow' | 'refer' | 'keep'
 export interface Finding {
   unit: string; name: string; text: string; action: Action; action_label: string; kind: string; kind_label: string; why: string; changes: string[]; change_units: string[]

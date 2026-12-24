@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * ⑦ 라이브 데모 › 문서 변경 영향도 분석 (2026-12-24, 설계 docs/design/10 11절).
- * 서브탭 `&sub=impact|compare|docs`. 데모 한 줄이 문서 세트 하나(`demo.space`)를 연다 — 제목은 목록(DB 의 LIVE_DEMO)의 이름이다.
+ * 서브탭 `&sub=docs|impact|compare`(없으면 첫 탭). 데모 한 줄이 문서 세트 하나(`demo.space`)를 연다 — 제목은 목록(DB 의 LIVE_DEMO)의 이름이다.
  * 화면은 조작과 결과만 둔다 — 쓰는 법과 설계의 까닭은 매뉴얼 · 설계서의 것이다.
  */
 import { computed, onMounted } from 'vue'
@@ -27,7 +27,7 @@ const props = defineProps<{ demo: LiveDemo }>()
 const s = useDocImpact(props.demo.space || 'default')
 const ICONS: Record<DocImpactTabId, LucideIcon> = { impact: FileSearch, compare: Columns3, docs: Files }
 const TABS = DOCIMPACT_TABS.map((t) => ({ id: t.id, label: t.label, icon: ICONS[t.id] }))
-const { sub, set } = useSubTab<DocImpactTabId>(DOCIMPACT_TABS.map((t) => t.id), 'impact', 'sub', '/live')
+const { sub, set } = useSubTab<DocImpactTabId>(DOCIMPACT_TABS.map((t) => t.id), DOCIMPACT_TABS[0].id, 'sub', '/live')
 onMounted(() => { void s.load() })
 const graph = computed(() => s.info?.graph)
 const route = useRoute()

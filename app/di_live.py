@@ -387,8 +387,8 @@ async def report(pool, key: str) -> str:
     """마지막 영향 분석과 개정안으로 만든 보고서(Markdown)."""
     got = await last_impact(pool, key)
     if got["view"] is None:
-        raise LiveError("영향 분석을 먼저 실행하세요")
-    notes = ["분석 이후 RDF 그래프가 변경됨 — 영향 분석 재실행 필요"] if got["outdated"] else []
+        raise LiveError("영향도 분석을 먼저 실행하세요")
+    notes = ["분석 이후 RDF 그래프가 변경됨 — 영향도 분석 재실행 필요"] if got["outdated"] else []
     if got["advice"] and got["advice_run"]["outdated"]:
         notes.append("개정안은 다른 분석 결과를 기준으로 생성됨 — 개정안 재생성 필요")
     return W.markdown(got["view"], got["advice"], notes)

@@ -322,7 +322,7 @@ class TestView:
     def test_report_is_a_table_a_person_can_edit(self):
         b = sample()[1]
         md = W.markdown(W.view(result(), b))
-        assert md.startswith("# 외부 규정 개정에 따른 내규 영향 분석") and "정비 대상 11개 조 — 개정 필요 8, 개정 검토 3" in md
+        assert md.startswith("# 외부 규정 개정에 따른 내규 영향도 분석") and "정비 대상 11개 조 — 개정 필요 8, 개정 검토 3" in md
         rows = [ln for ln in md.splitlines() if ln.startswith("| ")]
         assert len(rows) == 1 + 16 and all(ln.count("|") == 7 for ln in rows)                      # 머리줄과, 손댈 것 11 · 연동 5
         for head in ("## 미반영 의무와 반영 위치", "## 정비 순서", "## 내규 간 불일치(개정 무관)", "## 적용 범위 상이로 제외한 내규"):

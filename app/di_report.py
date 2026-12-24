@@ -299,7 +299,7 @@ def advice_view(advices: V.Advices, book: Book) -> dict:
 # ── 보고서 초안 ──────────────────────────────────────────────────────────────
 def markdown(v: dict, advice: dict | None = None, notes: Sequence[str] = ()) -> str:
     """개정 영향 분석 보고 — 사람이 다듬을 초안. advice = `advice_view` 가 낸 것(정비 목록에 있는 조만 싣는다), notes = 머리에 적을 주의."""
-    out = ["# 외부 규정 개정에 따른 내규 영향 분석", ""]
+    out = ["# 외부 규정 개정에 따른 내규 영향도 분석", ""]
     out += [f"- {r['doc_title']}(이하 「{r['doc_short']}」) — {r['label'] or '개정'}, 시행일 {r['effective'] or '미정'}, 변경 {r['changes']}건" for r in v["revisions"]]
     s = v["summary"]
     out += ["", "정비 대상 " + str(s["todo"]) + "개 조 — " + ", ".join(f"{a['label']} {a['count']}" for a in s["actions"]),

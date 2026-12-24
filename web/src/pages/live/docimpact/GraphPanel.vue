@@ -80,7 +80,7 @@ const view = ref<'triples' | 'sparql' | 'ddl'>('triples')
       </Card>
     </template>
 
-    <ConfirmModal :open="confirm" title="RDF 그래프 전체 재생성" confirm-label="재생성" @cancel="confirm = false" @confirm="rebuild">그래프 {{ state?.graphs.length }}개와 추론 그래프를 삭제하고 테이블에서 다시 생성합니다. 완료될 때까지 영향 분석과 비교를 실행할 수 없습니다.</ConfirmModal>
+    <ConfirmModal :open="confirm" title="RDF 그래프 전체 재생성" confirm-label="재생성" @cancel="confirm = false" @confirm="rebuild">그래프 {{ state?.graphs.length }}개와 추론 그래프를 삭제하고 테이블에서 다시 생성합니다. 완료될 때까지 영향도 분석과 비교를 실행할 수 없습니다.</ConfirmModal>
   </div>
 </template>
 

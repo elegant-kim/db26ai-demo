@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** SPARQL — SELECT · ASK 를 SEM_MATCH 로 실행한다. 예시는 영향 분석이 쓰는 질의다. ⌘Enter = 실행. */
+/** SPARQL — SELECT · ASK 를 SEM_MATCH 로 실행한다. 예시는 영향도 분석이 쓰는 질의다. ⌘Enter = 실행. */
 import { computed, ref } from 'vue'
 import { AlertTriangle, Play, TerminalSquare } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'

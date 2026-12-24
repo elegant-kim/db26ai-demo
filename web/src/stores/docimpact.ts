@@ -34,7 +34,7 @@ function create(space: string) {
     }
     const cardOf = (node: string) => info.value?.cards.find((c) => c.node === node) ?? null
 
-    // ── 세 방식 비교 ──
+    // ── 처리방식 비교 ──
     const question = ref('')
     const asked = ref<Asked | null>(null)
     const asking = ref(false)
@@ -137,7 +137,7 @@ function create(space: string) {
       } catch (e) { if (my === turn) askError.value = errorMessage(e, '저장된 실행 결과를 조회하지 못했습니다.'); return false }
     }
 
-    // ── 영향 분석 ──
+    // ── 영향도 분석 ──
     const impact = ref<ImpactResponse | null>(null)
     const impactBusy = ref<'' | 'load' | 'run' | 'advice'>('')
     const impactError = ref('')
@@ -145,13 +145,13 @@ function create(space: string) {
     async function loadImpact(force = false) {
       if (impactBusy.value || (impact.value && !force)) return
       impactBusy.value = 'load'
-      try { impact.value = await getImpact(space); impactError.value = '' } catch (e) { impactError.value = errorMessage(e, '영향 분석 결과를 조회하지 못했습니다.') }
+      try { impact.value = await getImpact(space); impactError.value = '' } catch (e) { impactError.value = errorMessage(e, '영향도 분석 결과를 조회하지 못했습니다.') }
       impactBusy.value = ''
     }
     async function analyze(revisions: string[]) {
       if (impactBusy.value) return
       impactBusy.value = 'run'; impactError.value = ''
-      try { impact.value = await runImpact(space, revisions) } catch (e) { impactError.value = errorMessage(e, '영향 분석을 실행하지 못했습니다.') }
+      try { impact.value = await runImpact(space, revisions) } catch (e) { impactError.value = errorMessage(e, '영향도 분석을 실행하지 못했습니다.') }
       impactBusy.value = ''
     }
     async function draft(nodes: string[] = []) {

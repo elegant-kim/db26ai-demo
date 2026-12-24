@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 영향 분석 — 개정을 골라 실행하고 정비 목록 · 변경 내역 · 미반영 의무 · 정비 순서 · 내규 간 불일치를 본다. 안쪽 나눔은 `&part=`, 고른 조항은 `&node=`. */
+/** 영향도 분석 — 개정을 골라 실행하고 정비 목록 · 변경 내역 · 미반영 의무 · 정비 순서 · 내규 간 불일치를 본다. 안쪽 나눔은 `&part=`, 고른 조항은 `&node=`. */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlertTriangle, Check, Download, FileSearch, FileText, Play } from 'lucide-vue-next'
@@ -79,8 +79,8 @@ const busyText = computed(() => { const done = s.progress.filter((p) => p.state 
     </Card>
 
     <div v-if="s.impactError" class="err"><AlertTriangle :size="16" :stroke-width="1.75" class="shrink-0 mt-0.5" />{{ s.impactError }}</div>
-    <Card v-if="s.impactBusy === 'load' || (s.impactBusy === 'run' && !v)"><LoadingBlock :label="s.impactBusy === 'run' ? '영향 분석 실행 중' : '조회 중'" /></Card>
-    <Card v-else-if="!v"><EmptyState :icon="FileSearch" title="영향 분석 결과 없음" /></Card>
+    <Card v-if="s.impactBusy === 'load' || (s.impactBusy === 'run' && !v)"><LoadingBlock :label="s.impactBusy === 'run' ? '영향도 분석 실행 중' : '조회 중'" /></Card>
+    <Card v-else-if="!v"><EmptyState :icon="FileSearch" title="영향도 분석 결과 없음" /></Card>
     <template v-else>
       <div class="stats">
         <button v-for="x in stats" :key="x.label" type="button" class="stat" :class="{ main: x.main }" @click="setPart(x.part as ImpactPart)">
