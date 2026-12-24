@@ -19,11 +19,12 @@ from app.database import get_pool
 from app.redact import redact
 from app.sqlsafe import ident
 from app.vector_search import (
+    DeleteBlocked,
     cited_numbers,
     compare_search,
     create_hybrid_index,
     create_vector_tables_explicit,
-    delete_document,
+    delete_unlinked_document,
     drop_onnx_model,
     drop_vector_tables,
     generate_rag_answer,
@@ -367,7 +368,7 @@ async def vector_documents():
 
 @router.delete("/documents/{doc_id}")
 async def vector_delete_document(doc_id: int):
-    """특정 문서 및 관련 청크 삭제"""
+    """특정 문서 및 관련 청크 삭제 — 라이브 데모 내규와 연결된 문서(또는 연결 확인 실패)는 409 {success:false, error, linked}"""
     pool = await get_pool()
     if pool is None:
         return JSONResponse(
@@ -376,8 +377,10 @@ async def vector_delete_document(doc_id: int):
         )
 
     try:
-        await delete_document(pool, doc_id)
+        await delete_unlinked_document(pool, doc_id)
         return {"success": True, "message": "문서가 삭제되었습니다."}
+    except DeleteBlocked as e:
+        return _fail(409, str(e), linked=e.linked)
     except Exception as e:
         return JSONResponse(
             status_code=500,
@@ -435,7 +438,7 @@ def _table_error(result: dict) -> dict:
 
 @router.post("/drop-tables")
 async def vector_drop_tables():
-    """Vector Store 테이블 삭제"""
+    """Vector Store 테이블 삭제 — 라이브 데모 내규와 연결된 문서가 있으면(또는 확인 실패) 409 {success:false, error, linked}"""
     pool = await get_pool()
     if pool is None:
         return JSONResponse(
@@ -446,6 +449,8 @@ async def vector_drop_tables():
     try:
         result = await drop_vector_tables(pool)
         return _reply(_table_error(result))
+    except DeleteBlocked as e:
+        return _fail(409, str(e), linked=e.linked)
     except Exception as e:
         return JSONResponse(
             status_code=500,

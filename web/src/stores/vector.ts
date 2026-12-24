@@ -142,9 +142,12 @@ export const useVectorStore = defineStore('vector', () => {
       if (cardsLoaded.value) void loadCards()
     } catch (e) { if (fresh()) docsError.value = errorMessage(e) }
   }
+  /** 문서 삭제의 실패 — 연결된 문서의 409 사유. 목록 조회 오류와 따로 둔다 */
+  const deleteError = ref<string | null>(null)
   async function removeDoc(id: number) {
-    try { const r = await deleteDocument(id); if (r.success) { system.toast('문서를 삭제했습니다.', 'success'); await Promise.all([loadDocs(), loadConfig(true)]) } else system.toast(r.error || '삭제 실패', 'error') }
-    catch (e) { system.toast(errorMessage(e), 'error') }
+    deleteError.value = null
+    try { const r = await deleteDocument(id); if (r.success) { system.toast('문서를 삭제했습니다.', 'success'); await Promise.all([loadDocs(), loadConfig(true)]) } else deleteError.value = r.error || '삭제 실패' }
+    catch (e) { deleteError.value = errorMessage(e); void loadDocs() }
   }
 
   const uploading = ref(false)
@@ -419,7 +422,7 @@ export const useVectorStore = defineStore('vector', () => {
 
   return {
     source, model, apiUrl, apiKeySet, onnxModels, indexInfo, configLoaded, configError, indexError, loadConfig, dimensionWarning, applySource, applyModel,
-    docs, docsLoaded, docsError, loadDocs, removeDoc, uploading, pipeline, progress, chunker, uploadResult, uploadError, uploadElapsedSec, currentStep, ringPercent, upload,
+    docs, docsLoaded, docsError, deleteError, loadDocs, removeDoc, uploading, pipeline, progress, chunker, uploadResult, uploadError, uploadElapsedSec, currentStep, ringPercent, upload,
     tableAction, tableBusy, manageTables, resetStore, inspectTarget, inspect, inspectBusy, runInspect, plan, planBusy, loadPlan,
     mode, topK, provider, rewrite, rerank, docId, input, searching, messages, sessions, activeSession, visibleMessages, sourceLabel, send, toggleExtra,
     cards, cardsLoaded, cardsNote, cardBusy, loadCards, useCard, saveCard, removeCard, saveSession, switchSession, removeSession, clearCurrent,

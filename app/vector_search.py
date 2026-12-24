@@ -10,6 +10,7 @@ from app.config import settings
 from app.redact import redact
 from app.select_ai import _lob_to_str
 from app.sqlsafe import ident
+from app.vector_cards import is_missing_table
 
 logger = logging.getLogger(__name__)
 
@@ -1466,14 +1467,77 @@ async def list_documents(pool) -> list:
             ]
 
 
+async def _delete_rows(cursor, doc_id: int) -> None:
+    await cursor.execute("DELETE FROM doc_chunks WHERE doc_id = :doc_id", {"doc_id": doc_id})
+    await cursor.execute("DELETE FROM documents WHERE doc_id = :doc_id", {"doc_id": doc_id})
+
+
 async def delete_document(pool, doc_id: int) -> bool:
-    """문서 및 관련 청크를 삭제한다."""
+    """문서 및 관련 청크를 삭제한다. 연결을 보지 않는다 — 연결을 스스로 관리하는 scripts/di_vector.py 용. API 는 delete_unlinked_document."""
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute("DELETE FROM doc_chunks WHERE doc_id = :doc_id", {"doc_id": doc_id})
-            await cursor.execute("DELETE FROM documents WHERE doc_id = :doc_id", {"doc_id": doc_id})
+            await _delete_rows(cursor, doc_id)
             await conn.commit()
             return True
+
+
+# === 삭제 보호 — 라이브 데모의 내규(DI_DOC.vec_doc_id)와 연결된 문서 · 테이블은 삭제하지 않는다 ===
+
+class DeleteBlocked(Exception):
+    """연결이 있거나 확인하지 못해 삭제를 거부한다. linked = read_rule_links 의 결과."""
+
+    def __init__(self, reason: str, linked: dict | None):
+        super().__init__(reason)
+        self.linked = linked
+
+
+async def read_rule_links(cursor, doc_id: int | None = None) -> dict | None:
+    """{"rules": [내규 제목], "spaces": [문서 세트]} — doc_id 가 없으면 연결 전부.
+
+    DI_DOC 테이블이 없으면(ORA-00942) 연결 없음, 그 밖의 조회 실패는 None(확인하지 못함).
+    """
+    one = "" if doc_id is None else " AND vec_doc_id = :doc_id"
+    try:
+        await cursor.execute(f"SELECT space_key, title FROM di_doc WHERE vec_doc_id IS NOT NULL{one} ORDER BY space_key, doc_code, version_label",
+                             {} if doc_id is None else {"doc_id": doc_id})
+        rows = await cursor.fetchall()
+    except Exception as e:
+        if not is_missing_table(e):
+            logger.warning("[vector links] 삭제 전 연결 조회 실패: %s", (redact(str(e)).splitlines() or ["?"])[0][:200])
+            return None
+        rows = []
+    return {"rules": [title for _, title in rows], "spaces": sorted({space for space, _ in rows})}
+
+
+def delete_blocked(linked: dict | None) -> str | None:
+    """삭제를 거부할 사유. None = 삭제해도 된다. 시연 카드만 걸린 것(card_ids)은 막지 않는다."""
+    if linked is None or linked.get("rules") is None:
+        return "삭제할 수 없습니다 — 라이브 데모 내규와의 연결을 확인하지 못했습니다(DI_DOC 조회 실패)."
+    rules = linked["rules"]
+    if not rules:
+        return None
+    names = " · ".join(rules[:5]) + (f" 외 {len(rules) - 5}건" if len(rules) > 5 else "")
+    spaces = linked.get("spaces") or []
+    how = " / ".join(f"./venv/bin/python scripts/di_vector.py {s} --drop" for s in spaces) or "./venv/bin/python scripts/di_vector.py <문서 세트> --drop"
+    where = f" (문서 세트: {', '.join(spaces)})" if spaces else ""
+    return (f"삭제할 수 없습니다 — 라이브 데모 내규와의 연결 {len(rules)}건{where}: {names}. "
+            f"연결 해제: {how} (그 문서 세트가 연결한 문서를 삭제하고 연결을 해제)")
+
+
+async def _refuse_linked(cursor, doc_id: int | None = None) -> None:
+    linked = await read_rule_links(cursor, doc_id)
+    reason = delete_blocked(linked)
+    if reason:
+        raise DeleteBlocked(reason, linked)
+
+
+async def delete_unlinked_document(pool, doc_id: int) -> None:
+    """연결이 없는 것을 확인한 다음 같은 접속에서 삭제한다. 아니면 DeleteBlocked."""
+    async with pool.acquire() as conn:
+        async with conn.cursor() as cursor:
+            await _refuse_linked(cursor, doc_id)
+            await _delete_rows(cursor, doc_id)
+            await conn.commit()
 
 
 async def get_index_info(pool) -> dict:
@@ -1801,26 +1865,32 @@ async def get_onnx_model_detail(pool, model_name: str) -> dict:
 
 # === Vector Store Table Management ===
 
-async def drop_vector_tables(pool) -> dict:
-    """Vector Store 테이블(doc_chunks, documents)을 삭제한다."""
+async def _drop_tables(cursor) -> list[dict]:
     results = []
+    # doc_chunks 먼저 삭제 (외래키 의존성)
+    for tbl in ["DOC_CHUNKS", "DOCUMENTS"]:
+        try:
+            await cursor.execute(f"""
+                DECLARE v_cnt NUMBER;
+                BEGIN
+                    SELECT COUNT(*) INTO v_cnt FROM user_tables WHERE table_name = '{tbl}';
+                    IF v_cnt > 0 THEN
+                        EXECUTE IMMEDIATE 'DROP TABLE {tbl.lower()} CASCADE CONSTRAINTS PURGE';
+                    END IF;
+                END;
+            """)
+            results.append({"table": tbl, "status": "dropped"})
+        except Exception as e:
+            results.append({"table": tbl, "status": "error", "message": str(e)})
+    return results
+
+
+async def drop_vector_tables(pool) -> dict:
+    """Vector Store 테이블(doc_chunks, documents)을 삭제한다. 연결된 문서가 있거나 확인하지 못하면 DeleteBlocked."""
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            # doc_chunks 먼저 삭제 (외래키 의존성)
-            for tbl in ["DOC_CHUNKS", "DOCUMENTS"]:
-                try:
-                    await cursor.execute(f"""
-                        DECLARE v_cnt NUMBER;
-                        BEGIN
-                            SELECT COUNT(*) INTO v_cnt FROM user_tables WHERE table_name = '{tbl}';
-                            IF v_cnt > 0 THEN
-                                EXECUTE IMMEDIATE 'DROP TABLE {tbl.lower()} CASCADE CONSTRAINTS PURGE';
-                            END IF;
-                        END;
-                    """)
-                    results.append({"table": tbl, "status": "dropped"})
-                except Exception as e:
-                    results.append({"table": tbl, "status": "error", "message": str(e)})
+            await _refuse_linked(cursor)
+            results = await _drop_tables(cursor)
             await conn.commit()
     return {
         "tables": results,

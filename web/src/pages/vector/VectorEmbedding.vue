@@ -10,8 +10,9 @@ import Segmented from '@/components/demo/Segmented.vue'
 import KvGrid from '@/components/demo/KvGrid.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
 import VectorLinked from './VectorLinked.vue'
+import VectorDeleteModal from './VectorDeleteModal.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
-import { ONNX_LOAD_PLSQL } from '@/lib/vector'
+import { deleteBlockReason, ONNX_LOAD_PLSQL } from '@/lib/vector'
 import { fmtMs } from '@/lib/format'
 import { useSystemStore } from '@/stores/system'
 import { useVectorStore } from '@/stores/vector'
@@ -23,6 +24,7 @@ onMounted(() => { void v.loadConfig(); if (!v.docsLoaded) void v.loadDocs() })
 const SOURCES = [{ value: 'database', label: 'DB 내장 (ONNX)', hint: 'VECTOR_EMBEDDING() — DB 안' }, { value: 'external', label: '외부 API', hint: 'OpenAI 호환 임베딩 API' }]
 const pendingSource = ref<'database' | 'external' | null>(null)
 const askReset = ref(false)
+const resetBlocked = computed(() => deleteBlockReason(v.docs, v.docsError))
 const switching = ref(false)
 async function confirmSource() {
   if (!pendingSource.value) return
@@ -119,10 +121,10 @@ function pickOnnx(files: FileList | null) {
     <ConfirmModal :open="!!pendingSource" title="임베딩 소스 변경" confirm-label="변경" :busy="switching" @confirm="confirmSource" @cancel="pendingSource = null">
       벡터 차원이 달라지면 기존 임베딩과 호환되지 않아 초기화 · 다시 업로드가 필요합니다. 현재 검색 대화는 세션 탭에 보관됩니다.
     </ConfirmModal>
-    <ConfirmModal :open="askReset" title="Vector Store 초기화" danger confirm-label="초기화" :busy="v.tableBusy !== ''" @confirm="askReset = false; v.resetStore()" @cancel="askReset = false">
+    <VectorDeleteModal :open="askReset" title="Vector Store 초기화" confirm-label="초기화" :blocked="!!resetBlocked" :busy="v.tableBusy !== ''" @confirm="askReset = false; v.resetStore()" @cancel="askReset = false">
       취소하면 데이터 유지(차원이 다르면 ORA-51932). 초기화 시 문서 {{ v.docs.length }}건 삭제
       <VectorLinked :docs="v.docs" :error="v.docsError" />
-    </ConfirmModal>
+    </VectorDeleteModal>
     <ConfirmModal :open="!!pendingDelete" :title="`모델 삭제 — ${pendingDelete ?? ''}`" danger confirm-label="삭제" :busy="v.onnxBusy === 'delete'" @confirm="v.deleteModel(pendingDelete!); pendingDelete = null" @cancel="pendingDelete = null">
       이 모델로 만든 임베딩은 사용할 수 없게 됩니다.
     </ConfirmModal>

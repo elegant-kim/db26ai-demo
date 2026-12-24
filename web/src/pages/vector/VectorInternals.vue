@@ -1,11 +1,10 @@
 <script setup lang="ts">
 /** 「내부」 서브탭 — 테이블 생성 · 조회, Hybrid Vector Index 내부, 실행계획 비교, 임베딩 설정 · ONNX 모델 */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Table2, ListTree, Layers } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
-import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
 import ResultTable from '@/components/demo/ResultTable.vue'
 import Segmented from '@/components/demo/Segmented.vue'
@@ -13,13 +12,15 @@ import VectorEmbedding from './VectorEmbedding.vue'
 import CompareView from '@/components/demo/CompareView.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
 import VectorLinked from './VectorLinked.vue'
+import VectorDeleteModal from './VectorDeleteModal.vue'
 import { fmtNum } from '@/lib/format'
-import { planNote } from '@/lib/vector'
+import { deleteBlockReason, planNote } from '@/lib/vector'
 import { useVectorStore } from '@/stores/vector'
 
 const v = useVectorStore()
 const confirmDrop = ref(false)
 function askDrop() { confirmDrop.value = true; void v.loadDocs() }
+const dropBlocked = computed(() => deleteBlockReason(v.docs, v.docsError))
 onMounted(() => { if (!v.docsLoaded) void v.loadDocs() })
 const TARGETS = [{ value: 'DOC_CHUNKS', label: 'DOC_CHUNKS' }, { value: 'DOCUMENTS', label: 'DOCUMENTS' }]
 const tone = (s: string) => (s === 'created' ? 'positive' : s === 'existing' ? 'info' : s === 'dropped' ? 'negative' : 'default')
@@ -128,10 +129,10 @@ const KINDS = [{ k: 'def', label: '컬럼 정의', hint: 'USER_TAB_COLUMNS' }, {
     <!-- 관리: 임베딩 소스·ONNX 모델 적재 — 가끔 손대는 것이라 「내부」 맨 아래 -->
     <VectorEmbedding />
 
-    <ConfirmModal :open="confirmDrop" title="Vector Store 초기화" danger confirm-label="전체 삭제" :busy="v.tableBusy === 'drop'" @confirm="confirmDrop = false; v.manageTables('drop')" @cancel="confirmDrop = false">
+    <VectorDeleteModal :open="confirmDrop" title="Vector Store 초기화" confirm-label="전체 삭제" :blocked="!!dropBlocked" :busy="v.tableBusy === 'drop'" @confirm="confirmDrop = false; v.manageTables('drop')" @cancel="confirmDrop = false">
       documents · doc_chunks 테이블과 모든 청크 · 임베딩 삭제(복구 불가) — 문서 {{ v.docs.length }}건
       <VectorLinked :docs="v.docs" :error="v.docsError" />
-    </ConfirmModal>
+    </VectorDeleteModal>
   </div>
 </template>
 

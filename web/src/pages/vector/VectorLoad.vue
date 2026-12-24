@@ -5,15 +5,15 @@ import SqlBlock from '@/components/demo/SqlBlock.vue'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
-import ConfirmModal from '@/components/ui/ConfirmModal.vue'
 import PipelineProgress from '@/components/demo/PipelineProgress.vue'
 import Segmented from '@/components/demo/Segmented.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
 import VectorLinked from './VectorLinked.vue'
+import VectorDeleteModal from './VectorDeleteModal.vue'
 import { fmtMs, fmtNum, fmtDateTime } from '@/lib/format'
 import { useVectorStore } from '@/stores/vector'
-import type { Chunker } from '@/lib/vector'
+import { deleteBlockReason, type Chunker } from '@/lib/vector'
 
 const v = useVectorStore()
 const input = ref<HTMLInputElement | null>(null)
@@ -21,7 +21,8 @@ const over = ref(false)
 const pendingDelete = ref<number | null>(null)
 const target = computed(() => v.docs.find((d) => d.doc_id === pendingDelete.value) ?? null)
 // 확인 창을 열 때 목록을 다시 읽어 「연결된 것」 을 최신으로
-function askDelete(id: number) { pendingDelete.value = id; void v.loadDocs() }
+function askDelete(id: number) { pendingDelete.value = id; v.deleteError = null; void v.loadDocs() }
+const blocked = computed(() => deleteBlockReason(target.value ? [target.value] : [], v.docsError))
 function confirmDelete() { const id = pendingDelete.value; pendingDelete.value = null; if (id !== null) void v.removeDoc(id) }
 onMounted(() => { void v.loadDocs(); void v.loadConfig() })
 function pick(files: FileList | null) { const f = files?.[0]; if (f) void v.upload(f) }
@@ -117,11 +118,13 @@ const tone = (s: string) => (s === 'indexed' ? 'positive' : s === 'processing' ?
     <Card title="업로드된 문서" :subtitle="v.docs.length ? `${v.docs.length}건 · 인덱스 ${v.indexInfo?.embedding_model ?? '—'} (${v.indexInfo?.vector_dimensions ?? '—'}차원) · 임베딩 완료 청크 ${v.indexInfo?.embedded_chunks ?? '—'}/${v.indexInfo?.total_chunks ?? '—'}` : '문서 없음'" :icon="FileText">
       <template #actions><Button variant="ghost" size="sm" @click="v.loadDocs(); v.loadConfig(true)">새로고침</Button></template>
       <ErrorBox :message="v.docsError" title="문서 목록 조회 실패" />
+      <ErrorBox class="mb-3" :message="v.deleteError" title="문서 삭제 실패" />
       <EmptyState v-if="!v.docs.length && !v.docsError" :icon="FileText" title="PDF 업로드" desc="청크 분할 → 임베딩 → 인덱싱" compact />
       <div v-if="v.docs.length" class="rounded-md overflow-hidden" style="border: 1px solid var(--border-default);">
         <div v-for="d in v.docs" :key="d.doc_id" class="row flex items-center gap-3 px-3 py-2 text-sm" style="background: var(--bg-elevated);">
           <FileText :size="16" :stroke-width="1.75" class="shrink-0" style="color: var(--text-muted);" />
           <span class="flex-1 min-w-0 truncate font-medium" style="color: var(--text-primary);">{{ d.filename }}</span>
+          <Badge v-if="d.linked?.rules?.length" tone="info" class="shrink-0">라이브 데모 연결</Badge>
           <Badge :tone="tone(d.status)">{{ d.status }}</Badge>
           <span class="text-xs tabular-nums" style="color: var(--text-secondary);">{{ fmtNum(d.chunks_count) }}청크<template v-if="d.embed_dim"> · {{ d.embed_dim }}차원</template></span>
           <span class="text-xs hidden md:inline" style="color: var(--text-muted);">{{ fmtDateTime(d.upload_date) }}</span>
@@ -130,11 +133,11 @@ const tone = (s: string) => (s === 'indexed' ? 'positive' : s === 'processing' ?
       </div>
     </Card>
 
-    <ConfirmModal :open="pendingDelete !== null" title="문서 삭제" danger confirm-label="삭제" @confirm="confirmDelete" @cancel="pendingDelete = null">
+    <VectorDeleteModal :open="pendingDelete !== null" title="문서 삭제" confirm-label="삭제" :blocked="!!blocked" @confirm="confirmDelete" @cancel="pendingDelete = null">
       <div class="font-medium break-all" style="color: var(--text-primary);">{{ target?.filename }}</div>
       문서 · 청크 · 임베딩 삭제(복구 불가)
       <VectorLinked :docs="target ? [target] : []" :error="v.docsError" />
-    </ConfirmModal>
+    </VectorDeleteModal>
   </div>
 </template>
 

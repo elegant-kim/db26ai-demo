@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app import vector_cards
+from app import vector_cards, vector_search
 from app.routers import vector as router
 
 
@@ -90,3 +90,100 @@ class TestUploadSse:
             raise RuntimeError("x")
 
         assert self._post(monkeypatch, fake) == ["error"]
+
+
+class _Cursor:
+    """가짜 커서 — 연결 조회만 흉내 낸다. 삭제 문장은 _delete_rows · _drop_tables 감시가 가로챈다."""
+
+    def __init__(self, links, log):
+        self.links, self.log = links, log
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, sql, binds=None):
+        self.log.append(sql)
+        if isinstance(self.links, Exception):
+            raise self.links
+
+    async def fetchall(self):
+        return self.links
+
+
+class _Pool:
+    def __init__(self, links):
+        self.links, self.log, self.commits = links, [], 0
+
+    def acquire(self):
+        return self
+
+    def cursor(self):
+        return _Cursor(self.links, self.log)
+
+    async def commit(self):
+        self.commits += 1
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class TestDeleteBlocked:
+    def test_연결_있음은_거부하고_무엇과_연결됐는지_적는다(self):
+        reason = vector_search.delete_blocked({"rules": ["내규 A", "내규 B"], "spaces": ["own"]})
+        assert "2건" in reason and "내규 A · 내규 B" in reason and "scripts/di_vector.py own --drop" in reason
+
+    def test_카드만_걸린_것과_연결_없음은_허용(self):
+        assert vector_search.delete_blocked({"rules": [], "card_ids": [1, 2]}) is None
+        assert vector_search.delete_blocked({"rules": []}) is None
+
+    def test_확인하지_못하면_거부(self):
+        assert "확인하지 못했습니다" in vector_search.delete_blocked(None)
+        assert "확인하지 못했습니다" in vector_search.delete_blocked({"rules": None, "card_ids": []})
+
+
+class TestDeleteRoutes:
+    """라우터 → 판정 → 삭제. 거부일 때 삭제 함수가 불리지 않는다. DB 없이."""
+
+    def _run(self, monkeypatch, links, call):
+        fake = _Pool(links)
+        deleted = []
+
+        async def pool():
+            return fake
+
+        async def delete_rows(cursor, doc_id):
+            deleted.append(doc_id)
+
+        async def drop_tables(cursor):
+            deleted.append("tables")
+            return [{"table": "DOC_CHUNKS", "status": "dropped"}]
+
+        monkeypatch.setattr(router, "get_pool", pool)
+        monkeypatch.setattr(vector_search, "_delete_rows", delete_rows)
+        monkeypatch.setattr(vector_search, "_drop_tables", drop_tables)
+        res = asyncio.run(call())
+        return res, deleted, fake
+
+    @pytest.mark.parametrize("links", [[("own", "내규 A")], Exception("ORA-03113: end-of-file on communication channel")])
+    @pytest.mark.parametrize("call", [lambda: router.vector_delete_document(7), router.vector_drop_tables], ids=["문서", "테이블"])
+    def test_거부(self, monkeypatch, links, call):
+        res, deleted, fake = self._run(monkeypatch, links, call)
+        body = json.loads(res.body)
+        assert res.status_code == 409 and body["success"] is False and body["error"] and "linked" in body
+        assert deleted == [] and fake.commits == 0
+
+    @pytest.mark.parametrize("links", [[], Exception("ORA-00942: table or view does not exist")])
+    def test_연결이_없으면_지금처럼_삭제(self, monkeypatch, links):
+        res, deleted, fake = self._run(monkeypatch, links, lambda: router.vector_delete_document(7))
+        assert res["success"] is True and deleted == [7] and fake.commits == 1
+        assert "vec_doc_id = :doc_id" in fake.log[0]
+
+    def test_연결이_없으면_테이블_삭제(self, monkeypatch):
+        res, deleted, _ = self._run(monkeypatch, [], router.vector_drop_tables)
+        assert res["success"] is True and deleted == ["tables"]

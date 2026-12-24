@@ -63,7 +63,7 @@ export interface IndexInfo {
 export interface VizPoint { chunk_id: number; source_file: string; page_num: number; x: number; y: number; matched: boolean }
 export interface VizData { success: boolean; points: VizPoint[]; query_point?: { x: number; y: number; label: string }; total_chunks?: number; error?: string }
 export interface DocItem { doc_id: number; filename: string; upload_date: string; status: string; chunks_count: number; embed_dim?: number | null; linked?: DocLinks }
-/** 문서에 연결된 것 — 라이브 데모의 내규(DI_DOC) · 패턴이 맞는 시연 카드. null = 확인 실패 */
+/** 문서에 연결된 것 — 라이브 데모의 내규(DI_DOC, 삭제 차단) · 패턴이 맞는 시연 카드. null = 확인 실패 */
 export interface DocLinks { rules: string[] | null; card_ids: number[] | null }
 export interface TableAction { success: boolean; tables?: { table: string; status: string; message?: string }[]; created?: string[]; existing?: string[]; sql_executed?: string; error?: string }
 export interface EmbeddingConfig { success: boolean; source: 'database' | 'external'; model: string; external_api_url?: string; external_api_key_set?: boolean; message?: string; error?: string }
@@ -178,6 +178,13 @@ export function linkSummary(docs: DocItem[]): { rules: string[] | null; cards: n
   }
   const cards = ids === null ? null : ids.size
   return { rules, cards, linked: !!rules?.length || !!cards, unknown: rules === null || cards === null }
+}
+
+/** 삭제를 막는 사유 한 줄 — 서버(delete_blocked)와 같은 기준: 내규 연결 있음 · 확인 실패. 시연 카드만 걸린 것은 막지 않는다 */
+export function deleteBlockReason(docs: DocItem[], error: string | null = null): string | null {
+  const rules = linkSummary(docs).rules
+  if (error || rules === null) return '삭제 불가 — 내규 연결 확인 실패'
+  return rules.length ? '삭제 불가 — 라이브 데모 내규와 연결' : null
 }
 
 /** 실행계획 한쪽의 한 줄 설명 — 계획에서 읽은 것만(어느 모양이 될지는 옵티마이저가 그때의 통계로 정한다) */
