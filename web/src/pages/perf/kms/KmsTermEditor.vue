@@ -3,6 +3,7 @@
  * 지식 라이브러리 — 용어 하나 더하기 · 고치기 · 지우기(용어집 안에서, 2026-12-04).
  * term 이 없으면 새 용어 — 서버가 같은 주제의 용어 파일 끝에 붙인다. 고치거나 지우기 전의 파일은 서버가 `_지난판/_용어` 에 남긴다.
  */
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Trash2, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
@@ -81,7 +82,7 @@ function onKey(e: KeyboardEvent) {
         <button type="button" title="빼기" @click="f.see = f.see.filter((x) => x !== c)"><X :size="13" /></button>
       </span>
     </div>
-    <div v-if="errors.length" class="note"><div v-for="e in errors" :key="e">{{ e }}</div></div>
+    <ErrorBox :message="errors.join('\n')" />
     <div class="flex items-center gap-2">
       <Button v-if="term" variant="ghost" size="sm" @click="askDelete = true"><Trash2 :size="13" style="color: var(--accent-negative);" />지우기</Button>
       <span class="grow" />
@@ -103,5 +104,4 @@ textarea.inp { resize: vertical; }
 .rel { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; font-size: 13px; color: var(--text-primary); background: var(--bg-elevated); border: 1px solid var(--border-default); }
 .rel button { color: var(--text-muted); display: inline-flex; padding: 1px; border-radius: 4px; }
 .rel button:hover { color: var(--accent-negative); }
-.note { padding: 8px 12px; border-radius: 6px; font-size: 13px; color: var(--text-primary); background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); }
 </style>

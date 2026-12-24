@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * ⌘K 빠른 이동 — investhub CommandPalette 이식(설계서 05 §6.7, D5). 데이터는 메뉴 7개 + `/api/guide/features` 의 기능 34개.
+ * ⌘K 빠른 이동 — investhub CommandPalette 이식(설계서 05 §6.7, D5). 데이터는 메뉴 7개 + `/api/guide/features` 의 기능 목록.
  * 권한(RBAC)은 이 앱에 없으므로 뺐고, 최근 항목은 localStorage 에 5개.
  * 장표(P5, 2026-09-29): 덱의 쪽마다 `장표: 제목 p3 · VS-03` 항목 — 기능에 연결된 쪽은 그 기능 화면으로 가며 열고, 아니면 제자리에서 연다.
  */
@@ -11,6 +11,8 @@ import { MENUS, menuById } from '@/lib/menu'
 import { tabToMenuId } from '@/lib/guide'
 import { useGuideStore } from '@/stores/guide'
 import { useSlidesStore } from '@/stores/slides'
+import { useDialogFocus } from '@/composables/useDialogFocus'
+import { useEscClose } from '@/composables/useEscClose'
 
 interface Item { label: string; desc: string; path: string; keyword: string; group: '메뉴' | '기능' | '장표'; tab?: string; slide?: string }
 const guide = useGuideStore()
@@ -74,11 +76,14 @@ function execute(item: Item) {
 function onKeydown(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); guide.togglePalette(); return }
   if (!guide.paletteOpen) return
-  if (e.key === 'Escape') { e.preventDefault(); guide.hidePalette() }
-  else if (e.key === 'ArrowDown') { e.preventDefault(); selected.value = Math.min(all.value.length - 1, selected.value + 1) }
+  if (e.key === 'ArrowDown') { e.preventDefault(); selected.value = Math.min(all.value.length - 1, selected.value + 1) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); selected.value = Math.max(0, selected.value - 1) }
   else if (e.key === 'Enter') { e.preventDefault(); const it = all.value[selected.value]; if (it) execute(it) }
 }
+// Esc 는 맨 위의 창 하나만 닫는다 — 확인 창 위에 띄운 빠른 이동이 먼저 닫히게
+useEscClose(() => guide.paletteOpen, () => guide.hidePalette())
+const panel = ref<HTMLElement | null>(null)
+useDialogFocus(() => guide.paletteOpen, panel)
 watch(() => guide.paletteOpen, async (v) => { if (v) { void guide.load(); void slides.load(); await nextTick(); inputRef.value?.focus() } else { query.value = ''; selected.value = 0 } })
 onMounted(() => { loadRecents(); window.addEventListener('keydown', onKeydown) })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
@@ -87,7 +92,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <template>
   <Teleport to="body">
     <div v-if="guide.paletteOpen" class="fixed inset-0 z-[1100] flex items-start justify-center pt-[14vh] px-4" style="background: rgba(0,0,0,0.42); backdrop-filter: blur(2px);" @click.self="guide.hidePalette()">
-      <div class="w-full max-w-[620px] rounded-xl overflow-hidden" style="background: var(--bg-elevated); border: 1px solid var(--border-default); box-shadow: var(--shadow-elevated);">
+      <div ref="panel" tabindex="-1" role="dialog" aria-modal="true" aria-label="빠른 이동" class="w-full max-w-[620px] rounded-xl overflow-hidden outline-none" style="background: var(--bg-elevated); border: 1px solid var(--border-default); box-shadow: var(--shadow-elevated);">
         <div class="flex items-center gap-2 px-3 py-2.5" style="border-bottom: 1px solid var(--border-default);">
           <Search :size="18" :stroke-width="1.75" style="color: var(--text-muted);" />
           <input ref="inputRef" v-model="query" type="text" placeholder="메뉴·기능 검색 (예: 하이브리드, ETag, 실행계획, AWR)" class="flex-1 bg-transparent outline-none text-sm" style="color: var(--text-primary);" autocomplete="off" />
@@ -108,7 +113,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
             </button>
           </template>
           <template v-if="feats.length">
-            <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider" style="color: var(--text-muted);">기능 {{ q ? '' : '(일부 — 검색어를 입력하면 34개 전부)' }}</div>
+            <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider" style="color: var(--text-muted);">기능 {{ q ? '' : `(일부 · 전체 ${featureItems.length}건)` }}</div>
             <button v-for="(it, i) in feats" :key="'f' + it.path + it.label" class="w-full flex items-start gap-2 px-3 py-2 text-left" :style="{ background: selected === offFeats + i ? 'var(--accent-primary-soft)' : 'transparent', color: 'var(--text-primary)' }" @mouseenter="selected = offFeats + i" @click="execute(it)">
               <div class="flex-1 min-w-0"><div class="text-sm font-medium">{{ it.label }} <span class="text-[11px] font-normal ml-1" style="color: var(--text-muted);">{{ it.tab }}</span></div><div class="text-xs truncate" style="color: var(--text-muted);">{{ it.desc }}</div></div>
               <CornerDownLeft v-if="selected === offFeats + i" :size="13" :stroke-width="1.75" class="mt-1 shrink-0" style="color: var(--text-muted);" />

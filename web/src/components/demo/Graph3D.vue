@@ -130,7 +130,7 @@ defineExpose({ flyTo, fit })
 
 onMounted(async () => {
   if (!el.value) return
-  if (!webglOk()) { loading.value = false; emit('unsupported', '이 브라우저에서는 WebGL 을 쓸 수 없습니다.'); return }
+  if (!webglOk()) { loading.value = false; emit('unsupported', 'WebGL 사용 불가'); return }
   try {
     const [{ default: ForceGraph3D }, st] = await Promise.all([import('3d-force-graph'), import('three-spritetext')])
     SpriteText = st.default
@@ -207,6 +207,6 @@ onBeforeUnmount(() => { ro?.disconnect(); mo?.disconnect(); graph?._destructor?.
 <template>
   <div class="relative rounded-md overflow-hidden" :style="{ height: `${height}px`, background: 'var(--graph-bg)', border: '1px solid var(--border-default)' }">
     <div ref="el" class="absolute inset-0" style="cursor: grab;"></div>
-    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-sm" style="color: var(--text-muted);">3D 그래프를 준비하는 중…</div>
+    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-sm" style="color: var(--text-muted);">준비 중</div>
   </div>
 </template>

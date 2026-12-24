@@ -3,13 +3,15 @@ import { watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { X as XIcon } from 'lucide-vue-next'
 import { MENUS, type MenuDef } from '@/lib/menu'
+import { useEscClose } from '@/composables/useEscClose'
 
-defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ open: boolean }>()
 const route = useRoute()
 const router = useRouter()
 
 watch(() => route.path, () => emit('close'))
+useEscClose(() => props.open, () => emit('close'))
 
 function go(m: MenuDef) {
   router.push(m.path)
@@ -19,10 +21,10 @@ function go(m: MenuDef) {
 
 <template>
   <div v-if="open" class="md:hidden fixed inset-0 z-40" style="background: rgba(0, 0, 0, 0.4);" @click="emit('close')">
-    <aside class="absolute left-0 top-0 bottom-0 w-72 p-4 overflow-y-auto" style="background: var(--bg-elevated); box-shadow: var(--shadow-elevated);" @click.stop>
+    <aside role="dialog" aria-modal="true" aria-label="메뉴" class="absolute left-0 top-0 bottom-0 w-72 p-4 overflow-y-auto" style="background: var(--bg-elevated); box-shadow: var(--shadow-elevated);" @click.stop>
       <div class="flex items-center justify-between mb-4 pb-3 border-b" style="border-color: var(--border-default);">
         <div class="font-semibold text-lg" style="color: var(--accent-primary);">26ai 데모</div>
-        <button class="p-2 inline-flex items-center justify-center" style="color: var(--text-secondary);" @click="emit('close')"><XIcon :size="18" :stroke-width="1.75" /></button>
+        <button class="p-2 inline-flex items-center justify-center" style="color: var(--text-secondary);" aria-label="닫기" @click="emit('close')"><XIcon :size="18" :stroke-width="1.75" /></button>
       </div>
       <nav class="flex flex-col gap-1">
         <button

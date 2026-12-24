@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CategoryScale, Chart, Filler, Legend, LinearScale, LineController, LineElement, PointElement, Tooltip, type ChartConfiguration } from 'chart.js'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { cssVar, seriesPalette } from '@/composables/useChartTheme'
 
 Chart.register(CategoryScale, LinearScale, LineElement, LineController, PointElement, Tooltip, Legend, Filler)
 
@@ -24,21 +25,14 @@ function withAlpha(c: string, a: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`
 }
 
-function readVar(name: string, fallback: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
-}
-function palette(): string[] {
-  // 첫 색 = 브랜드 액센트(테마에 따라 값이 다르므로 렌더 시점에 읽는다)
-  return [readVar('--accent-primary', '#C74634'), '#0a84ff', '#00a82d', '#ff9500', '#7c75ff', '#34c759', '#ffcc00', '#af52de', '#5ac8fa']
-}
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 let chart: Chart | null = null
 
 function buildConfig(): ChartConfiguration {
-  const text = readVar('--text-secondary', '#425466')
-  const grid = readVar('--border-default', '#eef1f6')
-  const pal = palette()
+  const text = cssVar('--text-secondary')
+  const grid = cssVar('--border-default')
+  const pal = seriesPalette()
   return {
     type: 'line',
     data: {

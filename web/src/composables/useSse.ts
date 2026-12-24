@@ -1,5 +1,5 @@
 /**
- * SSE 수신 — fetch + ReadableStream (설계서 05 §4.4). 이 앱에서 SSE 는 PDF 업로드(POST /api/vector/upload) 뿐이다.
+ * SSE 수신 — fetch + ReadableStream (설계서 05 §4.4). 서버의 짝은 app/sse.py — 업로드 · 일괄 등록 · 시나리오 · 시뮬레이션처럼 오래 걸리는 POST 가 쓴다.
  * 서버 형식: "event: <type>\ndata: <json>\n\n". event-stream 이 아니면(오류 JSON 등) 한 번의 done/error 로 흘려보낸다.
  */
 export type SseHandler = (type: string, data: any) => void

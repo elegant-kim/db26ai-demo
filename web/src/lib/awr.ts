@@ -33,7 +33,7 @@ export const SECTION_KEYS = [
 export const AWR_MAX_BYTES = 20 * 1024 * 1024
 export const ANALYZE_TIMEOUT_MS = 180_000
 
-/** 분석은 SSE 가 아니다 — LLM 이 끝나면 JSON 이 한 번에 온다 (30~120초). 진행 표시는 화면의 타이머 연출. */
+/** 분석은 SSE 가 아니다 — LLM 이 끝나면 JSON 이 한 번에 온다 (30~120초). */
 export async function analyzeAwr(file: File, provider?: string): Promise<AnalyzeResult> {
   const form = new FormData()
   form.append('file', file)
@@ -47,8 +47,7 @@ export const awrFollowup = (session_id: string, question: string, provider?: str
     '/api/awr/followup', { session_id, question, provider: provider || '' }, { timeout: ANALYZE_TIMEOUT_MS },
   ).then((r) => r.data)
 
-export const awrSourceUrl = (session_id: string, section?: string) =>
-  `/api/awr/source/${encodeURIComponent(session_id)}${section ? `?section=${encodeURIComponent(section)}` : ''}`
+export const awrSourceUrl = (session_id: string) => `/api/awr/source/${encodeURIComponent(session_id)}`
 
 /** 저장해 둔 분석 응답(JSON) 을 그대로 세션으로 연다 — 시연·캡처용 (`/perf?sub=analyze&load=<url>`) */
 export const loadAwrJson = (url: string) => api.get<AnalyzeResult>(url).then((r) => r.data)

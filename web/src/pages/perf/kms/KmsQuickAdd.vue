@@ -4,10 +4,12 @@
  * 제목을 비우면 본문 첫 줄, 종류는 글을 보고 어림한다(바꿀 수 있다), 주제는 지금 보던 주제 · 마지막에 쓴 주제.
  * 저장 ⌘Enter. 붙여 넣은 글이 있으면 닫을 때 한 번 묻는다.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { Zap, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
+import { useDialogFocus } from '@/composables/useDialogFocus'
 import { errorMessage } from '@/lib/api'
 import {
   createKmsEntry, fieldErrors, firstLine, guessKind, KIND_HINT, KIND_TONE, KINDS, lastTopic, leafOptions, rememberTopic, splitList,
@@ -28,6 +30,12 @@ const bodyEl = ref<HTMLTextAreaElement | null>(null)
 const leafOpts = computed(() => leafOptions(props.ix.topics ?? []))
 const leafs = computed(() => new Set(leafOpts.value.map((o) => o.value)))
 const titleHint = computed(() => firstLine(f.body))
+// body 에 띄운 창이라 페이지를 떠나도 남는다 — 떠난 동안은 그리지 않는다(쓰던 글은 남긴다)
+const away = ref(false)
+onDeactivated(() => { away.value = true })
+onActivated(() => { away.value = false })
+const panel = ref<HTMLElement | null>(null)
+useDialogFocus(() => props.open && !away.value, panel)
 
 watch(() => props.open, async (o) => {
   if (!o) return
@@ -60,7 +68,7 @@ function close() {
   emit('close')
 }
 function onKey(e: KeyboardEvent) {
-  if (!props.open) return
+  if (!props.open || away.value) return
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save() } else if (e.key === 'Escape') { e.preventDefault(); close() }
 }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -70,17 +78,17 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-[60] flex items-center justify-center p-4" style="background: rgba(0, 0, 0, 0.5);" @click.self="close">
-      <div class="w-full max-w-2xl rounded-md p-5 flex flex-col gap-3" style="background: var(--bg-elevated); box-shadow: var(--shadow-elevated);" role="dialog" aria-label="빠른 추가">
+    <div v-if="open && !away" class="fixed inset-0 z-[60] flex items-center justify-center p-4" style="background: rgba(0, 0, 0, 0.5);" @click.self="close">
+      <div ref="panel" tabindex="-1" class="w-full max-w-2xl rounded-md p-5 flex flex-col gap-3 outline-none" style="background: var(--bg-elevated); box-shadow: var(--shadow-elevated);" role="dialog" aria-modal="true" aria-label="빠른 추가">
         <div class="flex items-center gap-2">
           <Zap :size="17" style="color: var(--accent-primary);" />
           <h3 class="m-0 text-base font-semibold" style="color: var(--text-primary);">빠른 추가</h3>
-          <span class="text-xs" style="color: var(--text-muted);">붙여 넣고 저장 — 초안으로 들어가고, 정리는 나중에 「초안」 에서</span>
+          <span class="text-xs" style="color: var(--text-muted);">초안으로 저장</span>
           <span class="grow" />
-          <button type="button" title="닫기 (Esc)" style="color: var(--text-muted);" @click="close"><X :size="17" /></button>
+          <button type="button" title="닫기 (Esc)" aria-label="닫기" style="color: var(--text-muted);" @click="close"><X :size="17" /></button>
         </div>
 
-        <textarea ref="bodyEl" v-model="f.body" rows="12" class="inp mono" spellcheck="false" placeholder="본문을 붙여 넣는다 — SQL · 명령 · 메모 무엇이든 (Markdown)" />
+        <textarea ref="bodyEl" v-model="f.body" rows="12" class="inp mono" spellcheck="false" placeholder="본문 — SQL · 명령 · 메모 (Markdown)" />
         <input v-model="f.title" type="text" class="inp" maxlength="200" :placeholder="titleHint ? `제목 — 비우면 「${titleHint}」` : '제목 — 비우면 본문 첫 줄'" />
 
         <div class="flex items-center gap-1 flex-wrap">
@@ -91,10 +99,10 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
         </div>
         <div class="grid gap-2 sm:grid-cols-2">
           <SearchableSelect v-model="f.topic" :options="leafOpts" placeholder="주제를 고르세요" />
-          <input v-model="f.tags" type="text" class="inp" placeholder="꼬리표 — 쉼표로 나눈다(없어도 된다)" />
+          <input v-model="f.tags" type="text" class="inp" placeholder="꼬리표 — 쉼표로 구분(선택)" />
         </div>
 
-        <div v-if="errors.length" class="note neg"><div v-for="e in errors" :key="e">{{ e }}</div></div>
+        <ErrorBox :message="errors.join('\n')" />
         <div v-if="askClose" class="note warm flex items-center gap-2 flex-wrap">
           <span class="grow">붙여 넣은 글을 버리고 닫을까요?</span>
           <Button variant="secondary" size="sm" @click="askClose = false">계속 쓰기</Button>
@@ -125,7 +133,6 @@ textarea.inp { resize: vertical; }
 .dot[data-tone='warm'] { background: var(--accent-warm); }
 .dot[data-tone='code'] { background: var(--text-secondary); }
 .note { padding: 9px 12px; border-radius: 6px; font-size: 13px; color: var(--text-primary); line-height: 1.55; }
-.note.neg { background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); }
 .note.warm { background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); }
 .kbd { margin-left: 4px; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 10px; opacity: 0.75; }
 </style>

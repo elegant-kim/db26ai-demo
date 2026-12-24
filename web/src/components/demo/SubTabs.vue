@@ -8,16 +8,16 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>()
 </script>
 
 <template>
-  <div class="flex gap-1 flex-wrap">
+  <div class="flex gap-1 flex-wrap" role="tablist">
     <button
-      v-for="t in tabs" :key="t.id"
+      v-for="t in tabs" :key="t.id" type="button" role="tab" :aria-selected="modelValue === t.id"
       class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-md transition-colors duration-150"
       :style="{ background: modelValue === t.id ? 'var(--accent-primary-soft)' : 'transparent', color: modelValue === t.id ? 'var(--accent-primary)' : 'var(--text-secondary)' }"
       @click="emit('update:modelValue', t.id)"
     >
       <component v-if="t.icon" :is="t.icon" :size="16" :stroke-width="1.75" />
       {{ t.label }}
-      <span v-if="t.badge != null && t.badge !== ''" class="text-xs px-1.5 rounded-full" style="background: var(--accent-primary); color: #fff; min-width: 1.25rem; line-height: 1.25rem;">{{ t.badge }}</span>
+      <span v-if="t.badge != null && t.badge !== ''" class="text-xs px-1.5 rounded-full" style="background: var(--accent-primary); color: var(--text-on-accent); min-width: 1.25rem; line-height: 1.25rem;">{{ t.badge }}</span>
     </button>
   </div>
 </template>

@@ -1,9 +1,12 @@
 """AWR 분석 라우터 — /api/awr/* (계획서 5-4 에서 routes.py 에서 분리, 2026-09-05).
 
 경로·응답은 routes.py 에 있던 그대로다. 분석 본체는 app/awr_analyzer_v2.py.
-주의: /analyze 는 SSE 가 아니라 **분석이 끝난 뒤 JSON 한 번**을 돌려준다(30~120초). 화면의 진행 표시는 타이머 연출이다.
+주의: /analyze 는 SSE 가 아니라 **분석이 끝난 뒤 JSON 한 번**을 돌려준다(30~120초). 화면은 경과 시간만 보인다.
 """
+import asyncio
+import logging
 import time
+import uuid
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -16,14 +19,32 @@ from app.awr_analyzer_v2 import (
     followup_question_v2,
     parse_awr_html_v2,
 )
+from app.redact import redact
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/awr", tags=["awr"])
 
 MAX_AWR_UPLOAD_SIZE = 20 * 1024 * 1024  # 20MB
 MAX_FOLLOWUP_CHARS = 40_000  # 후속 답변 상한 — 정상 답변은 2~6천 자
+MAX_SESSIONS = 20  # 원문(최대 20MB)을 들고 있는 분석 세션 수 — 넘으면 오래된 것부터 버린다
+
+# 올린 HTML 을 앱과 같은 출처로 되돌려 준다 — sandbox 로 그 안의 스크립트가 앱 출처에서 돌지 않게 한다
+SOURCE_HEADERS = {"Content-Security-Policy": "sandbox", "X-Content-Type-Options": "nosniff"}
+
+_awr_cache: dict = {}  # 넣은 차례 = 오래된 것부터
 
 
-_awr_cache: dict = {}
+def _is_html_name(name: str | None) -> bool:
+    return (name or "").lower().endswith((".html", ".htm"))
+
+
+def _remember(entry: dict) -> str:
+    """분석 세션을 담고 추측할 수 없는 ID 를 돌려준다."""
+    session_id = f"awr_{uuid.uuid4().hex}"
+    _awr_cache[session_id] = entry
+    while len(_awr_cache) > MAX_SESSIONS:
+        _awr_cache.pop(next(iter(_awr_cache)))
+    return session_id
 
 
 class AWRFollowupRequest(BaseModel):
@@ -35,7 +56,7 @@ class AWRFollowupRequest(BaseModel):
 @router.post("/analyze")
 async def awr_analyze_v2(file: UploadFile = File(...), provider: str = Form("")):
     """AWR HTML 파일 업로드 → 파싱 (23개 섹션) → LLM 분석 (8개 섹션 보고서)"""
-    if not file.filename.lower().endswith((".html", ".htm")):
+    if not _is_html_name(file.filename):
         return JSONResponse(
             status_code=400,
             content={"success": False, "error": "HTML 파일만 업로드 가능합니다."},
@@ -52,7 +73,7 @@ async def awr_analyze_v2(file: UploadFile = File(...), provider: str = Form(""))
     try:
         # 1) HTML 파싱
         html_text = content.decode("utf-8", errors="replace")
-        parsed = parse_awr_html_v2(html_text)
+        parsed = await asyncio.to_thread(parse_awr_html_v2, html_text)
 
         if parsed["section_count"] == 0:
             return JSONResponse(
@@ -83,13 +104,7 @@ async def awr_analyze_v2(file: UploadFile = File(...), provider: str = Form(""))
             )
 
         # 캐싱
-        session_id = f"awr_{int(time.time())}"
-        _awr_cache[session_id] = {
-            "parsed": parsed,
-            "sections": llm_result,
-            "provider": provider,
-            "html": html_text,
-        }
+        session_id = _remember({"parsed": parsed, "sections": llm_result, "provider": provider, "html": html_text})
 
         return {
             "success": True,
@@ -109,12 +124,11 @@ async def awr_analyze_v2(file: UploadFile = File(...), provider: str = Form(""))
         }
 
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        logger.warning("AWR 분석 실패: %s", redact(str(e)))
         elapsed_ms = int((time.time() - start) * 1000)
         return JSONResponse(
             status_code=500,
-            content={"success": False, "error": str(e), "elapsed_ms": elapsed_ms},
+            content={"success": False, "error": redact(str(e)), "elapsed_ms": elapsed_ms},
         )
 
 
@@ -149,76 +163,27 @@ async def awr_followup(req: AWRFollowupRequest):
         }
 
     except Exception as e:
+        logger.warning("AWR 후속 질문 실패: %s", redact(str(e)))
         elapsed_ms = int((time.time() - start) * 1000)
         return JSONResponse(
             status_code=500,
-            content={"success": False, "error": str(e), "elapsed_ms": elapsed_ms},
+            content={"success": False, "error": redact(str(e)), "elapsed_ms": elapsed_ms},
         )
 
 
 @router.get("/source/{session_id}")
-async def awr_source_html_v2(session_id: str, section: str = ""):
-    """AWR HTML 원문 보기"""
+async def awr_source_html_v2(session_id: str):
+    """AWR HTML 원문 보기 — 응답 헤더 CSP sandbox(스크립트 실행 안 함)"""
     cached = _awr_cache.get(session_id)
     if not cached or "html" not in cached:
         return HTMLResponse(
-            "<h2>AWR 원문을 찾을 수 없습니다. 파일을 다시 업로드해 주세요.</h2>",
+            '<meta charset="UTF-8"><h2>AWR 원문을 찾을 수 없습니다. 파일을 다시 업로드해 주세요.</h2>',
             status_code=404,
+            headers=SOURCE_HEADERS,
         )
 
     html = cached["html"]
-
-    if "<meta" not in html[:500].lower() or "charset" not in html[:500].lower():
+    if "charset" not in html[:500].lower():
         html = '<meta charset="UTF-8">\n' + html
 
-    if section:
-        section_lower = section.lower()
-        anchor_id = "awr_highlight_target"
-        highlight_css = (
-            '<style>#awr_highlight_target { '
-            'outline: 3px solid #f59e0b !important; '
-            'outline-offset: 4px !important; '
-            'background-color: #fff3cd !important; '
-            '}</style>'
-        )
-
-        search_pos = html.lower().find(section_lower)
-        if search_pos >= 0:
-            anchor_tag = f'<a id="{anchor_id}"></a>'
-            html = html[:search_pos] + anchor_tag + html[search_pos:]
-
-            scroll_script = f"""
-{highlight_css}
-<script>
-document.addEventListener('DOMContentLoaded', function() {{
-    var el = document.getElementById('{anchor_id}');
-    if (el) {{
-        var target = el.nextElementSibling || el.parentElement;
-        if (target && target.tagName === 'TABLE') {{
-            target.id = '{anchor_id}';
-            el.remove();
-        }} else {{
-            var parent = el.parentElement;
-            while (parent && parent.tagName !== 'TABLE' && parent.tagName !== 'BODY') {{
-                parent = parent.parentElement;
-            }}
-            if (parent && parent.tagName === 'TABLE') {{
-                parent.id = '{anchor_id}';
-                el.remove();
-            }}
-        }}
-        var highlighted = document.getElementById('{anchor_id}');
-        if (highlighted) {{
-            setTimeout(function() {{ highlighted.scrollIntoView({{ behavior: 'smooth', block: 'start' }}); }}, 300);
-        }}
-    }}
-}});
-</script>
-"""
-            if "</body>" in html.lower():
-                idx = html.lower().rfind("</body>")
-                html = html[:idx] + scroll_script + html[idx:]
-            else:
-                html += scroll_script
-
-    return HTMLResponse(html, media_type="text/html; charset=utf-8")
+    return HTMLResponse(html, media_type="text/html; charset=utf-8", headers=SOURCE_HEADERS)

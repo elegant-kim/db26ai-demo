@@ -74,7 +74,7 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
    *  표본은 이름만, 넣은 자료는 화면 정의에 실려 온 재료를 되돌려 보낸다. 실패하면 던진다 — 부르는 쪽이 그 자리에 적는다 */
   async function recompare(s: BundleSession, a: SlotRange, b: SlotRange) {
     const r = await compareRanges(s.sampleKind ? { sample: s.sampleKind, a, b } : { input: s.view.compare_input, a, b })
-    if (!r.success) throw new Error(r.error || '두 구간을 다시 견주지 못했습니다.')
+    if (!r.success) throw new Error(r.error || '두 구간을 다시 비교하지 못했습니다.')
     const i = s.view.screens.findIndex((x) => x.id === 'compare')
     if (i >= 0) s.view.screens.splice(i, 1, { ...r.screen, part: s.view.screens[i].part })
     if (s.view.findings && r.narrow !== undefined) s.view.findings.narrow = r.narrow      // 2.진단결과의 좁히기도 같은 구간으로

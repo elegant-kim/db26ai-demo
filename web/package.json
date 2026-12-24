@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/check-undef-composables.mjs && vue-tsc --noEmit && vite build",
+    "build": "node scripts/check-undef-composables.mjs && vue-tsc --noEmit -p tsconfig.app.json && vite build",
     "preview": "vite preview",
-    "typecheck": "node scripts/check-undef-composables.mjs && vue-tsc --noEmit",
+    "typecheck": "node scripts/check-undef-composables.mjs && vue-tsc --noEmit -p tsconfig.app.json",
     "check:imports": "node scripts/check-undef-composables.mjs"
   },
   "dependencies": {

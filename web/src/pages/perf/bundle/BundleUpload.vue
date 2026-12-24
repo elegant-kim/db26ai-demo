@@ -59,7 +59,7 @@ function dropFolded(e: DragEvent) {
     </Button>
   </section>
 
-  <Card v-else title="자료 넣기" :icon="FolderInput" subtitle="서버는 파일을 남기지 않습니다 — 결과는 이 브라우저 탭에만 있습니다.">
+  <Card v-else title="자료 넣기" :icon="FolderInput" subtitle="서버에 파일 저장 안 함 · 결과는 이 브라우저 탭에만 유지">
     <template v-if="store.sessions.length" #actions>
       <Button variant="ghost" size="sm" :disabled="store.loading" title="넣은 자료가 있으면 이 카드를 한 줄로 접어 둡니다" @click="open = false">
         <ChevronUp :size="14" :stroke-width="2" />접기
@@ -87,7 +87,7 @@ function dropFolded(e: DragEvent) {
           <input ref="dirInput" type="file" webkitdirectory class="hidden" @change="pick" />
           <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.5;"
             :title="`AWR 수집 결과(csv.zip)는 ${store.meta?.max_mb ?? 100}MB 까지`">
-            한 번에 {{ store.meta?.max_files ?? 1000 }}개 · zip {{ store.meta?.max_upload_mb ?? 4096 }}MB 까지
+            한 번에 {{ store.meta?.max_files ?? 1000 }}건 · zip {{ store.meta?.max_upload_mb ?? 4096 }}MB 까지
           </p>
         </template>
         <div v-else class="rounded-lg flex items-start gap-2.5 px-3 py-3 grow" style="background: var(--bg-surface); border: 1px dashed var(--border-strong);">
@@ -106,7 +106,7 @@ function dropFolded(e: DragEvent) {
           <Badge tone="default">준비 중</Badge>
         </header>
         <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
-          사내 PC 의 분석 프로그램이 뽑은 CSV 만 가져와 같은 화면으로 잇습니다 — 고객 자료를 밖으로 꺼낼 수 없을 때.
+          사내 PC 분석 프로그램의 CSV 가져오기
         </p>
       </section>
 
@@ -117,7 +117,7 @@ function dropFolded(e: DragEvent) {
           <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">표본으로 보기</h4>
         </header>
         <p class="text-sm m-0 grow" style="color: var(--text-secondary); line-height: 1.55;">
-          지어낸 숫자로 만든 Exadata 2노드 RAC — 화면을 익히거나 시연할 때 씁니다.
+          합성 표본 — 지어낸 Exadata 2노드 RAC
         </p>
         <div class="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" :busy="store.loading" @click="store.loadSample('hc')">정기 점검 한 벌</Button>

@@ -4,13 +4,14 @@
  * 이미지 모드(변환한 덱: /slides/out/<deck>/001.webp)와 PDF 모드(변환 전: 브라우저 내장 뷰어 iframe)를 한 컴포넌트가 받는다.
  * URL 의 `?slide=` 와 양방향 동기화 — 앵커·⌘K·시연 대본 링크가 전부 이 쿼리로 들어오고, 쪽을 넘기면 쿼리가 따라간다.
  */
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Presentation, ChevronLeft, ChevronRight, X as XIcon, FileText, ExternalLink } from 'lucide-vue-next'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import { pageImage, pdfUrl } from '@/lib/slides'
 import { useSlidesStore } from '@/stores/slides'
+import { useDialogFocus } from '@/composables/useDialogFocus'
 
 const slides = useSlidesStore()
 const route = useRoute()
@@ -22,6 +23,9 @@ const pdfOnly = computed(() => slides.deck?.mode === 'pdf')
 /** 지금 열린 쪽을 가리키는 딥링크 값 — 꼬리표가 있으면 꼬리표, 없으면 deck:page */
 const currentRef = computed(() => (slides.deck ? slides.currentTag ?? `${slides.deck.deck}:${slides.page}` : null))
 const pages = computed(() => Array.from({ length: slides.pageCount }, (_, i) => i + 1))
+
+const panel = ref<HTMLElement | null>(null)
+useDialogFocus(() => slides.open && !!slides.deck, panel)
 
 function onKey(e: KeyboardEvent) {
   if (!slides.open) return
@@ -52,7 +56,7 @@ watch(() => route.query.slide, async (v) => {
 <template>
   <Teleport to="body">
     <div v-if="slides.open && slides.deck" class="fixed inset-0 z-[60]" style="background: rgba(0,0,0,0.4);" @click.self="slides.close()">
-      <aside class="absolute right-0 top-0 bottom-0 w-full max-w-[1040px] flex flex-col" style="background: var(--bg-base); box-shadow: var(--shadow-elevated);">
+      <aside ref="panel" tabindex="-1" role="dialog" aria-modal="true" :aria-label="slides.deck.title" class="absolute right-0 top-0 bottom-0 w-full max-w-[1040px] flex flex-col outline-none" style="background: var(--bg-base); box-shadow: var(--shadow-elevated);">
         <header class="flex items-center justify-between gap-3 px-5 shrink-0" style="height: 56px; border-bottom: 1px solid var(--border-default);">
           <div class="flex items-center gap-2 min-w-0">
             <Presentation :size="18" :stroke-width="1.75" style="color: var(--accent-primary);" />
@@ -61,11 +65,11 @@ watch(() => route.query.slide, async (v) => {
             <Badge v-if="pdfOnly" tone="warm">PDF · 변환 전</Badge>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <Button variant="secondary" size="sm" :disabled="slides.page <= 1" title="이전 쪽 (←)" @click="slides.go(-1)"><ChevronLeft :size="14" :stroke-width="2" /></Button>
+            <Button variant="secondary" size="sm" :disabled="slides.page <= 1" title="이전 쪽 (←)" aria-label="이전 쪽" @click="slides.go(-1)"><ChevronLeft :size="14" :stroke-width="2" /></Button>
             <span class="text-sm tabular-nums px-1" style="color: var(--text-secondary);">{{ slides.page }}<span v-if="slides.pageCount"> / {{ slides.pageCount }}</span></span>
-            <Button variant="secondary" size="sm" :disabled="!!slides.pageCount && slides.page >= slides.pageCount" title="다음 쪽 (→)" @click="slides.go(1)"><ChevronRight :size="14" :stroke-width="2" /></Button>
+            <Button variant="secondary" size="sm" :disabled="!!slides.pageCount && slides.page >= slides.pageCount" title="다음 쪽 (→)" aria-label="다음 쪽" @click="slides.go(1)"><ChevronRight :size="14" :stroke-width="2" /></Button>
             <a v-if="slides.deck.pdf" :href="slides.deck.pdf" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-xs px-2 py-1.5 rounded-md ml-1" style="color: var(--text-secondary);" title="원본 PDF 를 새 탭에서"><FileText :size="14" :stroke-width="1.75" /> PDF <ExternalLink :size="11" :stroke-width="1.75" /></a>
-            <button class="p-1.5 rounded-md ml-1" style="color: var(--text-secondary);" title="닫기 (ESC)" @click="slides.close()"><XIcon :size="18" :stroke-width="1.75" /></button>
+            <button class="p-1.5 rounded-md ml-1" style="color: var(--text-secondary);" title="닫기 (ESC)" aria-label="닫기" @click="slides.close()"><XIcon :size="18" :stroke-width="1.75" /></button>
           </div>
         </header>
 

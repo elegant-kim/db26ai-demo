@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<Props>(), { equal: null })
 
 const banner = computed(() => {
   if (props.left.error || props.right.error) return { tone: 'negative', text: '한쪽에서 오류가 났습니다 — 아래 상세를 보세요.' }
-  if (props.equal === true) return { tone: 'positive', text: props.equalText || `두 결과가 동일합니다 (${fmtNum(props.left.rowCount ?? 0)}행 · ${props.left.title} ${fmtMs(props.left.elapsedMs)} · ${props.right.title} ${fmtMs(props.right.elapsedMs)})` }
+  if (props.equal === true) return { tone: 'positive', text: props.equalText || `두 결과가 동일합니다 (${fmtNum(props.left.rowCount ?? 0)}건 · ${props.left.title} ${fmtMs(props.left.elapsedMs)} · ${props.right.title} ${fmtMs(props.right.elapsedMs)})` }
   if (props.equal === false) return { tone: 'warm', text: props.differentText || '두 결과가 다릅니다 — 정렬이나 집계 방식을 확인하세요.' }
   return null
 })
@@ -37,8 +37,8 @@ const bannerStyle = (tone: string) => ({
             <Badge v-if="side.badge" tone="primary">{{ side.badge }}</Badge>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <Badge v-if="side.rowCount != null && !side.error" tone="default">{{ fmtNum(side.rowCount) }}행</Badge>
-            <Badge v-if="side.elapsedMs != null" tone="code">{{ fmtMs(side.elapsedMs) }}</Badge>
+            <Badge v-if="side.rowCount != null && !side.error" tone="default">{{ fmtNum(side.rowCount) }}건</Badge>
+            <Badge v-if="side.elapsedMs != null" tone="code" title="소요 시간">{{ fmtMs(side.elapsedMs) }}</Badge>
             <Badge v-if="side.error" tone="negative">오류</Badge>
           </div>
         </div>

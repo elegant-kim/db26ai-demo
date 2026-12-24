@@ -4,10 +4,12 @@ import { computed } from 'vue'
 import type { Rows } from '@/lib/normalize'
 import { fmtMs, fmtNum, isNumeric } from '@/lib/format'
 import EmptyState from './EmptyState.vue'
+import ErrorBox from './ErrorBox.vue'
 import { Table2 } from 'lucide-vue-next'
 
-interface Props { rows: Rows; maxHeight?: string; emptyText?: string; hideFooter?: boolean; dense?: boolean }
-const props = withDefaults(defineProps<Props>(), { maxHeight: '420px', emptyText: '결과가 없습니다.', hideFooter: false, dense: false })
+/** truncated = 서버가 행을 잘라 보냈다 — 「상위 n건만 표시」 */
+interface Props { rows: Rows; maxHeight?: string; emptyText?: string; hideFooter?: boolean; dense?: boolean; truncated?: boolean }
+const props = withDefaults(defineProps<Props>(), { maxHeight: '420px', emptyText: '결과가 없습니다.', hideFooter: false, dense: false, truncated: false })
 
 const numericCols = computed(() => {
   const s = new Set<string>()
@@ -28,10 +30,7 @@ const pad = computed(() => (props.dense ? '5px 8px' : '8px 10px'))
 
 <template>
   <div>
-    <div v-if="rows.error" class="flex items-start gap-2 px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">
-      <span style="color: var(--accent-negative); font-weight: 600;">오류</span>
-      <span class="font-mono text-xs break-all" style="color: var(--text-secondary);">{{ rows.error }}</span>
-    </div>
+    <ErrorBox v-if="rows.error" :message="rows.error" title="오류" mono />
     <EmptyState v-else-if="!rows.rows.length" :icon="Table2" :title="emptyText" compact />
     <div v-else class="overflow-auto rounded-md" :style="{ maxHeight, border: '1px solid var(--border-default)' }">
       <table class="w-full border-collapse text-sm" style="min-width: max-content;">
@@ -51,8 +50,8 @@ const pad = computed(() => (props.dense ? '5px 8px' : '8px 10px'))
       </table>
     </div>
     <div v-if="!hideFooter && rows.rows.length" class="flex items-center gap-2 text-xs mt-1.5" style="color: var(--text-muted);">
-      <span>{{ fmtNum(rows.rows.length) }}행</span>
-      <span v-if="rows.elapsedMs != null">· {{ fmtMs(rows.elapsedMs) }}</span>
+      <span>{{ truncated ? `상위 ${fmtNum(rows.rows.length)}건만 표시` : `${fmtNum(rows.rows.length)}건` }}</span>
+      <span v-if="rows.elapsedMs != null">· 소요 시간 {{ fmtMs(rows.elapsedMs) }}</span>
     </div>
   </div>
 </template>

@@ -7,8 +7,10 @@
  * 설정은 2.진단결과와 같은 자리(stores/perfFindings 의 report — 이 브라우저, 자료의 지문마다). 설정을 바꾸면 잠깐 기다렸다가 다시 만든다(한 번에 하나).
  * `&run=` 은 넣은 자료가 없을 때 표본을 연다(1 · hc = 정기 점검 한 벌, urgent = 급한 AWR 분석 …) — 2.진단결과와 같다.
  */
-import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
+import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useRunParam } from '@/composables/useRunParam'
 import { AlertTriangle, ClipboardCopy, Download, FileArchive, FileText, Plus, Printer, RefreshCw, Stethoscope, X } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -35,11 +37,8 @@ const route = useRoute()
 const router = useRouter()
 
 const RUNS: Record<string, SampleKind> = { 1: 'hc', hc: 'hc', urgent: 'urgent', awr: 'awr', sar: 'sar', exachk: 'exachk' }
-onMounted(() => {
-  void bundle.loadMeta()
-  const r = route.query.run
-  if (typeof r === 'string' && RUNS[r] && !bundle.sessions.length) void bundle.loadSample(RUNS[r])
-})
+void bundle.loadMeta()
+useRunParam('/perf', (v) => { if (RUNS[v] && !bundle.sessions.length) void bundle.loadSample(RUNS[v]) }, () => route.query.sub === 'report')
 const openSample = (k: SampleKind) => void bundle.loadSample(k)
 const goAnalyze = () => void router.push({ query: { sub: 'analyze', input: 'bundle' } })
 const goFindings = () => void router.push({ query: { sub: 'findings' } })
@@ -61,7 +60,7 @@ const type = computed<ReportType>(() => {
 })
 const INCLUDES: { value: ReportInclude; label: string; hint: string }[] = [
   { value: 'adopted', label: '채택한 것만', hint: '2.진단결과에서 채택한 것(직접 추가한 것 포함)만 담는다' },
-  { value: 'pending', label: '정하지 않은 문제 · 주의도', hint: '아직 정하지 않은 문제 · 주의도 담고 「확인 전」 표시를 단다 — 기각한 것은 담지 않는다' },
+  { value: 'pending', label: '정하지 않은 문제 · 주의도', hint: '미정 항목 포함(「확인 전」 표시) · 기각 항목 제외' },
 ]
 const include = computed<ReportInclude>(() => prefs.value.include ?? 'adopted')
 const tally = computed(() => (s.value ? adoptedCount(s.value.view, book.value, type.value) : { adopted: 0, undecided: 0 }))
@@ -216,15 +215,15 @@ async function printIt() {
 const countLine = computed(() => {
   const c = shown.value?.counts
   if (!c) return ''
-  return [`진단결과 ${c.findings}건`, c.pending ? `그중 확인 전 ${c.pending}건` : '', `차트 ${c.charts}개`, c.exachk ? `EXAchk 항목 ${c.exachk}개` : '',
-    c.na ? `판정하지 못한 규칙 ${c.na}개(부록)` : ''].filter(Boolean).join(' · ')
+  return [`진단결과 ${c.findings}건`, c.pending ? `그중 확인 전 ${c.pending}건` : '', `차트 ${c.charts}건`, c.exachk ? `EXAchk 항목 ${c.exachk}건` : '',
+    c.na ? `판정하지 못한 규칙 ${c.na}건(부록)` : ''].filter(Boolean).join(' · ')
 })
 </script>
 
 <template>
   <div class="flex flex-col gap-5">
     <Card v-if="bundle.loading"><LoadingBlock text="표본을 읽고 있습니다…" /></Card>
-    <div v-if="bundle.error" class="err">{{ bundle.error }}</div>
+    <ErrorBox :message="bundle.error" />
 
     <template v-if="bundle.sessions.length">
       <SessionTabs :tabs="tabs" :model-value="bundle.active" closable @update:model-value="bundle.select" @close="bundle.remove" />
@@ -269,7 +268,7 @@ const countLine = computed(() => {
                 </label>
                 <label class="check">
                   <input type="checkbox" :checked="prefs.sql_text === true" @change="(e) => setPrefs({ sql_text: (e.target as HTMLInputElement).checked }, 0)" />
-                  <span>SQL 글 · 모듈 이름 넣기 <span class="hint-inline">— 그 안의 스키마 · 표 이름은 「더 바꿀 말」 로 가립니다</span></span>
+                  <span>SQL 글 · 모듈 이름 넣기 <span class="hint-inline">— 그 안의 스키마 · 테이블 이름은 「더 바꿀 말」 로 가립니다</span></span>
                 </label>
               </div>
             </Card>
@@ -277,7 +276,7 @@ const countLine = computed(() => {
             <Card title="이름 바꾸기" compact>
               <label class="check">
                 <input type="checkbox" :checked="aliasOn" @change="(e) => setPrefs({ alias: (e.target as HTMLInputElement).checked }, 0)" />
-                <span>DB · 인스턴스 · 서버 · 셀 이름을 별칭으로 바꾼다 <span class="hint-inline">— 끄면 실제 이름 그대로(고객에게 내는 판)</span></span>
+                <span>DB · 인스턴스 · 서버 · 셀 이름을 별칭으로 바꾼다 <span class="hint-inline">— 끄면 실제 이름 사용(고객 제출용)</span></span>
               </label>
               <table v-if="shownNames.length" class="names">
                 <thead><tr><th>원래 이름</th><th>종류</th><th>별칭</th><th class="r" title="보고서에 나온 곳의 수">나온 곳</th></tr></thead>
@@ -339,7 +338,7 @@ const countLine = computed(() => {
               <Button size="sm" variant="ghost" :disabled="!shown" title="인쇄 창에서 「PDF 로 저장」 을 고르면 PDF" @click="printIt"><Printer :size="14" />인쇄 · PDF</Button>
               <Button size="sm" variant="ghost" :disabled="building" title="지금 설정으로 다시 만든다" @click="schedule(0)"><RefreshCw :size="14" /></Button>
             </div>
-            <div v-if="err" class="err mb-3">{{ err }}</div>
+            <ErrorBox :message="err" class="mb-3" />
             <div v-if="shown && !tally.adopted && include === 'adopted'" class="info mb-3">
               <Stethoscope :size="15" class="shrink-0" />
               <span>채택한 진단결과가 없습니다 — 보고서에는 자원 현황 · 차트 · EXAchk 만 들어갑니다.
@@ -350,7 +349,7 @@ const countLine = computed(() => {
               <div v-else class="frame-empty"><LoadingBlock v-if="building || !err" text="보고서를 만들고 있습니다…" /></div>
             </div>
             <p class="text-xs mt-2 mb-0" style="color: var(--text-muted); line-height: 1.6;">
-              LLM 을 거치지 않았습니다 — 서버는 만든 보고서를 남기지 않고, 설정은 이 브라우저에만 남습니다.
+              LLM 미사용 · 서버에 보고서 저장 안 함 · 설정은 이 브라우저에만 저장
             </p>
           </Card>
         </div>
@@ -398,7 +397,6 @@ textarea.inp { resize: vertical; }
 .warn ul { margin: 4px 0; padding-left: 18px; }
 .warn .where { display: block; color: var(--text-muted); font-size: 12px; }
 .info { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 6px; font-size: 13px; color: var(--text-primary); background: var(--accent-info-soft); border-left: 3px solid var(--accent-info); line-height: 1.55; }
-.err { padding: 10px 12px; border-radius: 6px; font-size: 14px; color: var(--text-primary); background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); }
 .frame-wrap { border: 1px solid var(--border-default); border-radius: 8px; overflow: hidden; background: var(--bg-surface); }
 .frame { display: block; width: 100%; height: max(560px, calc(100vh - 300px)); border: 0; background: var(--bg-surface); }
 .frame-empty { display: flex; align-items: center; justify-content: center; height: 420px; background: var(--bg-surface); }

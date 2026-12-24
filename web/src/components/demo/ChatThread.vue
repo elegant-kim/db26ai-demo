@@ -6,6 +6,7 @@
 import { nextTick, ref, watch } from 'vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import { renderMarkdown } from '@/lib/markdown'
+import { fmtMs } from '@/lib/format'
 import type { ChatMessage } from '@/lib/types/chat'
 
 const props = withDefaults(defineProps<{ messages: ChatMessage[]; emptyText?: string; maxHeight?: string; minHeight?: string; loadingText?: string }>(),
@@ -27,7 +28,7 @@ watch(() => [props.messages.length, props.messages[props.messages.length - 1]?.l
         <div class="max-w-[92%] min-w-0">
           <LoadingBlock v-if="m.loading" compact :label="loadingText" />
           <div v-else class="md-body text-sm" :style="{ color: m.error ? 'var(--accent-negative)' : 'var(--text-primary)' }" v-html="renderMarkdown(m.content)" />
-          <div v-if="!m.loading && m.elapsedMs" class="text-[11px] mt-1" style="color: var(--text-muted);">{{ (m.elapsedMs / 1000).toFixed(1) }}초</div>
+          <div v-if="!m.loading && m.elapsedMs" class="text-[11px] mt-1" style="color: var(--text-muted);">응답 시간 {{ fmtMs(m.elapsedMs) }}</div>
         </div>
       </slot>
     </div>

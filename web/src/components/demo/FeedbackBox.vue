@@ -8,11 +8,12 @@ import { computed, ref, watch } from 'vue'
 import { ThumbsUp, ThumbsDown, Trash2, Pencil, ChevronRight, ChevronDown } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
+import SqlBlock from '@/components/demo/SqlBlock.vue'
 import { errorMessage } from '@/lib/api'
 import { deleteFeedback, submitFeedback, type FeedbackInfo, type FeedbackType } from '@/lib/nl2sql'
 import { useSystemStore } from '@/stores/system'
 
-const props = withDefaults(defineProps<{ logId: number; existing?: FeedbackInfo | null; source?: 'INLINE' | 'HISTORY'; compact?: boolean }>(), { existing: null, source: 'INLINE', compact: false })
+const props = withDefaults(defineProps<{ logId: number; existing?: FeedbackInfo | null; source?: 'INLINE' | 'HISTORY'; compact?: boolean; showCall?: boolean }>(), { existing: null, source: 'INLINE', compact: false, showCall: false })
 const emit = defineEmits<{ saved: [FeedbackInfo]; deleted: [] }>()
 const system = useSystemStore()
 
@@ -23,6 +24,10 @@ const corrected = ref(props.existing?.correctedSql ?? '')
 const showSql = ref(!!props.existing?.correctedSql)
 const busy = ref(false)
 const err = ref('')
+// 저장 때 서버가 실행한 FEEDBACK 호출문 — 응답에 있을 때만(지난 피드백은 없다)
+const call = ref('')
+const callOpen = ref(false)
+watch(() => props.logId, () => { call.value = ''; callOpen.value = false })
 watch(() => props.existing, (e) => { editing.value = !e; type.value = e?.type ?? ''; content.value = e?.content ?? ''; corrected.value = e?.correctedSql ?? ''; showSql.value = !!e?.correctedSql })
 const canSave = computed(() => !!type.value && !busy.value)
 
@@ -32,6 +37,7 @@ async function save() {
   try {
     const r = await submitFeedback({ log_id: props.logId, feedback_type: type.value, feedback_content: content.value.trim(), corrected_sql: type.value === 'negative' ? corrected.value.trim() : '', source: props.source })
     if (!r.success) { err.value = r.error || '저장 실패'; return }
+    call.value = r.call || ''
     const info: FeedbackInfo = { id: r.feedback_id!, type: type.value, content: content.value.trim(), correctedSql: type.value === 'negative' ? corrected.value.trim() : '' }
     system.toast(`${type.value === 'positive' ? '👍' : '👎'} 피드백을 ${r.replaced ? '다시 ' : ''}등록했습니다 (${(r.elapsed_ms! / 1000).toFixed(1)}초)`, 'success')
     editing.value = false; emit('saved', info)
@@ -43,7 +49,7 @@ async function remove() {
   try {
     const r = await deleteFeedback(props.existing.id)
     if (!r.success) { err.value = r.error || '삭제 실패'; return }
-    system.toast('피드백을 삭제했습니다', 'success'); type.value = ''; content.value = ''; corrected.value = ''; editing.value = true; emit('deleted')
+    system.toast('피드백을 삭제했습니다', 'success'); call.value = ''; type.value = ''; content.value = ''; corrected.value = ''; editing.value = true; emit('deleted')
   } catch (e) { err.value = errorMessage(e) } finally { busy.value = false }
 }
 </script>
@@ -77,5 +83,9 @@ async function remove() {
       </div>
       <div v-if="err" class="text-xs px-2 py-1.5 rounded" style="background: var(--accent-negative-soft); color: var(--text-primary);"><span class="font-mono break-all">{{ err }}</span> — <RouterLink to="/nl2sql?sub=env" style="color: var(--accent-primary);">환경 탭에서 확인</RouterLink></div>
     </template>
+    <div v-if="showCall && call">
+      <button type="button" class="inline-flex items-center gap-1 text-[11px]" style="color: var(--text-muted);" :aria-expanded="callOpen" @click="callOpen = !callOpen"><component :is="callOpen ? ChevronDown : ChevronRight" :size="12" :stroke-width="2" /> 등록 호출문</button>
+      <SqlBlock v-if="callOpen" class="mt-1" :code="call" label="DBMS_CLOUD_AI.FEEDBACK" max-height="220px" />
+    </div>
   </div>
 </template>

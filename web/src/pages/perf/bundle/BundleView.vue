@@ -21,7 +21,7 @@ const props = defineProps<{ session: BundleSession }>()
 const view = computed(() => props.session.view)
 // 화면은 주소(?screen=)와 맞춘다 — 대본 링크 하나로 그 화면이 열리게
 const SCREENS = ['overview', 'compare', 'load', 'wait', 'sql', 'sqltrack', 'memory', 'ash', 'os', 'exadata', 'host', 'cell', 'exachk', 'exachk_item']
-const { sub: screenId, set: setScreen } = useSubTab<string>(SCREENS, 'overview', 'screen')
+const { sub: screenId, set: setScreen } = useSubTab<string>(SCREENS, 'overview', 'screen', '/perf')
 const screen = computed(() => view.value.screens.find((s) => s.id === screenId.value) ?? view.value.screens[0])
 
 // 화면 고르기 — 자료가 둘 이상 섞였으면 자료별로 묶는다(개요 | AWR … | sar.sh … | EXAchk …)
@@ -89,29 +89,29 @@ const parts = computed(() => m.value.parts ?? [])
         <span v-for="(p, i) in parts" :key="p.kind" :class="{ 'font-semibold': parts.length === 1 }" :style="parts.length === 1 ? 'color: var(--text-primary);' : ''">
           <span v-if="parts.length > 1 && i" class="mr-3" style="color: var(--border-strong);">|</span>{{ p.label }}
         </span>
-        <Badge v-if="m.skipped" tone="warm">걸러 낸 파일 {{ m.skipped }}개 — 첫 화면 아래에 목록</Badge>
+        <Badge v-if="m.skipped" tone="warm">제외 파일 {{ m.skipped }}건 — 첫 화면 아래 목록</Badge>
       </template>
       <template v-else>
         <span class="font-semibold" style="color: var(--text-primary);">{{ m.db_name || 'DB' }}</span>
         <span v-if="m.version">{{ m.version }}</span>
         <span v-if="m.begin">{{ m.begin }} ~ {{ m.end }}</span>
-        <span>인스턴스 {{ m.instances.length }}개</span>
+        <span>인스턴스 {{ m.instances.length }}건</span>
         <template v-if="isAwr">
           <span>AWR 리포트 {{ m.reports }}장<template v-if="m.interval_min"> · {{ m.interval_min }}분 간격</template></span>
           <span v-if="m.peak" style="color: var(--text-muted);">피크 {{ m.peak }}</span>
-          <Badge v-if="m.skipped" tone="warm">걸러 낸 파일 {{ m.skipped }}개 — 개요 아래에 목록</Badge>
+          <Badge v-if="m.skipped" tone="warm">제외 파일 {{ m.skipped }}건 — 개요 아래 목록</Badge>
         </template>
         <template v-else>
-          <span style="color: var(--text-muted);">파일 {{ m.files }}개 중 값 있음 {{ m.files_with_data }}개</span>
+          <span style="color: var(--text-muted);">파일 {{ m.files }}건 중 값 있음 {{ m.files_with_data }}건</span>
           <Badge v-if="m.exa_files && !m.exa_files_with_data" tone="default">Exadata 셀 값 없음</Badge>
-          <Badge v-else-if="m.exa_files_with_data" tone="info">Exadata 파일 {{ m.exa_files_with_data }}개 — 아직 읽지 않는다</Badge>
+          <Badge v-else-if="m.exa_files_with_data" tone="info">Exadata 파일 {{ m.exa_files_with_data }}건 — 아직 읽지 않음</Badge>
         </template>
       </template>
       <Badge v-if="session.sample" tone="warm">합성 표본 — 지어낸 숫자입니다</Badge>
     </div>
     <div v-if="m.version_mismatch" class="flex items-start gap-2 px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">
       <TriangleAlert :size="16" class="shrink-0 mt-0.5" style="color: var(--accent-warm);" />
-      <span>이 묶음을 만든 수집 스크립트의 판({{ m.collector_version }})이 파서가 기준으로 삼은 판({{ m.parser_basis }})과 다릅니다. 열 순서가 달라졌을 수 있으니 숫자를 원본 CSV 와 한 번 대조하세요.</span>
+      <span>수집 스크립트 버전({{ m.collector_version }})이 파서 기준 버전({{ m.parser_basis }})과 다릅니다. 열 순서가 달라졌을 수 있으니 숫자를 원본 CSV 와 한 번 대조하세요.</span>
     </div>
 
     <div class="flex flex-wrap items-center gap-x-5 gap-y-2">

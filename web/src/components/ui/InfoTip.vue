@@ -5,7 +5,7 @@ import { HelpCircle } from 'lucide-vue-next'
 
 const props = defineProps<{ term?: string; text?: string }>()
 const GLOSSARY: Record<string, string> = {
-  청크: '문서를 검색 단위로 자른 조각(약 500자, 50자 겹침). DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS 가 자른다.',
+  청크: '문서를 검색 단위로 자른 조각(기본 500자 · 겹침 50자). 적재 때 앱 · DB · 조항 단위 중 선택.',
   임베딩: '텍스트를 숫자 벡터로 바꾼 것. 여기서는 DB 안의 ONNX 모델이 768차원으로 만든다.',
   '코사인 유사도': '두 벡터가 이루는 각도로 재는 의미 유사도. 1에 가까울수록 비슷하다.',
   HNSW: '벡터 근사 최근접 탐색 인덱스. 전수 비교 없이 빠르게 찾는다. 첫 데이터의 차원으로 고정된다.',

@@ -5,6 +5,7 @@
  * 고치는 것: 선(코드의 기본을 그대로 쓰거나 바꾼다 — 선마다 출처 · 어디서 온 기준 · 검증 상태) · 기준 버전 · 메모(엔지니어끼리, 보고서에 싣지 않는다) ·
  * 같이 볼 항목 · 앱 권고 · 보고서 권고. 「코드의 기본으로」 는 이 규칙의 덮어쓰기를 걷는다. 저장 ⌘S, 고친 채 떠나면 묻는다.
  */
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { Plus, RotateCcw, Save, Trash2, X } from 'lucide-vue-next'
@@ -156,7 +157,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
       <Button size="sm" :busy="saving" @click="save()"><Save :size="13" />저장<kbd class="kbd">{{ isMac ? '⌘S' : 'Ctrl+S' }}</kbd></Button>
     </header>
 
-    <div v-if="errors.length" class="note neg"><div v-for="e in errors" :key="e">{{ e }}</div></div>
+    <ErrorBox :message="errors.join('\n')" />
     <div v-if="conflict" class="note warm flex flex-col gap-2">
       <div>판정 기준을 연 뒤에 파일이 바뀌었습니다(다른 창이나 손으로). 지금 기준을 불러오면 여기서 고친 것은 버려집니다.</div>
       <div class="flex gap-2 flex-wrap">
@@ -183,7 +184,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
             <select v-if="multi" v-model="l.key" class="inp sm" title="무엇을 보는 선인가">
               <option v-for="k in rule.keys" :key="k.key" :value="k.key">{{ k.label || k.key }}</option>
             </select>
-            <select v-model="l.op" class="inp sm" title="견주는 법"><option value=">=">≥</option><option value=">">&gt;</option></select>
+            <select v-model="l.op" class="inp sm" title="비교 연산" aria-label="비교 연산"><option value=">=">≥</option><option value=">">&gt;</option></select>
             <input v-model="l.value" type="text" inputmode="decimal" class="inp sm num" placeholder="값" />
             <span class="text-xs" style="color: var(--text-muted);">{{ multi ? keyLabel(l.key) : rule.unit }}</span>
             <span class="grow" />
@@ -267,7 +268,6 @@ textarea.inp { resize: vertical; }
 .rel button { color: var(--text-muted); display: inline-flex; padding: 1px; border-radius: 4px; }
 .rel button:hover { color: var(--accent-negative); }
 .note { padding: 10px 12px; border-radius: 6px; font-size: 13px; color: var(--text-primary); line-height: 1.55; }
-.note.neg { background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); }
 .note.warm { background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); }
 .kbd { margin-left: 4px; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 10px; opacity: 0.75; }
 </style>

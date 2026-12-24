@@ -44,7 +44,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
       style="background: var(--bg-elevated); border: 1px solid var(--border-strong); min-width: 100%; width: max(100%, 20rem); max-width: 30rem;">
       <div v-if="searchable !== false && options.length > 6" class="flex items-center gap-1.5 px-2 py-1.5 border-b" style="border-color: var(--border-default);">
         <Search :size="13" style="color: var(--text-muted);" />
-        <input ref="searchEl" v-model="q" :placeholder="`검색 (${options.length}개)`" class="w-full bg-transparent text-sm outline-none" style="color: var(--text-primary);"
+        <input ref="searchEl" v-model="q" :placeholder="`검색 (${options.length}건)`" class="w-full bg-transparent text-sm outline-none" style="color: var(--text-primary);"
           @keydown.enter.prevent="pickFirst" @keydown.esc.stop.prevent="close" />
       </div>
       <div class="max-h-80 overflow-auto">

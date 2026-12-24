@@ -15,7 +15,7 @@ import SqlBlock from '@/components/demo/SqlBlock.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { AWR_HOWTO, COLLECTS, READS_LABEL, RECEIVE_RULES, type CollectKind } from '@/lib/perfCollect'
 
-const { sub: kind, set: setKind } = useSubTab<CollectKind>(['hc', 'awr'], 'hc', 'kind')
+const { sub: kind, set: setKind } = useSubTab<CollectKind>(['hc', 'awr'], 'hc', 'kind', '/perf')
 const def = computed(() => COLLECTS.find((c) => c.id === kind.value)!)
 const options = COLLECTS.map((c) => ({ value: c.id, label: c.label, hint: c.hint }))
 const router = useRouter()
@@ -34,7 +34,7 @@ const why = ref(false)
     <Card title="받을 것" :icon="ClipboardList">
       <template #actions>
         <Button variant="ghost" size="sm" :aria-expanded="why" @click="why = !why">
-          <component :is="why ? ChevronUp : ChevronDown" :size="14" />{{ why ? '까닭 접기' : '까닭 보기' }}
+          <component :is="why ? ChevronUp : ChevronDown" :size="14" />{{ why ? '사유 접기' : '사유 보기' }}
         </Button>
       </template>
       <ul class="m-0 p-0 list-none flex flex-col">
@@ -57,7 +57,7 @@ const why = ref(false)
       <SqlBlock :code="def.letter" lang="text" label="안내문" max-height="420px" />
     </Card>
 
-    <Card title="AWR 리포트 뽑는 법 — 수집 스크립트를 못 쓰는 곳" :icon="Terminal" subtitle="표준 스크립트로 한 번에 한 장 — 구간이 많으면 수집 스크립트가 낫습니다.">
+    <Card title="AWR 리포트 추출" :icon="Terminal" subtitle="표준 스크립트 · 1회에 1건">
       <SqlBlock :code="AWR_HOWTO" label="SQL*Plus" max-height="260px" />
     </Card>
 

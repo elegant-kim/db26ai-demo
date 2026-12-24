@@ -24,27 +24,27 @@ export interface PerfTabDef {
 export const PERF_TABS: PerfTabDef[] = [
   {
     id: 'collect', label: '0.수집-가이드', icon: PackageOpen, phase: 0,
-    desc: '고객에게 받을 자료 목록과 그대로 보낼 안내문 — 일의 종류마다 다릅니다.',
+    desc: '받을 자료 목록 · 고객 안내문',
   },
   {
     id: 'analyze', label: '1.분석', icon: Activity, phase: 0,
-    desc: '받은 자료를 넣어 시간 흐름으로 봅니다. LLM 을 거치지 않습니다.',
+    desc: '받은 자료의 시간 흐름 분석',
   },
   {
     id: 'findings', label: '2.진단결과', icon: Stethoscope, phase: 0,
-    desc: '규칙이 판정한 것을 보고 보고서에 넣을 것을 고릅니다 — 판단은 사람이 합니다.',
+    desc: '규칙 판정 · 보고서에 넣을 항목 선택',
   },
   {
     id: 'report', label: '3.보고서', icon: FileText, phase: 0,
-    desc: '채택한 진단결과로 보고서 초안을 만듭니다 — HTML · Markdown, 이름은 별칭으로.',
+    desc: '채택한 진단결과의 보고서 초안 — HTML · Markdown',
   },
   {
     id: 'kms', label: '참고-KMS', icon: Library, phase: 0,
-    desc: '진단 · 분석 · 튜닝에 쓰는 지식 라이브러리와 판정 기준 — 네트워크 없이도 열립니다.',
+    desc: '지식 라이브러리 · 판정 기준',
   },
   {
     id: 'sql', label: 'SQL튜닝', icon: ScanSearch, phase: 6,
-    desc: '느린 SQL 한 건의 원인을 찾고 고친 전후를 남깁니다 — 아직 준비 중입니다.',
+    desc: '느린 SQL 한 건의 원인 분석 · 전후 비교 — 준비 중',
     items: [
       { name: '실행계획 분석', desc: 'DISPLAY_CURSOR(ALLSTATS LAST) 출력을 붙여 넣으면 트리로 다시 그리고, 시간을 가장 많이 쓴 줄과 예상 · 실제 건수가 어긋난 줄을 표시' },
       { name: '전후 비교', desc: '고치기 전과 후의 계획을 나란히 — 수행시간 · 버퍼 · 줄별 변화' },

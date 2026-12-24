@@ -6,8 +6,10 @@
  * 판정 · 기준(선마다 출처 · 검증 상태)은 서버(app/perf_rules.py)가 화면 정의에 실어 보내고 여기는 보여 주기만 한다 — LLM 을 거치지 않는다.
  * 사람이 정한 것은 이 브라우저에만(stores/perfFindings — 자료의 지문마다). `&run=` 은 표본을 연다(1 · hc = 정기 점검 한 벌, urgent = 급한 AWR 분석 …).
  */
-import { computed, onMounted, ref } from 'vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useRunParam } from '@/composables/useRunParam'
 import { ArrowRight, ClipboardCheck, ExternalLink, FileText, Plus, RotateCcw } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -35,11 +37,8 @@ const route = useRoute()
 const router = useRouter()
 
 const RUNS: Record<string, SampleKind> = { 1: 'hc', hc: 'hc', urgent: 'urgent', awr: 'awr', sar: 'sar', exachk: 'exachk' }
-onMounted(() => {
-  void bundle.loadMeta()
-  const r = route.query.run
-  if (typeof r === 'string' && RUNS[r] && !bundle.sessions.length) void bundle.loadSample(RUNS[r])
-})
+void bundle.loadMeta()
+useRunParam('/perf', (v) => { if (RUNS[v] && !bundle.sessions.length) void bundle.loadSample(RUNS[v]) }, () => route.query.sub === 'findings')
 const openSample = (k: SampleKind) => void bundle.loadSample(k)
 const goAnalyze = () => void router.push({ query: { sub: 'analyze', input: 'bundle' } })
 const goReport = () => void router.push({ query: { sub: 'report' } })
@@ -55,8 +54,8 @@ type Part = 'rules' | 'narrow' | 'exachk'
 const parts = computed(() => {
   const f = F.value
   if (!f) return []
-  const out: { value: Part; label: string; hint: string }[] = [{ value: 'rules', label: '정기 점검 — 규칙 전부', hint: '모든 규칙을 돌려 문제 · 주의 · 양호 · 판정하지 못함을 다 보여 준다' }]
-  if (f.narrow) out.push({ value: 'narrow', label: '급한 분석 — 두 구간 좁히기', hint: '정상 구간 대 문제 구간 — 부하와 시간 구성 → 대기 이벤트 → SQL → 바뀐 설정' })
+  const out: { value: Part; label: string; hint: string }[] = [{ value: 'rules', label: '정기 점검 — 규칙 전부', hint: '전체 규칙 · 문제 / 주의 / 양호 / 판정하지 못함' }]
+  if (f.narrow) out.push({ value: 'narrow', label: '급한 분석 — 두 구간 좁히기', hint: '정상 · 문제 구간 비교: 부하 → 대기 이벤트 → SQL → 설정' })
   if (f.exachk) out.push({ value: 'exachk', label: `EXAchk 항목 고르기 ${f.exachk.length}`, hint: 'CRITICAL · FAIL · WARNING 중 보고서에 올릴 것과 중요도 · 서비스 중 조치' })
   return out
 })
@@ -146,7 +145,7 @@ function confirmReset() {
 const N = computed(() => F.value?.narrow ?? null)
 // 좁히기의 결정은 구간마다 — 구간을 바꾸면 같은 규칙이라도 다른 진단결과다(되돌아오면 정한 것도 돌아온다)
 const nkey = (id: string) => (N.value ? `${id}@${N.value.a.join('-')}/${N.value.b.join('-')}` : id)
-const HOW: Record<string, string> = { folder: '폴더 둘로 들어온 구간', runs: '시간이 떨어진 두 묶음', peak: '부하가 가장 높았던 구간과 그 비교 구간' }
+const HOW: Record<string, string> = { folder: '폴더 둘로 들어온 구간', runs: '시간이 떨어진 두 구간', peak: '부하가 가장 높았던 구간과 그 비교 구간' }
 const compareInfo = computed(() => s.value?.view.screens.find((x) => x.id === 'compare')?.compare ?? null)
 const sameRange = (x: number[], y: number[]) => x[0] === y[0] && x[1] === y[1]
 const isDefault = computed(() => {
@@ -168,7 +167,7 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
 <template>
   <div class="flex flex-col gap-5">
     <Card v-if="bundle.loading"><LoadingBlock text="표본을 읽고 있습니다…" /></Card>
-    <div v-if="bundle.error" class="err">{{ bundle.error }}</div>
+    <ErrorBox :message="bundle.error" />
 
     <template v-if="bundle.sessions.length">
       <SessionTabs :tabs="tabs" :model-value="bundle.active" closable @update:model-value="bundle.select" @close="bundle.remove" />
@@ -255,7 +254,7 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
           </Card>
 
           <p class="text-xs m-0" style="color: var(--text-muted); line-height: 1.6;">
-            정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기)은 이 브라우저에만 남습니다 — 같은 자료를 다시 넣으면 돌아옵니다.
+            채택 · 기각 · 직접 추가 · EXAchk 선택은 이 브라우저에만 저장 · 같은 자료를 넣으면 복원
           </p>
         </template>
       </template>
@@ -279,7 +278,6 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
 </template>
 
 <style scoped>
-.err { padding: 10px 12px; border-radius: 6px; font-size: 14px; color: var(--text-primary); background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); }
 .area { margin-top: 14px; }
 .area-head { display: flex; align-items: baseline; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--border-strong); }
 </style>

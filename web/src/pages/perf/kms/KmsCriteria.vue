@@ -7,6 +7,7 @@
  * 주소: `&part=criteria` · `&crit=<규칙>`(그 규칙을 펼친다 — 2.진단결과의 「판정 기준 보기」). 고치기는 이 Mac 에서 연 화면에서만(서버가 다시 본다).
  * 찾기는 참고-KMS 위의 찾기 칸이 넘겨 준다(`q` — 용어집처럼 이 자리에서 거른다). locked = 표본 라이브러리를 보는 중이라 고치지 않는다.
  */
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, ChevronRight, Pencil, Plus, Save, Scale, Trash2, X } from 'lucide-vue-next'
@@ -123,7 +124,7 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
 <template>
   <div class="flex flex-col gap-4">
     <LoadingBlock v-if="crit.loading && !v" label="판정 기준을 읽는 중…" compact />
-    <div v-else-if="crit.error && !v" class="note neg">{{ crit.error }}</div>
+    <ErrorBox v-else-if="crit.error && !v" :message="crit.error" />
 
     <template v-else-if="v">
       <Card title="판정 기준" :icon="Scale" compact>
@@ -215,7 +216,7 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
       <p v-if="!groups.length" class="m-0 text-sm" style="color: var(--text-muted);">맞는 규칙이 없습니다{{ q?.trim() ? ' — 위 찾기 칸의 말을 줄여 보세요' : '' }}.</p>
 
       <!-- 적용하지 않은 기준 -->
-      <Card title="적용하지 않은 기준" subtitle="받은 자료에 있지만 판정에 쓰지 않는 선과 그 까닭" compact>
+      <Card title="적용하지 않은 기준" subtitle="받은 자료의 선 중 판정에 쓰지 않는 것 · 사유" compact>
         <template v-if="editable" #actions>
           <Button variant="secondary" size="sm" :disabled="refEdit === 'new'" @click="startRef('new')"><Plus :size="13" />더하기</Button>
         </template>
@@ -225,9 +226,9 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
           <div class="flex gap-2"><Button variant="secondary" size="sm" @click="dropConflict">지금 기준 불러오기</Button>
             <Button variant="danger" size="sm" :busy="refSaving" @click="forceRefs">{{ lastWrite?.remove ? '그래도 지우기' : '내 것으로 저장' }}</Button></div>
         </div>
-        <div v-if="refErrors.length && refEdit === null" class="note neg mb-3"><div v-for="e in refErrors" :key="e">{{ e }}</div></div>
+        <ErrorBox v-if="refEdit === null" :message="refErrors.join('\n')" class="mb-3" />
         <div v-if="refEdit !== null" class="refed flex flex-col gap-2 mb-3">
-          <div v-if="refErrors.length" class="note neg"><div v-for="e in refErrors" :key="e">{{ e }}</div></div>
+          <ErrorBox :message="refErrors.join('\n')" />
           <div class="grid gap-2 md:grid-cols-3">
             <input v-model="draft.name" class="inp" maxlength="200" placeholder="이름 — 무엇을 재는 선인가" />
             <input v-model="draft.value" class="inp" maxlength="200" placeholder="값 — 예: 주의 3 · 문제 5" />
@@ -239,14 +240,14 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
             <select v-model="draft.status" class="inp" :title="STATUS_HINT[draft.status]"><option v-for="s in v.statuses" :key="s" :value="s">{{ s }}</option></select>
             <input v-model="draft.basis" class="inp" maxlength="200" placeholder="기준 버전" />
           </div>
-          <textarea v-model="draft.why" rows="2" class="inp" maxlength="2000" placeholder="까닭 — 왜 판정에 쓰지 않나(잰 것이 다르다 · 받는 자료에 없다 · 다른 도구가 판정한다 …)" />
+          <textarea v-model="draft.why" rows="2" class="inp" maxlength="2000" placeholder="사유 — 판정에 쓰지 않는 이유(측정 대상 다름 · 자료 없음 · 다른 도구 판정 등)" />
           <div class="flex gap-2 justify-end">
             <Button variant="ghost" size="sm" @click="refEdit = null; refErrors = []; refConflict = false"><X :size="13" />취소</Button>
             <Button size="sm" :busy="refSaving" @click="saveRef()"><Save :size="13" />저장</Button>
           </div>
         </div>
         <table v-if="v.refs.length" class="lines">
-          <thead><tr><th>이름</th><th>값</th><th>관련 규칙</th><th>출처</th><th>어디서 · 검증</th><th>까닭</th><th v-if="editable" /></tr></thead>
+          <thead><tr><th>이름</th><th>값</th><th>관련 규칙</th><th>출처</th><th>어디서 · 검증</th><th>사유</th><th v-if="editable" /></tr></thead>
           <tbody>
             <tr v-for="(x, i) in v.refs" :key="x.id">
               <td>{{ x.name }}</td><td class="nowrap">{{ x.value }}</td><td>{{ x.rule ? ruleName(x.rule) : '—' }}</td>
@@ -274,7 +275,6 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
 
 <style scoped>
 .note { padding: 10px 12px; border-radius: 6px; font-size: 13px; color: var(--text-primary); line-height: 1.55; }
-.note.neg { background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); }
 .note.warm { background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); }
 .tn { font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .nowrap { white-space: nowrap; }

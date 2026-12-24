@@ -44,7 +44,7 @@ function goStatus() {
         <dl class="grid grid-cols-[88px_1fr] gap-x-2 gap-y-0.5" style="color: var(--text-secondary);">
           <dt style="color: var(--text-muted);">스키마</dt><dd>{{ system.health.schema || '—' }}</dd>
           <dt style="color: var(--text-muted);">버전</dt><dd>{{ version }}</dd>
-          <dt style="color: var(--text-muted);">AI 프로필</dt><dd>{{ system.health.profile_count }}개</dd>
+          <dt style="color: var(--text-muted);">AI 프로필</dt><dd>{{ system.health.profile_count }}건</dd>
           <dt style="color: var(--text-muted);">문서 / 청크</dt><dd>{{ system.health.doc_count }} / {{ fmtNum(system.health.chunk_count) }} (임베딩 {{ fmtNum(system.health.embedded_count) }})</dd>
           <dt style="color: var(--text-muted);">ONNX 모델</dt><dd>{{ system.health.onnx_models.map((m) => m.model_name).join(', ') || '없음' }}</dd>
           <dt style="color: var(--text-muted);">HNSW 인덱스</dt><dd :style="{ color: indexOk ? 'var(--accent-positive)' : 'var(--accent-warm)' }">{{ indexOk ? 'VALID' : '확인 필요' }}</dd>
@@ -67,9 +67,9 @@ function goStatus() {
 .chip {
   align-items: center; gap: 5px;
   padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 500; white-space: nowrap;
-  background: rgba(255, 255, 255, 0.10); color: var(--header-text);
+  background: color-mix(in srgb, var(--text-on-accent) 10%, transparent); color: var(--header-text);
   transition: background 150ms;
 }
-.chip:hover { background: rgba(255, 255, 255, 0.18); }
+.chip:hover { background: color-mix(in srgb, var(--text-on-accent) 18%, transparent); }
 .dot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; }
 </style>

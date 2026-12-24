@@ -21,7 +21,7 @@ import PerfKms from './perf/PerfKms.vue'
 import PerfPlanned from './perf/PerfPlanned.vue'
 import PerfReport from './perf/PerfReport.vue'
 
-const { sub, set } = useSubTab<PerfTabId>(PERF_TAB_IDS, PERF_DEFAULT_TAB)
+const { sub, set } = useSubTab<PerfTabId>(PERF_TAB_IDS, PERF_DEFAULT_TAB, 'sub', '/perf')
 const tabs = PERF_TABS.map((t) => ({ id: t.id, label: t.label, icon: t.icon }))
 const desc = computed(() => perfTab(sub.value).desc)
 
@@ -38,7 +38,7 @@ function openHelp() {
   <div class="flex flex-col gap-5">
     <PageHeader menu="perf" :desc="desc">
       <template #actions>
-        <Button variant="secondary" size="sm" title="이 화면의 사용 설명서를 엽니다 — 매뉴얼 › 사용 설명서" @click="openHelp">
+        <Button variant="secondary" size="sm" title="매뉴얼 › 사용 설명서" @click="openHelp">
           <BookOpen :size="14" :stroke-width="1.75" /> 사용 설명서
         </Button>
       </template>

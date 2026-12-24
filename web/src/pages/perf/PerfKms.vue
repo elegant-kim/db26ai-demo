@@ -7,6 +7,7 @@
  * 이 Mac 에서 연 실제 라이브러리는 앱에서 쓰고 고친다(2026-12-04): `&edit=new|<코드>` 편집기 · 빠른 추가(n) · 고치기(e) · 용어집 안에서 용어.
  * 판정 기준(2026-12-06, 5단계) = `&part=criteria&crit=<규칙>` — 2.진단결과의 규칙이 쓰는 선(kms/KmsCriteria). 라이브러리가 없는 서버에서도 코드의 기준을 읽기만으로 본다.
  */
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookA, ChevronDown, ChevronLeft, ChevronRight, FlaskConical, History, LayoutList, Library, Lock, Pencil, PencilLine, Plus, Scale, Search, X, Zap } from 'lucide-vue-next'
@@ -192,7 +193,7 @@ async function onTermDone() { termEdit.value = null; await load(false) }
 <template>
   <div class="flex flex-col gap-4">
     <LoadingBlock v-if="loading && !ix" label="지식 라이브러리를 읽는 중…" />
-    <div v-else-if="error && !ix" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ error }}</div>
+    <ErrorBox v-else-if="error && !ix" :message="error" />
 
     <Card v-else-if="ix && !ix.connected && part !== 'criteria'" title="이 서버에는 지식 라이브러리가 연결되어 있지 않습니다" :icon="Lock">
       <p class="text-sm m-0" style="color: var(--text-secondary); line-height: 1.6;">
@@ -274,14 +275,14 @@ async function onTermDone() { termEdit.value = null; await load(false) }
           <template v-else-if="entryCode">
             <LoadingBlock v-if="docLoading && !doc" label="항목을 읽는 중…" compact />
             <div v-else-if="docError" class="flex flex-col gap-2 items-start">
-              <div class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ docError }}</div>
+              <ErrorBox :message="docError" />
               <Button variant="secondary" size="sm" @click="closeEntry">목록으로</Button>
             </div>
             <Card v-else-if="doc"><KmsEntryView :entry="doc" :editable="editable" @back="closeEntry" @open="openEntry" @topic="goTopic" @edit="editEntry(doc.code)" /></Card>
           </template>
 
           <!-- 용어집 -->
-          <Card v-else-if="part === 'terms'" title="용어집" :subtitle="`${termList.length}개` + (qInput.trim() ? ` / ${terms.length}` : '')" :icon="BookA">
+          <Card v-else-if="part === 'terms'" title="용어집" :subtitle="`${termList.length}건` + (qInput.trim() ? ` / ${terms.length}` : '')" :icon="BookA">
             <template v-if="editable" #actions>
               <Button variant="secondary" size="sm" :disabled="termEdit === '+'" @click="termEdit = '+'"><Plus :size="14" />용어 더하기</Button>
             </template>

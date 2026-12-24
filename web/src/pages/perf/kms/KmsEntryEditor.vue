@@ -4,6 +4,7 @@
  * code 가 비었으면 새 항목 — 코드는 저장할 때 서버가 주제로 정한다. 고치기 전의 글은 서버가 `_지난판` 에 남긴다.
  * 저장 ⌘S · 미리보기 · 종류별 틀 · SQL 구문 검사(DB 에 닿을 때만). 저장하지 않고 떠나려 하면 묻는다.
  */
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { CircleCheck, CircleMinus, CircleX, DatabaseZap, Eye, FileCode2, Pencil, Save, Trash2, X } from 'lucide-vue-next'
@@ -174,7 +175,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
   <div class="flex flex-col gap-4">
     <LoadingBlock v-if="loading" label="항목을 읽는 중…" compact />
     <div v-else-if="loadError" class="flex flex-col gap-2 items-start">
-      <div class="note neg">{{ loadError }}</div>
+      <ErrorBox :message="loadError" />
       <Button variant="secondary" size="sm" @click="emit('cancel')">돌아가기</Button>
     </div>
 
@@ -193,9 +194,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
         <Button size="sm" :busy="saving" @click="save()"><Save :size="13" />저장<kbd class="kbd">{{ isMac ? '⌘S' : 'Ctrl+S' }}</kbd></Button>
       </header>
 
-      <div v-if="errors.length" class="note neg">
-        <div v-for="e in errors" :key="e">{{ e }}</div>
-      </div>
+      <ErrorBox :message="errors.join('\n')" />
       <div v-if="conflict" class="note warm flex flex-col gap-2">
         <div>이 항목을 연 뒤에 글이 바뀌었습니다(다른 창이나 파일에서). {{ conflict === 'save' ? '지금 글을 불러오면 여기서 고친 것은 버려집니다.' : '지금 글을 다시 불러온 뒤 지우세요.' }}</div>
         <div class="flex gap-2 flex-wrap">
@@ -301,9 +300,9 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
       글은 라이브러리 폴더의 <span class="font-mono">_지난판</span> 에 남습니다.
       <template v-if="orig && (orig.linked_from.length || orig.term_refs)">
         이 항목을 가리키는 연결도 걷습니다 —
-        <template v-if="orig.linked_from.length">항목 {{ orig.linked_from.length }}개({{ orig.linked_from.slice(0, 6).join(', ') }}{{ orig.linked_from.length > 6 ? ' …' : '' }})</template>
+        <template v-if="orig.linked_from.length">항목 {{ orig.linked_from.length }}건({{ orig.linked_from.slice(0, 6).join(', ') }}{{ orig.linked_from.length > 6 ? ' …' : '' }})</template>
         <template v-if="orig.linked_from.length && orig.term_refs"> · </template>
-        <template v-if="orig.term_refs">용어 {{ orig.term_refs }}개</template>.
+        <template v-if="orig.term_refs">용어 {{ orig.term_refs }}건</template>.
       </template>
     </ConfirmModal>
     <ConfirmModal :open="!!leaveAsk" danger title="고친 것을 버리고 나갈까요?" confirm-label="버리고 나가기" @confirm="answerLeave(true)" @cancel="answerLeave(false)">
@@ -334,7 +333,6 @@ textarea.inp { resize: vertical; }
 .rel button { color: var(--text-muted); display: inline-flex; padding: 1px; border-radius: 4px; }
 .rel button:hover { color: var(--accent-negative); }
 .note { padding: 10px 12px; border-radius: 6px; font-size: 13px; color: var(--text-primary); line-height: 1.55; }
-.note.neg { background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); }
 .note.warm { background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); }
 .seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--bg-surface); border: 1px solid var(--border-default); }
 .seg button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 5px; font-size: 12px; color: var(--text-secondary); }

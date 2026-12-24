@@ -26,7 +26,7 @@ function goManual() { router.push(menuById('manual').path) }
   <div class="min-h-screen flex flex-col" style="background: var(--bg-base);">
     <header
       class="flex items-center px-5 shrink-0"
-      style="height: var(--nav-h); background: var(--header-bg); box-shadow: var(--shadow-card); border-bottom: 1px solid rgba(255,255,255,0.06);"
+      style="height: var(--nav-h); background: var(--header-bg); box-shadow: var(--shadow-card); border-bottom: 1px solid color-mix(in srgb, var(--text-on-accent) 6%, transparent);"
     >
       <button
         class="md:hidden mr-3 p-2 rounded"
@@ -40,7 +40,7 @@ function goManual() { router.push(menuById('manual').path) }
       </button>
 
       <!-- 로고: Oracle 링 + 앱명 (레거시 헤더 계승, 06 문서 §4.1) -->
-      <div class="font-semibold text-lg mr-5 flex items-center gap-2 shrink-0" style="color: #ffffff;">
+      <div class="font-semibold text-lg mr-5 flex items-center gap-2 shrink-0" style="color: var(--text-on-accent);">
         <svg width="26" height="17" viewBox="0 0 100 64" aria-hidden="true">
           <path d="M32,2 L68,2 C84.6,2 98,15.4 98,32 C98,48.6 84.6,62 68,62 L32,62 C15.4,62 2,48.6 2,32 C2,15.4 15.4,2 32,2 Z M32,12 C21,12 12,21 12,32 C12,43 21,52 32,52 L68,52 C79,52 88,43 88,32 C88,21 79,12 68,12 L32,12 Z" fill="#C74634"/>
         </svg>
@@ -59,11 +59,11 @@ function goManual() { router.push(menuById('manual').path) }
           title="빠른 이동 · 기능 검색 (⌘K)"
           style="color: var(--header-text);"
           @click="guide.showPalette()"
-          @mouseenter="(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)')"
+          @mouseenter="(e) => ((e.currentTarget as HTMLElement).style.background = 'color-mix(in srgb, var(--text-on-accent) 8%, transparent)')"
           @mouseleave="(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')"
         >
           <Search :size="17" :stroke-width="1.75" />
-          <kbd class="hidden lg:inline text-[10px] font-mono px-1 py-0.5 rounded" style="background: rgba(255,255,255,0.1); color: var(--header-text);">⌘K</kbd>
+          <kbd class="hidden lg:inline text-[10px] font-mono px-1 py-0.5 rounded" style="background: color-mix(in srgb, var(--text-on-accent) 10%, transparent); color: var(--header-text);">⌘K</kbd>
         </button>
         <ThemeToggle />
         <button
@@ -71,7 +71,7 @@ function goManual() { router.push(menuById('manual').path) }
           title="매뉴얼 · 기능 지도"
           style="color: var(--header-text);"
           @click="goManual"
-          @mouseenter="(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)')"
+          @mouseenter="(e) => ((e.currentTarget as HTMLElement).style.background = 'color-mix(in srgb, var(--text-on-accent) 8%, transparent)')"
           @mouseleave="(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')"
         >
           <HelpCircle :size="18" :stroke-width="1.75" />

@@ -40,9 +40,9 @@ async function copy() {
       <div class="flex items-center gap-2 min-w-0">
         <span class="text-xs font-medium truncate" style="color: var(--text-secondary);">{{ label }}</span>
         <Badge v-if="badge" :tone="badgeTone">{{ badge }}</Badge>
-        <Badge v-if="elapsedMs != null" tone="code">{{ fmtMs(elapsedMs) }}</Badge>
+        <Badge v-if="elapsedMs != null" tone="code" title="소요 시간">{{ fmtMs(elapsedMs) }}</Badge>
       </div>
-      <button class="inline-flex items-center gap-1 text-xs px-2 py-1 rounded" style="color: var(--text-secondary);" :title="copied ? '복사됨' : '복사'" @click="copy">
+      <button type="button" :aria-label="copied ? '복사됨' : '복사'" class="inline-flex items-center gap-1 text-xs px-2 py-1 rounded" style="color: var(--text-secondary);" :title="copied ? '복사됨' : '복사'" @click="copy">
         <component :is="copied ? Check : Copy" :size="13" :stroke-width="1.75" :style="{ color: copied ? 'var(--accent-positive)' : undefined }" />
         <span class="hidden sm:inline">{{ copied ? '복사됨' : '복사' }}</span>
       </button>

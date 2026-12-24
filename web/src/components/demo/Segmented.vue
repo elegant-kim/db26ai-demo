@@ -6,9 +6,9 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>()
 </script>
 
 <template>
-  <div class="flex gap-1 flex-wrap">
+  <div class="flex gap-1 flex-wrap" role="group">
     <button
-      v-for="o in options" :key="o.value" type="button"
+      v-for="o in options" :key="o.value" type="button" :aria-pressed="modelValue === o.value"
       class="rounded-md transition-colors duration-150 flex items-center gap-1.5"
       :class="size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3 py-1.5 text-sm'"
       :title="o.hint"

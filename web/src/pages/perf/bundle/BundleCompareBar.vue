@@ -5,6 +5,7 @@
  * 처음 구간은 서버가 고른 것이고 그 까닭을 아래에 적는다(폴더 둘 · 시간이 떨어진 묶음 · 부하가 가장 높았던 구간).
  * 색은 차트와 같다 — 정상 = cat-2, 문제 = cat-1(서버 app/perf_awrcmp.py 의 A_COLOR · B_COLOR).
  */
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import { computed, ref, watch } from 'vue'
 import { ArrowLeftRight, RotateCcw, LoaderCircle } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
@@ -31,7 +32,7 @@ const ROWS = [
   { key: 'a' as const, name: '정상 구간', color: 'var(--cat-2)' },
   { key: 'b' as const, name: '문제 구간', color: 'var(--cat-1)' },
 ]
-const HOW: Record<string, string> = { folder: '폴더 둘', runs: '떨어진 묶음', peak: '부하가 가장 높았던 구간' }
+const HOW: Record<string, string> = { folder: '폴더 둘', runs: '떨어진 구간', peak: '부하가 가장 높았던 구간' }
 
 const busy = ref(false)
 const error = ref<string | null>(null)
@@ -45,7 +46,7 @@ async function apply(a: SlotRange, b: SlotRange) {
     await store.recompare(props.session, a, b)
   } catch (e) {
     if (token !== seq) return
-    error.value = errorMessage(e, '두 구간을 다시 견주지 못했습니다.')
+    error.value = errorMessage(e, '두 구간을 다시 비교하지 못했습니다.')
     cur.value = { a: [...props.info.a], b: [...props.info.b] }
   } finally {
     if (token === seq) busy.value = false
@@ -93,9 +94,9 @@ const overlap = computed(() => cur.value.a[0] <= cur.value.b[1] && cur.value.b[0
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style="color: var(--text-muted); line-height: 1.55;">
       <span v-if="info.default.why">처음 구간({{ HOW[info.default.how] ?? '서버가 고름' }}) — {{ info.default.why }}</span>
       <Badge v-if="overlap" tone="warm">두 구간이 겹칩니다 — 겹친 자리는 양쪽에 들어가 차이가 작게 나옵니다</Badge>
-      <span>값은 모두 초당이라 두 구간의 길이가 달라도 됩니다.</span>
+      <span>값: 초당</span>
     </div>
-    <div v-if="error" class="px-3 py-2 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ error }}</div>
+    <ErrorBox :message="error" />
   </div>
 </template>
 

@@ -2,6 +2,7 @@
 /** 산점도 — 벡터 2D 시각화(쿼리 중심 투영). LineChart 와 같은 토큰 읽기 규칙. */
 import { Chart, Legend, LinearScale, PointElement, ScatterController, Tooltip, type ChartConfiguration } from 'chart.js'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { cssVar } from '@/composables/useChartTheme'
 
 Chart.register(LinearScale, PointElement, ScatterController, Tooltip, Legend)
 
@@ -10,18 +11,17 @@ interface Dataset { label: string; data: ScatterPoint[]; color?: string; radius?
 interface Props { datasets: Dataset[]; xTitle?: string; yTitle?: string; height?: string }
 const props = withDefaults(defineProps<Props>(), { height: '320px' })
 
-function readVar(name: string, fallback: string): string { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback }
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 let chart: Chart | null = null
 
 function buildConfig(): ChartConfiguration {
-  const text = readVar('--text-secondary', '#425466')
-  const grid = readVar('--border-default', '#eef1f6')
+  const text = cssVar('--text-secondary')
+  const grid = cssVar('--border-default')
   return {
     type: 'scatter',
     data: {
       datasets: props.datasets.map((d) => ({
-        label: d.label, data: d.data as any, backgroundColor: d.color ?? readVar('--accent-primary', '#C74634'), borderColor: d.color ?? readVar('--accent-primary', '#C74634'),
+        label: d.label, data: d.data as any, backgroundColor: d.color ?? cssVar('--accent-primary'), borderColor: d.color ?? cssVar('--accent-primary'),
         pointRadius: d.radius ?? 4, pointHoverRadius: (d.radius ?? 4) + 2, pointStyle: d.pointStyle ?? 'circle',
       })),
     },

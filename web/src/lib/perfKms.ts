@@ -139,8 +139,20 @@ export function commonValues(values: string[], n = 14): string[] {
   return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([v]) => v)
 }
 
-const LAST_TOPIC_KEY = 'db26ai.kms.lastTopic'
-export const lastTopic = () => { try { return localStorage.getItem(LAST_TOPIC_KEY) || '' } catch { return '' } }
+/** 저장 키는 db26ai.perf.kms.* — 옛 db26ai.kms.* 에 남은 값은 처음 읽을 때 한 번 옮긴다 */
+function migrated(key: string): string {
+  try {
+    const old = key.replace('db26ai.perf.', 'db26ai.')
+    const v = localStorage.getItem(old)
+    if (v !== null) {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, v)
+      localStorage.removeItem(old)
+    }
+  } catch { /* 저장소를 못 쓰는 브라우저 */ }
+  return key
+}
+const LAST_TOPIC_KEY = 'db26ai.perf.kms.lastTopic'
+export const lastTopic = () => { try { return localStorage.getItem(migrated(LAST_TOPIC_KEY)) || '' } catch { return '' } }
 export const rememberTopic = (t: string) => { try { localStorage.setItem(LAST_TOPIC_KEY, t) } catch { /* 기억하지 않을 뿐이다 */ } }
 
 type Tone = 'default' | 'primary' | 'positive' | 'negative' | 'warm' | 'info' | 'code'
@@ -150,7 +162,7 @@ export const KIND_HINT: Record<KmsKind, string> = {
   절차: '어떤 순서로 하나',
   SQL: '딕셔너리 · 성능 뷰를 조회하는 문장',
   스크립트: 'OS · cellcli · srvctl 같은 명령',
-  체크리스트: '점검 항목 묶음',
+  체크리스트: '점검 항목 세트',
   사전: '대기 이벤트 · 지표 · 파라미터 · 오류 하나',
 }
 
@@ -192,9 +204,9 @@ export const codeLabel = (lang?: string) =>
   lang === 'sql' || lang === 'plsql' ? 'SQL' : lang === 'bash' || lang === 'sh' || lang === 'shell' ? '명령' : lang === 'text' ? 'SQL*Plus · 예' : (lang || '코드')
 
 // ── 최근 본 항목(이 브라우저) ──────────────────────────────────────────────────────────────────────────────
-const RECENT_KEY = 'db26ai.kms.recent'
+const RECENT_KEY = 'db26ai.perf.kms.recent'
 export function recentCodes(): string[] {
-  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [] } catch { return [] }
+  try { const v = JSON.parse(localStorage.getItem(migrated(RECENT_KEY)) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [] } catch { return [] }
 }
 export function pushRecent(code: string): string[] {
   const next = [code, ...recentCodes().filter((c) => c !== code)].slice(0, 12)

@@ -69,13 +69,13 @@ watch(() => route.fullPath, () => close())
       :key="m.id"
       class="relative flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0"
       :style="{
-        color: isActive(m) ? '#ffffff' : 'rgba(255,255,255,0.78)',
+        color: isActive(m) ? 'var(--text-on-accent)' : 'color-mix(in srgb, var(--text-on-accent) 78%, transparent)',
         background: isActive(m) || (hasList(m) && open) ? 'var(--header-active-bg)' : 'transparent',
       }"
       :title="m.title"
       :aria-haspopup="hasList(m) ? 'menu' : undefined"
       :aria-expanded="hasList(m) ? open : undefined"
-      @mouseenter="(e) => { if (!isActive(m)) (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)' }"
+      @mouseenter="(e) => { if (!isActive(m)) (e.currentTarget as HTMLElement).style.background = 'color-mix(in srgb, var(--text-on-accent) 8%, transparent)' }"
       @mouseleave="(e) => { if (!isActive(m)) (e.currentTarget as HTMLElement).style.background = hasList(m) && open ? 'var(--header-active-bg)' : 'transparent' }"
       @click="(e) => go(m, e)"
     >

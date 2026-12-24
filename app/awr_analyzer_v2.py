@@ -4,10 +4,14 @@ AWR HTML Report Analyzer V2
 - 8개 섹션 구조의 분석 보고서 생성 프롬프트
 """
 
+import logging
 import re
 from html.parser import HTMLParser
 
 from app.llm_client import call_llm, call_llm_json
+from app.redact import redact
+
+logger = logging.getLogger(__name__)
 
 # ── 섹션 제목 → 카테고리 매핑 (23개 섹션) ─────────────────────
 
@@ -210,8 +214,8 @@ def _extract_tables_at(html: str, pos: int, max_tables: int = 3) -> list:
     parser = _TableParser()
     try:
         parser.feed(chunk)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("AWR 표 읽기 실패(읽은 데까지 쓴다): %s", redact(str(e)))
 
     return parser.tables[:max_tables]
 

@@ -7,15 +7,16 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Loader2 } from 'lucide-vue-next'
 
-const props = withDefaults(defineProps<{ label?: string; hint?: string; compact?: boolean }>(), { label: '불러오는 중…', compact: false })
+/** since = 일을 시작한 시각(Date.now()). 주면 경과 초를 그때부터 센다 — 화면이 다시 그려져도 0 으로 돌아가지 않는다 */
+const props = withDefaults(defineProps<{ label?: string; hint?: string; compact?: boolean; since?: number; slowAfter?: number }>(), { label: '불러오는 중…', compact: false, since: undefined, slowAfter: 20 })
 
-const elapsed = ref(0)
+const elapsed = ref(props.since ? Math.round((Date.now() - props.since) / 1000) : 0)
 let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => { timer = setInterval(() => { elapsed.value += 1 }, 1000) })
+onMounted(() => { timer = setInterval(() => { elapsed.value = props.since ? Math.round((Date.now() - props.since) / 1000) : elapsed.value + 1 }, 1000) })
 onBeforeUnmount(() => { if (timer) clearInterval(timer) })
 
 const slow = computed(() => elapsed.value >= 4)
-const tooSlow = computed(() => elapsed.value >= 20)
+const tooSlow = computed(() => elapsed.value >= props.slowAfter)
 const text = computed(() => (tooSlow.value ? '예상보다 오래 걸립니다' : props.label))
 </script>
 
@@ -26,6 +27,6 @@ const text = computed(() => (tooSlow.value ? '예상보다 오래 걸립니다' 
       {{ text }} <span v-if="slow" class="tabular-nums" style="color: var(--text-muted);">({{ elapsed }}초)</span>
     </div>
     <p v-if="slow && hint" class="text-xs m-0 max-w-md" style="color: var(--text-muted); line-height: 1.5;">{{ hint }}</p>
-    <p v-if="tooSlow" class="text-xs m-0 max-w-md" style="color: var(--text-muted); line-height: 1.5;">화면은 멈추지 않았습니다 — 계속 기다리거나, 그대로면 새로고침해 보세요.</p>
+    <p v-if="tooSlow" class="text-xs m-0 max-w-md" style="color: var(--text-muted); line-height: 1.5;">계속 대기하거나 새로고침하십시오.</p>
   </div>
 </template>

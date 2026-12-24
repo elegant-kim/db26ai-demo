@@ -33,7 +33,7 @@ const state = (i: number) => (i + 1 < props.current ? 'done' : i + 1 === props.c
       <div class="min-w-0">
         <div class="text-base font-semibold" style="color: var(--text-primary);">{{ title }}</div>
         <div v-if="subtitle" class="text-sm mt-0.5" style="color: var(--text-secondary);">{{ subtitle }}</div>
-        <div v-if="elapsedSec !== null" class="text-xs mt-1 font-medium" style="color: var(--accent-primary);">⏱ {{ fmtNum(elapsedSec) }}초</div>
+        <div v-if="elapsedSec !== null" class="text-xs mt-1 font-medium" style="color: var(--accent-primary);">소요 시간 {{ fmtNum(elapsedSec) }}초</div>
       </div>
     </div>
     <ol class="m-0 p-0 list-none flex flex-col gap-2.5">

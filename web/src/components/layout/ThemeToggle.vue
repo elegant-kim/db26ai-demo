@@ -18,10 +18,10 @@ function cycle() {
 <template>
   <button
     class="inline-flex items-center justify-center px-2 py-1.5 rounded-md transition-colors duration-150"
-    :title="`테마: ${LABEL[pref]} (클릭하면 전환)`"
+    :title="`테마: ${LABEL[pref]} (클릭하면 전환)`" :aria-label="`테마: ${LABEL[pref]}`"
     style="color: var(--header-text);"
     @click="cycle"
-    @mouseenter="(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)')"
+    @mouseenter="(e) => ((e.currentTarget as HTMLElement).style.background = 'color-mix(in srgb, var(--text-on-accent) 8%, transparent)')"
     @mouseleave="(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')"
   >
     <component :is="icon" :size="18" :stroke-width="1.75" />
