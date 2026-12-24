@@ -19,11 +19,11 @@ const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'priority', label: 'Priority Transactions', icon: Zap },
   { id: 'oci', label: 'OCI 환경 모니터링', icon: Cloud },
 ]
-const { sub, set } = useSubTab<TabId>(['lockfree', 'priority', 'oci'], 'lockfree')
+const { sub, set } = useSubTab<TabId>(['lockfree', 'priority', 'oci'], 'lockfree', 'sub', '/productivity')
 const isOci = computed(() => sub.value === 'oci')
 const desc = computed(() => (isOci.value
-  ? '회사 테넌시 중 내 컴파트먼트의 OCI 리소스 — 무엇이 켜져 있고, 누가 관리하고, 무엇이 바뀌었나. 데이터 쪽 수집기가 주 1회 채웁니다(이 앱은 읽기만).'
-  : '26ai 가 동시성 문제를 DB 안에서 어떻게 줄이는지, 세션 여러 개를 실제로 돌려 단계별로 보여줍니다.'))
+  ? '회사 테넌시 중 내 컴파트먼트의 OCI 리소스 — 수집 데이터 조회(읽기 전용)'
+  : '동시성 제어 — 여러 세션을 실제로 실행한 단계별 결과'))
 </script>
 
 <template>

@@ -18,7 +18,7 @@ export interface RdfStep { key: string; label: string; status: 'running' | 'done
 export interface RdfTriple { s: RdfTerm; p: RdfTerm; o: RdfTerm }
 export interface RdfTriples {
   source: RdfSource; total: number; page: number; size: number; elapsed_ms: number; rows: RdfTriple[]
-  predicates: { p: string; short: string; n: number }[]; sql: string; binds: Record<string, string>
+  predicates: { p: string; short: string; n: number }[]; sql: string; binds: Record<string, string | number>
 }
 export interface RdfMatch { ok: boolean; sql: string; error?: string; hint?: string | null; elapsed_ms: number; columns: string[]; rows: RdfTerm[][]; count: number; truncated?: boolean }
 export interface RdfInferExample { index: number; title: string; rule: string; rulebase: 'RDFS' | 'OWLPRIME'; what: string; sparql: string }

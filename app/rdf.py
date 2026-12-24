@@ -32,6 +32,7 @@ PREFIXES = ((":", NS), ("rdf:", RDF_NS), ("rdfs:", RDFS_NS), ("owl:", OWL_NS), (
 SPARQL_PREFIX = f"PREFIX : <{NS}>\nPREFIX rdf: <{RDF_NS}>\nPREFIX rdfs: <{RDFS_NS}>\nPREFIX owl: <{OWL_NS}>\n"
 RULEBASES = ("RDFS", "OWLPRIME")
 ROW_LIMIT = 200
+SPARQL_TIMEOUT_MS = 60_000             # 화면에서 적은 SPARQL 의 실행 제한 시간
 SPARQL_MAX = 4000
 
 
@@ -412,7 +413,7 @@ async def triples(pool, set_key: str, source: str = "asserted", q: str = "", pre
     return {"set": gs.key, "source": source, "total": int(total[0][0]), "page": page, "size": size, "elapsed_ms": int((time.time() - t) * 1000),
             "rows": [{"s": _term(r[0], "UR"), "p": _term(r[1], "UR"), "o": _term(r[2], r[3], r[4])} for r in rows],
             "predicates": [{"p": r[0], "short": short(r[0]), "n": int(r[1])} for r in preds],
-            "sql": sql, "binds": {k: v for k, v in binds.items() if k in ("pred", "q")}}
+            "sql": sql, "binds": {**binds, "off": (page - 1) * size, "n": size}}
 
 
 # ── SPARQL (SEM_MATCH) ─────────────────────────────────────────────────────
@@ -447,14 +448,20 @@ async def _match(conn, gs: GraphSet, sparql: str, rulebase: str, owner: str) -> 
 
 
 async def sparql(pool, set_key: str, query: str, rulebase: str = "", translate: bool = False) -> dict:
-    """SPARQL SELECT · ASK 를 실행한다. translate 면 그 SPARQL 이 바뀐 SQL(SPARQL_TO_SQL)도."""
+    """SPARQL SELECT · ASK 를 실행한다. translate 면 그 SPARQL 이 바뀐 SQL(SPARQL_TO_SQL)도.
+
+    화면에서 적은 문장이라 제한 시간(60초)이 있는 풀 밖 접속으로 돌린다 — 풀 접속에는 제한이 없다. pool 은 쓰지 않는다(부르는 쪽 모양 유지).
+    """
     gs = get_set(set_key)
     if rulebase not in ("", *RULEBASES):
         raise RdfError(f"모르는 규칙입니다: {rulebase}")
     q = check_sparql(query)
-    async with pool.acquire() as conn:
+    conn = await connect_standalone(call_timeout_ms=SPARQL_TIMEOUT_MS)
+    try:
         owner = await _owner(conn)
         res = await _match(conn, gs, q, rulebase, owner)
+        if not res["ok"] and "DPY-4024" in res["error"]:
+            res["error"] = f"실행 제한 시간 초과({SPARQL_TIMEOUT_MS // 1000}초)"
         out = {"set": gs.key, "rulebase": rulebase, "sparql": q, **res}
         if translate and res["ok"]:
             rb = f"SEM_RULEBASES('{rulebase}')" if rulebase else "NULL"
@@ -464,6 +471,11 @@ async def sparql(pool, set_key: str, query: str, rulebase: str = "", translate: 
                 out["translated_sql"] = await _text(rows[0][0])
             except Exception as e:
                 out["translate_error"] = _first(e)
+    finally:
+        try:
+            await conn.close()
+        except Exception as e:                  # 시간 초과로 끊긴 접속 — 닫기 오류가 결과를 덮지 않게
+            logger.warning("[rdf] 접속 닫기 실패: %s", _first(e))
     return out
 
 
@@ -484,6 +496,22 @@ async def infer_compare(pool, set_key: str, index: int) -> dict:
             c["new"] = new
     return {"set": gs.key, "index": index, **{k: item[k] for k in ("title", "rule", "rulebase", "what", "sparql")},
             "plain": plain, "inferred": inferred, "added": sum(1 for line in inferred["rows"] if line and line[0].get("new"))}
+
+
+async def recent_sql(pool) -> dict:
+    """V$SQL 최근 쿼리 — SEM_MATCH · RDF 네트워크(DEMO_RDF)를 읽은 문장."""
+    sql = f"""SELECT sql_id, SUBSTR(sql_text, 1, 200) AS sql_text,
+       executions, elapsed_time/1000 AS elapsed_ms,
+       TO_CHAR(last_active_time, 'HH24:MI:SS') AS last_active
+FROM v$sql
+WHERE (UPPER(sql_text) LIKE '%SEM\\_MATCH%' ESCAPE '\\' OR UPPER(sql_text) LIKE '%{NET.replace("_", chr(92) + "_")}%' ESCAPE '\\')
+  AND sql_text NOT LIKE '%v$sql%'
+ORDER BY last_active_time DESC NULLS LAST
+FETCH FIRST 10 ROWS ONLY"""
+    async with pool.acquire() as conn:
+        cols, rows = await _rows(conn, sql)
+    data = [dict(zip(cols, r, strict=True)) for r in rows]
+    return {"columns": cols, "data": data, "row_count": len(data), "sql_executed": sql}
 
 
 def examples() -> dict:

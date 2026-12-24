@@ -5,13 +5,14 @@
  * 0행이어도 깨지지 않는다 — 실제 환경은 주 1회 수집이라 두 번째 수집부터 쌓인다.
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { History, ListTree, Orbit, X } from 'lucide-vue-next'
+import { History, ListTree, Orbit, RefreshCw, X } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import Segmented from '@/components/demo/Segmented.vue'
-import SqlBlock from '@/components/demo/SqlBlock.vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
+import OciQueries from './OciQueries.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import { fmtDateTime, fmtNum } from '@/lib/format'
 import { CHANGE_LABEL, CHANGE_TONE, type ChangeType } from '@/lib/graph'
@@ -46,23 +47,24 @@ function show(v: unknown): string {
 
 <template>
   <div class="flex flex-col gap-5">
-    <div v-if="o.lastError" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ o.lastError }}</div>
-    <LoadingBlock v-if="o.busy === 'history' && !d" compact label="변경 이력을 읽는 중…" />
+    <ErrorBox :message="o.lastError"><Button size="sm" variant="ghost" :busy="o.busy === 'history'" @click="o.loadChanges(true)">다시 조회</Button></ErrorBox>
+    <LoadingBlock v-if="o.busy === 'history' && !d" compact label="조회 중" />
 
     <template v-if="d">
-      <Card title="수집 회차" subtitle="수집할 때마다 지난 회차와 비교해 생김·바뀜·지워짐을 남깁니다 — 행을 누르면 그 회차만 봅니다" :icon="History">
+      <Card title="수집 회차" subtitle="회차별 변경 건수" :icon="History">
+        <template #actions><Button variant="ghost" size="sm" :busy="o.busy === 'history'" @click="o.loadChanges(true)"><RefreshCw :size="13" :stroke-width="1.75" /> 다시 조회</Button></template>
         <div class="overflow-x-auto">
           <table class="w-full text-sm" style="border-collapse: collapse;">
             <thead>
               <tr class="text-xs text-left" style="color: var(--text-muted);">
                 <th class="py-1.5 pr-3 font-medium">회차</th><th class="py-1.5 pr-3 font-medium">수집 시각</th><th class="py-1.5 pr-3 font-medium">범위</th>
-                <th class="py-1.5 pr-3 font-medium text-right">리소스</th><th class="py-1.5 pr-3 font-medium text-right">생김</th>
-                <th class="py-1.5 pr-3 font-medium text-right">바뀜</th><th class="py-1.5 pr-3 font-medium text-right">지워짐</th><th class="py-1.5 font-medium">메모</th>
+                <th class="py-1.5 pr-3 font-medium text-right">리소스</th><th class="py-1.5 pr-3 font-medium text-right">신규</th>
+                <th class="py-1.5 pr-3 font-medium text-right">변경</th><th class="py-1.5 pr-3 font-medium text-right">삭제</th><th class="py-1.5 font-medium">메모</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="r in d.runs" :key="r.run_id" class="run" :class="{ on: runSel === r.run_id }" @click="runSel = runSel === r.run_id ? null : r.run_id">
-                <td class="py-1.5 pr-3 font-mono">#{{ r.run_id }}<Badge v-if="r.run_id === latestRun" tone="info" class="ml-1.5">최근</Badge></td>
+                <td class="py-1.5 pr-3 font-mono"><button type="button" class="runbtn" :aria-pressed="runSel === r.run_id" @click.stop="runSel = runSel === r.run_id ? null : r.run_id">#{{ r.run_id }}</button><Badge v-if="r.run_id === latestRun" tone="info" class="ml-1.5">최근</Badge></td>
                 <td class="py-1.5 pr-3 whitespace-nowrap">{{ fmtDateTime(r.collected_at) }}</td>
                 <td class="py-1.5 pr-3 font-mono text-xs" style="color: var(--text-secondary);">{{ r.scope_root ?? '—' }}</td>
                 <td class="py-1.5 pr-3 text-right tabular-nums">{{ r.resource_count == null ? '—' : fmtNum(r.resource_count) }}</td>
@@ -73,19 +75,19 @@ function show(v: unknown): string {
               </tr>
             </tbody>
           </table>
-          <EmptyState v-if="!d.runs.length" :icon="History" title="수집 기록이 없습니다" desc="데이터 쪽 수집이 한 번도 돌지 않았습니다." compact />
+          <EmptyState v-if="!d.runs.length" :icon="History" title="수집 기록 없음" desc="수집 0회" compact />
         </div>
       </Card>
 
       <Card title="변경 내역" :subtitle="runSel == null ? '모든 회차' : `회차 #${runSel}`" :icon="ListTree">
         <template #actions>
+          <Badge v-if="d.truncated" tone="warm">상위 {{ fmtNum(d.limit) }}건</Badge>
           <Button v-if="runSel != null" variant="ghost" size="sm" @click="runSel = null"><X :size="13" :stroke-width="1.75" /> 회차 선택 해제</Button>
         </template>
         <div v-if="d.count" class="mb-3"><Segmented size="sm" :options="kindOptions" :model-value="kind" @update:model-value="(v: string) => kind = v as '' | ChangeType" /></div>
 
-        <EmptyState v-if="!d.count" :icon="History" title="아직 변경 이력이 없습니다"
-          :desc="`수집은 ${d.runs.length}번 돌았고, 지난 회차와 달라진 리소스가 없었습니다. 실제 환경은 주 1회 수집이라 다음 수집부터 쌓입니다.`" compact />
-        <EmptyState v-else-if="!items.length" :icon="ListTree" title="조건에 맞는 변경이 없습니다" compact />
+        <EmptyState v-if="!d.count" :icon="History" title="변경 없음" :desc="`수집 ${d.runs.length}회`" compact />
+        <EmptyState v-else-if="!items.length" :icon="ListTree" title="조건에 맞는 변경 없음" compact />
 
         <div v-else class="flex flex-col">
           <div v-for="(i, n) in items" :key="`${i.run_id}-${i.change_type}-${n}`" class="row">
@@ -96,8 +98,8 @@ function show(v: unknown): string {
               <span v-if="i.project_name" class="text-xs" style="color: var(--text-muted);">· {{ i.project_name }}</span>
               <span class="text-xs font-mono" style="color: var(--text-muted);">· #{{ i.run_id }}</span>
               <span class="flex-1"></span>
-              <Button v-if="i.node_id" variant="ghost" size="sm" title="Property Graph 의 그래프 탐색에서 이 리소스를 펼칩니다" @click="emit('explore', i.node_id)"><Orbit :size="13" :stroke-width="1.75" /> 그래프</Button>
-              <span v-else-if="i.change_type === 'DELETED'" class="text-xs" style="color: var(--text-muted);">지금은 없는 리소스</span>
+              <Button v-if="i.node_id" variant="ghost" size="sm" title="Property Graph 에서 보기" @click="emit('explore', i.node_id)"><Orbit :size="13" :stroke-width="1.75" /> 그래프</Button>
+              <span v-else-if="i.change_type === 'DELETED'" class="text-xs" style="color: var(--text-muted);">삭제된 리소스</span>
             </div>
             <div v-if="i.fields.length" class="mt-1.5 flex flex-col gap-0.5 text-xs">
               <div v-for="f in i.fields" :key="f.field" class="flex flex-wrap items-baseline gap-x-2">
@@ -107,11 +109,11 @@ function show(v: unknown): string {
                 <span class="break-all" style="color: var(--text-primary);">{{ show(f.after) }}</span>
               </div>
             </div>
-            <div v-else-if="i.change_type === 'UPDATED'" class="mt-1 text-xs" style="color: var(--text-muted);">바뀐 항목 정보 없음</div>
+            <div v-else-if="i.change_type === 'UPDATED'" class="mt-1 text-xs" style="color: var(--text-muted);">변경 항목 정보 없음</div>
           </div>
         </div>
 
-        <div class="mt-4"><SqlBlock :code="d.sql_executed" label="변경 내역 SQL" :elapsed-ms="d.elapsed_ms" max-height="200px" /></div>
+        <div class="mt-4"><OciQueries :queries="d.queries" :elapsed-ms="d.elapsed_ms" /></div>
       </Card>
     </template>
   </div>
@@ -120,6 +122,8 @@ function show(v: unknown): string {
 <style scoped>
 .run { cursor: pointer; border-top: 1px solid var(--border-default); }
 .run:hover { background: var(--bg-hover); }
+.runbtn { border: 0; background: transparent; padding: 0; font-family: inherit; color: var(--text-primary); cursor: pointer; }
+.runbtn:hover, .runbtn:focus-visible { color: var(--accent-primary); text-decoration: underline; }
 .run.on { background: var(--accent-primary-soft); }
 .row { padding: 10px 0; border-top: 1px solid var(--border-default); }
 .row:first-child { border-top: 0; padding-top: 0; }

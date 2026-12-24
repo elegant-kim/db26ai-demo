@@ -5,7 +5,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { TerminalSquare, Play, AlertTriangle } from 'lucide-vue-next'
+import { TerminalSquare, Play } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -13,6 +13,8 @@ import Toggle from '@/components/ui/Toggle.vue'
 import Segmented from '@/components/demo/Segmented.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
+import { useRunParam } from '@/composables/useRunParam'
 import { errorMessage } from '@/lib/api'
 import { fmtMs } from '@/lib/format'
 import { RULE_LABEL, rdfSparql, type RdfRulebase, type RdfSparqlResult } from '@/lib/rdf'
@@ -39,18 +41,19 @@ function pick(i: number, andRun = true) {
 async function run() {
   if (busy.value || !text.value.trim()) return
   busy.value = true; error.value = ''
-  try { result.value = await rdfSparql(text.value, rulebase.value, translate.value) } catch (e) { result.value = null; error.value = errorMessage(e, 'SPARQL 을 실행하지 못했습니다.') }
+  try { result.value = await rdfSparql(text.value, rulebase.value, translate.value) } catch (e) { result.value = null; error.value = errorMessage(e, 'SPARQL 실행 실패') }
   busy.value = false
 }
 function onKey(e: KeyboardEvent) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void run() } }
-function seed() { if (!text.value && examples.value.length) pick(1, route.query.run !== undefined && !!r.meta?.ready) }
+function seed() { if (!text.value && examples.value.length) pick(1, false) }
 onMounted(seed)
 watch(examples, seed)
+useRunParam('/graph', () => { seed(); if (r.meta?.ready) void run() }, () => route.query.sub === 'rdf' && route.query.part === 'sparql')
 watch(() => r.rev, () => { result.value = null })
 </script>
 
 <template>
-  <Card title="SPARQL" subtitle="RDF 의 질의 언어 — 이 DB 에서는 SQL 안의 표 함수 SEM_MATCH 로 실행합니다" :icon="TerminalSquare">
+  <Card title="SPARQL" subtitle="SQL 테이블 함수 SEM_MATCH 로 실행" :icon="TerminalSquare">
     <div class="flex flex-wrap items-center gap-1.5 text-xs mb-3">
       <span class="mr-1" style="color: var(--text-muted);">예시</span>
       <button v-for="(e, i) in examples" :key="e.title" type="button" class="chip" :disabled="busy" @click="pick(i)">{{ e.title }}</button>
@@ -58,25 +61,23 @@ watch(() => r.rev, () => { result.value = null })
     <textarea v-model="text" class="q" rows="4" spellcheck="false" maxlength="4000" placeholder="SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 20" @keydown="onKey"></textarea>
     <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
       <Segmented :options="RULES" :model-value="rulebase || 'none'" @update:model-value="(v: string) => (rulebase = (v === 'none' ? '' : v) as RdfRulebase)" />
-      <Toggle v-model="translate" label="바뀐 SQL 도 보기" hint="DB 가 이 SPARQL 을 어떤 SQL 로 바꿔 실행하는지 (SEM_APIS.SPARQL_TO_SQL)" />
+      <Toggle v-model="translate" label="변환 SQL 보기" hint="SEM_APIS.SPARQL_TO_SQL" />
       <span class="flex-1"></span>
       <Button :busy="busy" :disabled="!text.trim() || !r.meta?.ready" @click="run()"><Play :size="14" :stroke-width="1.75" /> 실행</Button>
     </div>
     <p class="text-xs m-0 mt-2" style="color: var(--text-muted);">
-      SELECT · ASK 만 실행합니다({{ r.examples?.row_limit ?? 200 }}줄까지). <span class="font-mono">:</span> · <span class="font-mono">rdf:</span> · <span class="font-mono">rdfs:</span> ·
-      <span class="font-mono">owl:</span> 은 선언 없이 씁니다 — 실행할 때 앞에 붙입니다. ⌘Enter 로도 실행합니다.
+      SELECT · ASK 전용 · 최대 {{ r.examples?.row_limit ?? 200 }}건 · 제한 시간 60초 · <span class="font-mono">:</span> · <span class="font-mono">rdf:</span> · <span class="font-mono">rdfs:</span> ·
+      <span class="font-mono">owl:</span> 접두어 자동 추가 · ⌘Enter 실행
     </p>
 
-    <div v-if="error" class="mt-4 flex items-start gap-2 px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">
-      <AlertTriangle :size="16" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--accent-negative);" />{{ error }}
-    </div>
+    <ErrorBox class="mt-4" :message="error"><Button size="sm" variant="ghost" :busy="busy" @click="run">다시 실행</Button></ErrorBox>
     <div class="mt-4">
-      <EmptyState v-if="!result && !error" :icon="TerminalSquare" title="예시를 누르거나 질의를 쓰고 [실행] 을 누르세요" compact />
+      <EmptyState v-if="!result && !error" :icon="TerminalSquare" title="예시 선택 또는 질의 입력 후 실행" compact />
       <template v-else-if="result">
         <div class="flex flex-wrap items-center gap-1.5 mb-2">
           <span class="text-sm font-semibold" style="color: var(--text-primary);">결과</span>
           <Badge tone="default">{{ RULE_LABEL[result.rulebase] }}</Badge>
-          <Badge v-if="result.ok" tone="default">{{ result.count }}줄{{ result.truncated ? ' (한도까지)' : '' }}</Badge>
+          <Badge v-if="result.ok" tone="default">{{ result.count }}건{{ result.truncated ? ' (상한)' : '' }}</Badge>
           <Badge tone="code">{{ fmtMs(result.elapsed_ms) }}</Badge>
           <Badge v-if="!result.ok" tone="negative">오류</Badge>
         </div>
@@ -86,8 +87,8 @@ watch(() => r.rev, () => { result.value = null })
         </template>
         <RdfTermTable v-else :columns="result.columns" :rows="result.rows" max-height="440px" />
         <div class="mt-3"><SqlBlock :code="result.sql" label="실행한 SQL (SEM_MATCH)" max-height="220px" /></div>
-        <div v-if="result.translated_sql" class="mt-3"><SqlBlock :code="result.translated_sql" label="이 SPARQL 이 바뀐 SQL (SPARQL_TO_SQL)" max-height="320px" badge="DB 가 만든 것" badge-tone="info" /></div>
-        <p v-else-if="result.translate_error" class="text-xs m-0 mt-2" style="color: var(--text-muted);">바뀐 SQL 을 받지 못했습니다 — {{ result.translate_error }}</p>
+        <div v-if="result.translated_sql" class="mt-3"><SqlBlock :code="result.translated_sql" label="변환 SQL (SPARQL_TO_SQL)" max-height="320px" /></div>
+        <p v-else-if="result.translate_error" class="text-xs m-0 mt-2" style="color: var(--text-muted);">변환 SQL 조회 실패: {{ result.translate_error }}</p>
       </template>
     </div>
   </Card>

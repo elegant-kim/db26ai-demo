@@ -23,6 +23,7 @@ import logging
 import pathlib
 import re
 import time
+import uuid
 
 from app.config import settings
 from app.redact import redact
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 HIDDEN_REL = "IN_COMPARTMENT"          # 계약 07-1: 그래프 화면에서 기본으로 숨긴다(모든 리소스가 컴파트먼트로 이어져 그림이 뭉친다)
 MAX_HOPS = 3
+LIMIT_RESOURCES = 3000         # 리소스 목록 · 전체 펼치기의 상한
+LIMIT_CHANGES = 2000           # 변경 내역의 상한
 _IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9_$#]{0,127}$")
 _NODE_ID = re.compile(r"^[0-9a-f]{12}$")
 _PROJECT_ID = re.compile(r"^p:[A-Za-z0-9_.\-]{1,40}$")
@@ -253,9 +256,15 @@ def _comp_filter(alias: str, include_compartment: bool) -> str:
 
 async def overview(pool, source: str, mask: bool) -> dict:
     t = prefix(source)
-    _, runs, _ = await _fetch(pool, f"""SELECT run_id, TO_CHAR(collected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS collected_at,
+    queries: list[dict] = []          # 화면의 숫자를 만든 질의 전부 — 문장의 글만(값은 bind)
+
+    def q(label: str, text: str) -> str:
+        queries.append({"label": label, "sql": text})
+        return text
+
+    _, runs, _ = await _fetch(pool, q("마지막 수집", f"""SELECT run_id, TO_CHAR(collected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS collected_at,
        scope_root, resource_count, note
-FROM {t}env_run ORDER BY run_id DESC FETCH FIRST 2 ROWS ONLY""")
+FROM {t}env_run ORDER BY run_id DESC FETCH FIRST 2 ROWS ONLY"""))
     last = runs[0] if runs else None
     sql_projects = f"""SELECT p.project_key, p.name, p.description,
        COUNT(r.ocid) AS resources,
@@ -265,22 +274,23 @@ FROM {t}env_project p
 LEFT JOIN {t}env_resource r ON r.project_key = p.project_key
 GROUP BY p.project_key, p.name, p.description
 ORDER BY resources DESC, p.project_key"""
-    _, projects, elapsed = await _fetch(pool, sql_projects)
-    _, tot, _ = await _fetch(pool, f"""SELECT COUNT(*) AS resources,
+    _, projects, elapsed = await _fetch(pool, q("프로젝트별", sql_projects))
+    _, tot, _ = await _fetch(pool, q("합계", f"""SELECT COUNT(*) AS resources,
        COUNT(CASE WHEN is_running THEN 1 END) AS running,
        COUNT(CASE WHEN is_running AND resource_type = 'Instance' THEN 1 END) AS running_vm,
        COUNT(CASE WHEN is_running AND resource_type LIKE '%Database%' THEN 1 END) AS running_db,
        COUNT(CASE WHEN managed_by = 'manual' THEN 1 END) AS unmanaged,
        COUNT(CASE WHEN managed_by = 'system' THEN 1 END) AS auto_created,
        COUNT(DISTINCT resource_type) AS types
-FROM {t}env_resource""")
-    _, rel, _ = await _fetch(pool, f"SELECT rel_type, COUNT(*) AS n FROM {t}env_relation GROUP BY rel_type ORDER BY n DESC, rel_type")
-    _, findings, _ = await _fetch(pool, f"""SELECT f.rule_key, f.severity, f.message, r.ocid, r.display_name, r.resource_type, r.project_key
+FROM {t}env_resource"""))
+    _, rel, _ = await _fetch(pool, q("관계 종류별", f"SELECT rel_type, COUNT(*) AS n FROM {t}env_relation GROUP BY rel_type ORDER BY n DESC, rel_type"))
+    _, findings, _ = await _fetch(pool, q("점검 결과", f"""SELECT f.rule_key, f.severity, f.message, r.ocid, r.display_name, r.resource_type, r.project_key
 FROM {t}env_finding f JOIN {t}env_resource r ON r.ocid = f.ocid
-ORDER BY CASE f.severity WHEN 'WARN' THEN 0 ELSE 1 END, f.rule_key, r.display_name""")
+ORDER BY CASE f.severity WHEN 'WARN' THEN 0 ELSE 1 END, f.rule_key, r.display_name"""))
     changes: list[dict] = []
     if last:
-        _, changes, _ = await _fetch(pool, f"SELECT change_type, COUNT(*) AS n FROM {t}env_change WHERE run_id = :r GROUP BY change_type", {"r": last["RUN_ID"]})
+        _, changes, _ = await _fetch(pool, q("마지막 수집의 변경", f"SELECT change_type, COUNT(*) AS n FROM {t}env_change WHERE run_id = :r GROUP BY change_type"),
+                                     {"r": last["RUN_ID"]})
     by_rule: dict[str, int] = {}
     for f in findings:
         by_rule[f["RULE_KEY"]] = by_rule.get(f["RULE_KEY"], 0) + 1
@@ -297,7 +307,7 @@ ORDER BY CASE f.severity WHEN 'WARN' THEN 0 ELSE 1 END, f.rule_key, r.display_na
                      "items": [{"rule_key": f["RULE_KEY"], "severity": f["SEVERITY"], "message": m(f["MESSAGE"]), "node_id": node_id(f["OCID"]),
                                 "name": m(f["DISPLAY_NAME"]), "type": f["RESOURCE_TYPE"], "project": f["PROJECT_KEY"]} for f in findings]},
         "changes": {c["CHANGE_TYPE"]: c["N"] for c in changes},
-        "sql_executed": sql_projects, "elapsed_ms": elapsed,
+        "sql_executed": sql_projects, "queries": queries, "elapsed_ms": elapsed,
     }
 
 
@@ -309,9 +319,10 @@ async def resources(pool, source: str, mask: bool) -> dict:
        r.project_key, p.name AS project_name, r.managed_by, r.is_running, r.tags, r.details
 FROM {t}env_resource r JOIN {t}env_project p ON p.project_key = r.project_key
 ORDER BY r.project_key, r.compartment, r.resource_type, r.display_name
-FETCH FIRST 3000 ROWS ONLY"""
+FETCH FIRST {LIMIT_RESOURCES} ROWS ONLY"""
     _, rows, elapsed = await _fetch(pool, sql)
-    _, frows, _ = await _fetch(pool, f"SELECT ocid, rule_key, severity FROM {t}env_finding")
+    sql_findings = f"SELECT ocid, rule_key, severity FROM {t}env_finding"
+    _, frows, _ = await _fetch(pool, sql_findings)
     by_ocid: dict[str, list[dict]] = {}
     for f in frows:
         by_ocid.setdefault(f["OCID"], []).append({"rule_key": f["RULE_KEY"], "severity": f["SEVERITY"]})
@@ -330,7 +341,8 @@ FETCH FIRST 3000 ROWS ONLY"""
             "findings": fnd,
         })
         items.append(n)
-    return {"source": source, "masked": mask, "items": items, "count": len(items), "sql_executed": sql, "elapsed_ms": elapsed}
+    return {"source": source, "masked": mask, "items": items, "count": len(items), "limit": LIMIT_RESOURCES, "truncated": len(rows) >= LIMIT_RESOURCES,
+            "sql_executed": sql, "queries": [{"label": "리소스 목록", "sql": sql}, {"label": "리소스별 점검 결과", "sql": sql_findings}], "elapsed_ms": elapsed}
 
 
 # ── 변경 이력 ────────────────────────────────────────────────────
@@ -370,21 +382,22 @@ async def changes(pool, source: str, mask: bool) -> dict:
     0행이어도 회차 표는 나온다(실제 환경은 주 1회 수집, 두 번째 수집부터 쌓인다).
     """
     t = prefix(source)
-    _, runs, _ = await _fetch(pool, f"""SELECT r.run_id, TO_CHAR(r.collected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS collected_at,
+    sql_runs = f"""SELECT r.run_id, TO_CHAR(r.collected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS collected_at,
        r.scope_root, r.resource_count, r.note,
        COUNT(CASE WHEN c.change_type = 'CREATED' THEN 1 END) AS created,
        COUNT(CASE WHEN c.change_type = 'UPDATED' THEN 1 END) AS updated,
        COUNT(CASE WHEN c.change_type = 'DELETED' THEN 1 END) AS deleted
 FROM {t}env_run r LEFT JOIN {t}env_change c ON c.run_id = r.run_id
 GROUP BY r.run_id, r.collected_at, r.scope_root, r.resource_count, r.note
-ORDER BY r.run_id DESC""")
+ORDER BY r.run_id DESC"""
+    _, runs, _ = await _fetch(pool, sql_runs)
     sql = f"""SELECT c.run_id, c.change_type, c.resource_type, c.display_name, c.ocid, c.changed_fields,
        r.project_key, p.name AS project_name, CASE WHEN r.ocid IS NULL THEN 0 ELSE 1 END AS still_exists
 FROM {t}env_change c
 LEFT JOIN {t}env_resource r ON r.ocid = c.ocid
 LEFT JOIN {t}env_project p ON p.project_key = r.project_key
 ORDER BY c.run_id DESC, CASE c.change_type WHEN 'DELETED' THEN 0 WHEN 'CREATED' THEN 1 ELSE 2 END, c.resource_type, c.display_name
-FETCH FIRST 2000 ROWS ONLY"""
+FETCH FIRST {LIMIT_CHANGES} ROWS ONLY"""
     _, rows, elapsed = await _fetch(pool, sql)
     m = mask_text if mask else (lambda x: x)
     items, totals = [], {"CREATED": 0, "UPDATED": 0, "DELETED": 0}
@@ -402,8 +415,8 @@ FETCH FIRST 2000 ROWS ONLY"""
         "source": source, "masked": mask,
         "runs": [{"run_id": r["RUN_ID"], "collected_at": r["COLLECTED_AT"], "scope_root": r["SCOPE_ROOT"], "resource_count": r["RESOURCE_COUNT"],
                   "note": m(r["NOTE"]), "created": r["CREATED"], "updated": r["UPDATED"], "deleted": r["DELETED"]} for r in runs],
-        "items": items, "totals": totals, "count": len(items),
-        "sql_executed": sql, "elapsed_ms": elapsed,
+        "items": items, "totals": totals, "count": len(items), "limit": LIMIT_CHANGES, "truncated": len(rows) >= LIMIT_CHANGES,
+        "sql_executed": sql, "queries": [{"label": "수집 회차", "sql": sql_runs}, {"label": "변경 내역", "sql": sql}], "elapsed_ms": elapsed,
     }
 
 
@@ -577,7 +590,7 @@ FROM GRAPH_TABLE ({t}env_graph
     COLUMNS ({_cols("r")}, p.name AS name)
 )
 ORDER BY project_key, resource_type, display_name
-FETCH FIRST 3000 ROWS ONLY"""
+FETCH FIRST {LIMIT_RESOURCES} ROWS ONLY"""
     _, rows, elapsed = await _fetch(pool, sql)
     nodes = [_resource_node(r, mask) for r in rows]
     projects: dict[str, dict] = {}
@@ -587,7 +600,8 @@ FETCH FIRST 3000 ROWS ONLY"""
     keep = {n["id"] for n in nodes}
     edges = [e for e in await _all_edges(pool, source, mask, include_compartment) if e["source"] in keep and e["target"] in keep]
     edges += [{"source": n["id"], "target": project_id(n["project"]), "type": "BELONGS_TO", "kind": "belongs_to"} for n in nodes]
-    return {"source": source, "masked": mask, "nodes": [*projects.values(), *nodes], "edges": edges, "sql_executed": sql, "elapsed_ms": elapsed}
+    return {"source": source, "masked": mask, "nodes": [*projects.values(), *nodes], "edges": edges, "sql_executed": sql, "elapsed_ms": elapsed,
+            "limit": LIMIT_RESOURCES, "truncated": len(rows) >= LIMIT_RESOURCES}
 
 
 # ── SQL/PGQ — 같은 질문을 JOIN 과 MATCH 로 ─────────────────────────
@@ -596,7 +610,7 @@ FETCH FIRST 3000 ROWS ONLY"""
 COMPARE_QUERIES = [
     {
         "label": "프로젝트 경계를 넘는 관계 (1단계)",
-        "why": "서로 다른 프로젝트의 리소스를 잇는 선 — 한 프로젝트를 정리할 때 같이 봐야 하는 것들. 1단계라 JOIN 과 길이가 비슷합니다.",
+        "why": "서로 다른 프로젝트 리소스를 잇는 1단계 관계",
         "sql": """SELECT a.display_name AS src, a.project_key AS src_project, r.rel_type,
        b.display_name AS dst, b.project_key AS dst_project
 FROM {T}env_relation r
@@ -621,7 +635,7 @@ FETCH FIRST 200 ROWS ONLY""",
     },
     {
         "label": "DB 에 두 단계로 기대는 리소스 (2단계)",
-        "why": "x → 중간 → DB. JOIN 은 관계 표를 두 번, 리소스 표를 세 번 붙여야 하고, MATCH 는 화살표를 한 번 더 그리면 됩니다.",
+        "why": "2단계 경로: x → 중간 → DB",
         "sql": """SELECT x.display_name AS resource_name, r1.rel_type AS rel1, m.display_name AS via,
        r2.rel_type AS rel2, d.display_name AS db
 FROM {T}env_relation r1
@@ -646,8 +660,7 @@ FETCH FIRST 200 ROWS ONLY""",
     },
     {
         "label": "쓰는데 접속 허용이 없는 연결 (패턴의 차집합)",
-        "why": "DB 를 쓰는(USES) 리소스 가운데, DB 의 접속 허용 목록(ACL_ALLOWS)이 그 리소스도 그 서브넷도 그 VCN 도 가리키지 않는 것. "
-               "접속 장애가 나기 전에 그래프로 찾는 질문입니다.",
+        "why": "DB 를 쓰는(USES) 리소스 중 접속 허용(ACL_ALLOWS)이 리소스 · 서브넷 · VCN 어디에도 없는 것",
         "sql": """SELECT v.display_name AS app, v.project_key AS app_project, d.display_name AS db
 FROM {T}env_relation u
 JOIN {T}env_resource v ON v.ocid = u.src_ocid
@@ -697,9 +710,11 @@ def compare_queries() -> list[dict]:
 
 
 async def compare(pool, source: str, index: int, mask: bool) -> dict:
-    """같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행한다. 응답 모양은 옛 /api/graph/compare 와 같다(sql_* / pgq_*)."""
+    """같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행한다. 응답 모양은 옛 /api/graph/compare 와 같다(sql_* / pgq_*) + 양쪽 실행계획(*_plan)."""
     t = prefix(source)
-    q = COMPARE_QUERIES[index if 0 <= index < len(COMPARE_QUERIES) else 0]
+    if not 0 <= index < len(COMPARE_QUERIES):
+        raise EnvError(f"없는 비교 질문입니다: {index}")
+    q = COMPARE_QUERIES[index]
     out: dict = {"label": q["label"], "why": q["why"], "source": source}
     for side in ("sql", "pgq"):
         text = q[side].replace("{T}", t)
@@ -712,7 +727,28 @@ async def compare(pool, source: str, index: int, mask: bool) -> dict:
         except Exception as e:
             logger.warning("env compare[%s] %s 실패: %s", index, side, redact(str(e)).splitlines()[0])
             out[f"{side}_error"] = str(e)
+            continue
+        try:
+            out[f"{side}_plan"] = await _explain(pool, text)
+        except Exception as e:
+            logger.warning("env compare[%s] %s 실행계획 실패: %s", index, side, redact(str(e)).splitlines()[0])
+            out[f"{side}_plan_error"] = redact(str(e)).splitlines()[0]
     return out
+
+
+async def _explain(pool, sql: str) -> str:
+    """EXPLAIN PLAN + DBMS_XPLAN.DISPLAY — `select_ai.get_explain_plan` 과 같은 방식. 동시 요청이 섞이지 않게 문장 id 를 따로 만든다.
+    sql 은 저장소의 비교 질의만 받는다(요청의 글이 아니다)."""
+    sid = f"ENV_{uuid.uuid4().hex[:20]}"
+    async with pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            try:
+                await cur.execute(f"EXPLAIN PLAN SET STATEMENT_ID = '{sid}' FOR {sql}")
+                await cur.execute("SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', :sid, 'TYPICAL'))", {"sid": sid})
+                return "\n".join(r[0] for r in await cur.fetchall() if r[0] is not None)
+            finally:
+                await cur.execute("DELETE FROM plan_table WHERE statement_id = :sid", {"sid": sid})
+                await conn.commit()
 
 
 def graph_ddl_text() -> str:
@@ -731,7 +767,7 @@ async def graph_definition(pool, source: str) -> dict:
         exists, error = False, redact(str(e)).splitlines()[0]
         if "ORA-42421" not in error and "ORA-00942" not in error:
             logger.warning("env graph 확인 실패(%s): %s", source, error)
-    return {"source": source, "exists": exists, "error": error, "writable": source == "sample", "ddl": graph_ddl_text(),
+    return {"source": source, "exists": exists, "reason": error, "writable": source == "sample", "ddl": graph_ddl_text(),
             "note": None if source == "sample" else "실제 환경의 그래프는 데이터 쪽 스키마 소유입니다 — 같은 정의이고, 이 앱은 읽기만 합니다."}
 
 

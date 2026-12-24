@@ -16,7 +16,7 @@ Select AI 프로필을 출처 × 방식마다 하나씩 둔다. 이름이 `ENV_`
     AI_QUERY_LOG 에는 질문만 남긴다(source='ENV').
 
 실행: showsql 로 문장만 받고 앱이 실행한다 — 결과를 가리려면(시연 모드) 앱이 행을 받아야 한다.
-SELECT·WITH 한 문장, ENV_* 를 읽는 것만, 200행까지. 거름망은 check_sql — 표 프로필에는 enforce_object_list 도 건다.
+SELECT·WITH 한 문장, ENV_* 테이블·그래프와 허용한 함수만, 읽기 전용 · 60초 · 200건까지. 거름망은 check_sql(토큰 검사) — 표 프로필에는 enforce_object_list 도 건다.
 그래프 프로필에 enforce_object_list=true 를 걸면 Select AI 가 모든 질문을 거부한다("…with the restriction of enforcing
 the use of object list", 2026-11-30 실측 10/10) — 그래프 이름을 목록과 대조하지 못하는 듯하다. 그래서 그래프 쪽은 걸지 않는다.
 """
@@ -29,6 +29,8 @@ import time
 
 from app import envgraph as eg
 from app import select_ai
+from app.database import connect_standalone
+from app.di_nlsql import _FROM_END, _FUNCTIONS, _KEYWORDS, _NOT_ALIAS, _Refused, _Statement
 from app.redact import redact
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,7 @@ BASE_PREFER = ("OCI_SH_GPTOSS", "OCI_SH_PROFILE")
 _COPY = ("provider", "credential_name", "region", "oci_compartment_id", "oci_endpoint_id", "oci_apiformat", "provider_endpoint", "model")
 MAX_ROWS = 200
 MAX_TOKENS = 8192
+TIMEOUT_MS = 60_000            # 생성된 문장 실행의 제한 시간 — 풀 접속에는 제한이 없어 풀 밖 접속을 쓴다
 MAX_QUESTION = 400
 
 GRAPH_HINT = """
@@ -61,7 +64,7 @@ TABLE_HINT = """
 
 [표 안내 — Oracle SQL 로 답한다]
 - 리소스 ENV_RESOURCE(DISPLAY_NAME 이 이름), 관계 ENV_RELATION(SRC_OCID → DST_OCID, REL_TYPE), 프로젝트 ENV_PROJECT(PROJECT_KEY 로 찾는다)
-- VM 은 RESOURCE_TYPE = 'Instance', DB 는 'AutonomousDatabase'. 코드 밖(수작업) 리소스는 MANAGED_BY = 'manual'
+- VM 은 RESOURCE_TYPE = 'Instance', DB 는 'AutonomousDatabase'. IaC 미관리(코드 밖 · 수작업) 리소스는 MANAGED_BY = 'manual'
 - 점검 결과는 ENV_FINDING.RULE_KEY: EXPIRED(기한 지남), NO_PURPOSE(Purpose 없음), UNMANAGED(코드 밖), CROSS_PROJECT(다른 프로젝트 설정), RUNNING_COST(가동 비용), DRIFT(코드와 다름) — 기한·용도는 태그를 직접 읽지 말고 이 표를 쓴다
 - 변경 이력은 ENV_CHANGE(RUN_ID 가 클수록 최근, CHANGE_TYPE = CREATED·UPDATED·DELETED) — 지워진 리소스는 ENV_RESOURCE 에 없으니 ENV_CHANGE 를 기준으로 LEFT JOIN 한다"""
 
@@ -97,12 +100,19 @@ def josa(word: str, with_batchim: str, without: str) -> str:
 
 _SQL_START = re.compile(r"^\s*(SELECT|WITH)\b", re.IGNORECASE)
 # 사전 뷰는 이름까지 맞춰 막는다 — `(?:DBA|ALL|USER)_\w+` 로 넓게 막았더니 LLM 이 지은 그래프 변수 `user_res` 가 걸렸다(2026-11-30, 20회 중 1회).
-# 이 거름망은 읽기 전용과 주제(ENV_*)를 지키는 것이다 — 같은 계정의 NL2SQL 「SQL 직접 실행」 도 SELECT 는 다 받으니, 마지막 방어선은 결과 가림이다.
+# 아래 토큰 검사(_EnvStatement)의 바깥쪽 한 겹이다.
 _FORBIDDEN = re.compile(
     r"\b(?:INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|GRANT|REVOKE|TRUNCATE|BEGIN|DECLARE|EXECUTE|CALL)\b"
     r"|\bFOR\s+UPDATE\b|\bG?V\$|\bSYS\.|\bUTL_|\bDBMS_"
     r"|\b(?:DBA|CDB|ALL|USER)_(?:USERS|TABLES|TAB_\w+|OBJECTS|SOURCE|VIEWS|CREDENTIALS|CLOUD_\w+|ROLE_PRIVS|SYS_PRIVS|DB_LINKS|SCHEDULER_\w+|ERRORS|SEGMENTS)\b",
     re.IGNORECASE)
+
+GRAPH = "ENV_GRAPH"
+# 괄호 앞에 올 수 있는 것 — SQL/PGQ 의 낱말과 조회에 쓰는 함수. 여기 없는 함수(HTTPURITYPE · SYS_CONTEXT · 패키지 함수)는 실행하지 않는다
+_PGQ_WORDS = frozenset("IS GRAPH_TABLE MATCH COLUMNS SHORTEST CHEAPEST PATH VERTEX EDGE ROW KEEP WITHIN".split())
+_EXTRA_FUNCTIONS = frozenset("""JSON_VALUE JSON_QUERY JSON_EXISTS JSON_SERIALIZE JSON_OBJECT JSON_ARRAY JSON_ARRAYAGG ANY_VALUE FIRST_VALUE LAST_VALUE NTILE MEDIAN STDDEV VARIANCE
+    APPROX_COUNT_DISTINCT LAST_DAY MONTHS_BETWEEN NEXT_DAY NUMTODSINTERVAL NUMTOYMINTERVAL SYS_EXTRACT_UTC FROM_TZ TO_TIMESTAMP TO_TIMESTAMP_TZ TO_DSINTERVAL TIMESTAMP DAY INTERVAL
+    EDGE_ID VERTEX_ID EDGE_EQUAL VERTEX_EQUAL MATCHNUM ELEMENT_NUMBER PATH_NAME BINDING_COUNT PROPERTY_EXISTS""".split())
 
 
 def extract_sql(text: str | None) -> str | None:
@@ -111,18 +121,139 @@ def extract_sql(text: str | None) -> str | None:
     return t.rstrip(";").strip() if _SQL_START.match(t) else None
 
 
-def check_sql(sql: str) -> str | None:
-    """앱이 실행해도 되는 문장인지 — 안 되면 그 이유. 'UPDATED'·'CREATED' 같은 값은 단어 경계로 걸리지 않는다."""
+class _EnvStatement(_Statement):
+    """`di_nlsql` 의 문장 읽기에 GRAPH_TABLE 을 더하고, 테이블 · 함수의 허용 목록을 ENV_* 로 바꾼 것. 주석과 글 안의 낱말은 보지 않는다."""
+
+    def __init__(self, sql: str, owner: str | None):
+        super().__init__(sql)
+        self.owner = owner.upper() if owner else None
+        self.used = False                          # ENV_* 를 읽는 자리가 있었나
+        self.variables: set[str] = set()           # MATCH 의 정점 · 간선 변수
+
+    def calls(self, defined: list[tuple[str, int, int]]) -> None:
+        names = {n for n, _, _ in defined}
+        for i in range(len(self.toks)):
+            if not (self.named(i) and self.sign(i + 1, "(")) or (self.sign(i + 2, "+") and self.sign(i + 3, ")")):
+                continue
+            kind, v = self.toks[i]
+            if self.sign(i - 1, "."):
+                ok, v = False, f"{self.toks[i - 2][1]}.{v}"
+            else:
+                ok = kind == "word" and (v in _FUNCTIONS or v in _EXTRA_FUNCTIONS or v in _KEYWORDS or v in _PGQ_WORDS) \
+                    or (v in names and self.word(self.close[i + 1] + 1, "AS"))
+            if not ok:
+                raise _Refused(f"허용하지 않는 함수입니다: {v}")
+
+    def _env_object(self, parts: list[str], names: tuple[str, ...]) -> bool:
+        if len(parts) == 1:
+            return parts[0] in names
+        return len(parts) == 2 and parts[1] in names and (self.owner is None or parts[0] == self.owner)
+
+    def _name(self, i: int) -> tuple[list[str], int]:
+        parts: list[str] = []
+        while self.named(i):
+            parts.append(self.toks[i][1])
+            self.tables.add(i)
+            i += 1
+            if not self.sign(i, "."):
+                break
+            i += 1
+        return parts, i
+
+    def _graph(self, i: int) -> int:
+        """GRAPH_TABLE ( 그래프 MATCH … ) — i = GRAPH_TABLE 자리. 그래프 이름을 보고 변수를 모은 뒤 닫는 괄호 다음 자리를 돌려준다."""
+        end = self.close[i + 1]
+        parts, after = self._name(i + 2)
+        if not (self._env_object(parts, (GRAPH,)) and self.word(after, "MATCH")):
+            raise _Refused(f"허용하지 않는 그래프입니다: {'.'.join(parts) or '?'}")
+        self.used = True
+        for k in range(after, end):
+            if (self.sign(k, "(") or self.sign(k, "[")) and self.named(k + 1) \
+                    and (self.word(k + 2, "IS", "WHERE") or self.sign(k + 2, ")") or self.sign(k + 2, "]")):
+                self.variables.add(self.toks[k + 1][1])
+        return end + 1
+
+    def _refs(self, i: int):
+        """FROM 절에 적힌 테이블 이름 — (자리, 이름의 조각들). GRAPH_TABLE 은 여기서 확인한다."""
+        want = True
+        while i < len(self.toks) and not self.sign(i, ")"):
+            if not want:
+                if self.toks[i][0] == "word" and self.toks[i][1] in _FROM_END:
+                    return
+                want = self.sign(i, ",") or self.word(i, "JOIN", "APPLY")
+                i = self.close[i] + 1 if self.sign(i, "(") else i + 1
+                continue
+            if self.word(i, "LATERAL"):
+                i += 1
+                continue
+            if self.word(i, "GRAPH_TABLE") and self.sign(i + 1, "("):
+                i = self._graph(i)
+            elif self.sign(i, "("):
+                if not self.word(i + 1, "SELECT", "WITH"):
+                    yield from self._refs(i + 1)
+                i = self.close[i] + 1
+            else:
+                at = i
+                parts, i = self._name(i)
+                if not parts or self.sign(i, "("):
+                    raise _Refused(f"허용하지 않는 테이블입니다: {'.'.join(parts) or self.toks[at][1]}")
+                yield at, parts
+            want = False
+            if self.word(i, "AS"):
+                i += 1
+            if self.named(i) and not (self.toks[i][0] == "word" and self.toks[i][1] in _NOT_ALIAS):
+                self.aliases.add(self.toks[i][1])
+                i += 1
+
+    def check_tables(self, defined: list[tuple[str, int, int]]) -> None:
+        for i in range(len(self.toks)):
+            if not self.word(i, "FROM") or self.word(i - 1, "DISTINCT") and self.word(i - 2, "IS", "NOT"):
+                continue
+            if self.word(self.inside[i] - 1, "EXTRACT", "TRIM") and not self.word(self.inside[i] + 1, "SELECT", "WITH"):
+                continue
+            for at, parts in self._refs(i + 1):
+                if self._env_object(parts, TABLES):
+                    self.used = True
+                elif not (len(parts) == 1 and (parts[0] == "DUAL" or any(n == parts[0] and a <= at < z for n, a, z in defined))):
+                    raise _Refused(f"허용하지 않는 테이블입니다: {'.'.join(parts)}")
+
+    def prefixes(self, defined: list[tuple[str, int, int]]) -> None:
+        """점 앞의 이름은 테이블 · 별칭 · 그래프 변수다 — 괄호 없이 부르는 패키지 함수(p.f)를 가려낸다."""
+        known = {*TABLES, "DUAL", *self.aliases, *self.variables, *(n for n, _, _ in defined)}
+        for i in range(len(self.toks)):
+            if i in self.tables or not (self.named(i) and self.sign(i + 1, ".")) or self.sign(i - 1, "."):
+                continue
+            v = self.toks[i][1]
+            qualified = (self.owner is None or v == self.owner) and self.named(i + 2) and self.toks[i + 2][1] in TABLES
+            if v not in known and not qualified:
+                raise _Refused(f"허용하지 않는 이름입니다: {v}")
+
+
+def check_sql(sql: str, owner: str | None = None) -> str | None:
+    """앱이 실행해도 되는 문장인지 — 안 되면 그 이유. 주석과 글을 걷은 토큰으로, FROM 절의 객체가 ENV_* 테이블 · ENV_GRAPH 뿐인지 본다.
+
+    owner = 그 출처의 테이블이 있는 스키마(스키마를 적은 이름은 이것만 — 샘플 질문이 실제 환경 테이블을 가림 없이 읽지 않게).
+    """
     s = (sql or "").strip().rstrip(";").strip()
     if not _SQL_START.match(s):
         return "SELECT·WITH 로 시작하는 문장만 실행합니다."
-    if ";" in s:
+    st = _EnvStatement(s, owner)
+    if any(t == ("sign", ";") for t in st.toks):
         return "한 문장만 실행합니다."
-    if "ENV_" not in s.upper():
-        return "환경 표·그래프(ENV_*)를 읽지 않는 문장은 실행하지 않습니다."
     m = _FORBIDDEN.search(s)
     if m:
         return f"허용하지 않는 구문이 있어 실행하지 않았습니다: {m.group(0)}"
+    try:
+        st.words()
+        st.brackets()
+        defined = st.defined()
+        st.calls(defined)
+        st.check_tables(defined)
+        st.prefixes(defined)
+    except _Refused as e:
+        return str(e)
+    if not st.used:
+        return "환경 테이블·그래프(ENV_*)를 읽지 않는 문장은 실행하지 않습니다."
     return None
 
 
@@ -188,7 +319,7 @@ GROUP BY a.project_key ORDER BY COUNT(*) DESC, a.project_key FETCH FIRST 5 ROWS 
     out += [
         {"mode": "sql", "q": "프로젝트별 리소스 수와 켜져 있는 수는?"},
         {"mode": "sql", "q": "기한이 지난 리소스와 그 프로젝트는?"},
-        {"mode": "sql", "q": "코드 밖(수작업) 리소스를 프로젝트별로 세어 줘"},
+        {"mode": "sql", "q": "IaC 미관리(수작업) 리소스를 프로젝트별로 세어 줘"},
         {"mode": "sql", "q": "가장 최근 수집에서 생기거나 바뀌거나 지워진 리소스는?"},
     ]
     return out
@@ -254,11 +385,13 @@ def _cell(v):
     return v
 
 
-async def _execute(pool, sql: str) -> tuple[list[str], list[dict], bool, int]:
-    """생성된 문장 실행 — 200행까지. 같은 이름의 열이 둘이면 뒤에 _2 를 붙인다(dict 로 바꾸면서 열이 사라지지 않게)."""
+async def _execute(sql: str) -> tuple[list[str], list[dict], bool, int]:
+    """생성된 문장 실행 — 읽기 전용 트랜잭션, 제한 시간 60초, 200건까지. 같은 이름의 열이 둘이면 뒤에 _2 를 붙인다(dict 로 바꾸면서 열이 사라지지 않게)."""
     t0 = time.time()
-    async with pool.acquire() as conn:
+    conn = await connect_standalone(call_timeout_ms=TIMEOUT_MS)
+    try:
         async with conn.cursor() as cur:
+            await cur.execute("SET TRANSACTION READ ONLY")
             await cur.execute(sql)
             cols: list[str] = []
             for c in cur.description:
@@ -271,6 +404,11 @@ async def _execute(pool, sql: str) -> tuple[list[str], list[dict], bool, int]:
             for r in raw[:MAX_ROWS]:
                 vals = [await v.read() if hasattr(v, "read") else v for v in r]
                 rows.append({c: _cell(v) for c, v in zip(cols, vals, strict=True)})
+    finally:
+        try:                       # 읽기 전용이라 되돌릴 것은 없다 — 시간 초과로 끊긴 접속의 뒤처리가 원래 오류를 덮지 않게
+            await conn.close()
+        except Exception as e:
+            logger.warning("env ask 접속 닫기 실패: %s", redact(str(e)).splitlines()[0])
     return cols, rows, len(raw) > MAX_ROWS, int((time.time() - t0) * 1000)
 
 
@@ -296,13 +434,15 @@ async def ask(pool, source: str, mode: str, question: str, mask: bool, use_hint:
     if not sql:
         return {**out, "stage": "generate", "error": m(text) or "Select AI 가 문장을 만들지 못했습니다."}
     out["sql"] = m(sql)      # 화면용 — 질문에 OCID 를 넣으면 문장에도 실린다. 실행은 가리지 않은 문장으로
-    why = check_sql(sql)
+    why = check_sql(sql, await _owner(pool, source))
     if why:
-        return {**out, "stage": "check", "error": why}
+        return {**out, "stage": "check", "error": m(why)}
     try:
-        cols, rows, truncated, run_ms = await _execute(pool, sql)
+        cols, rows, truncated, run_ms = await _execute(sql)
     except Exception as e:
         msg = redact(str(e)).splitlines()[0]
+        if "DPY-4024" in msg:
+            msg = f"실행 제한 시간 초과({TIMEOUT_MS // 1000}초)"
         logger.warning("env ask 실행 실패(%s): %s", name, msg)
         return {**out, "stage": "run", "error": m(msg)}
     if mask:

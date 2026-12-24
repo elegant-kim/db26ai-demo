@@ -64,8 +64,14 @@ async def rdf_examples():
 
 @router.get("/triples")
 async def rdf_triples(set: str = "sample", source: str = "asserted", q: str = "", pred: str = "", vocab: bool = False, page: int = 1, size: int = 50):
-    """트리플 표(SQL 로 읽는다) — source: asserted(원본) 또는 RDFS, OWLPRIME(그 추론으로 생긴 것). q 찾는 말, pred 술어, vocab 어휘 줄 포함. 응답에 술어별 건수와 실행한 SQL"""
+    """트리플 표(SQL 로 읽는다) — source: asserted(원본) 또는 RDFS, OWLPRIME(그 추론으로 생긴 것). q 찾는 말, pred 술어, vocab 어휘 줄 포함. 응답에 술어별 건수와 실행한 SQL · bind 값"""
     return await _run(rdf.triples, set, source, q, pred, vocab, page, size)
+
+
+@router.get("/recent-queries")
+async def rdf_recent():
+    """V$SQL 최근 실행 쿼리 — SEM_MATCH 와 RDF 네트워크를 읽은 문장 10건"""
+    return await _run(rdf.recent_sql)
 
 
 @router.post("/infer/compare")
@@ -76,7 +82,7 @@ async def rdf_infer_compare(req: CompareRequest):
 
 @router.post("/sparql")
 async def rdf_sparql(req: SparqlRequest):
-    """SPARQL SELECT, ASK 실행(SEM_MATCH, 200줄까지). rulebase 로 추론을 붙이고 translate 면 바뀐 SQL(SPARQL_TO_SQL)도. 고치는 문장은 400"""
+    """SPARQL SELECT, ASK 실행(SEM_MATCH, 200건까지, 제한 시간 60초). rulebase 로 추론을 붙이고 translate 면 바뀐 SQL(SPARQL_TO_SQL)도. 고치는 문장은 400"""
     return await _run(rdf.sparql, req.set, req.query, req.rulebase, req.translate)
 
 

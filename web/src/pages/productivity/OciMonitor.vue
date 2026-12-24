@@ -20,10 +20,10 @@ import OciHistory from './oci/OciHistory.vue'
 
 type PartId = 'status' | 'resources' | 'history' | 'ask'
 const PARTS: { value: PartId; label: string; hint: string }[] = [
-  { value: 'status', label: '현황', hint: '마지막 수집 · 켜져 있는 것 · 코드 밖 리소스 · 점검 결과' },
-  { value: 'resources', label: '리소스', hint: '프로젝트 → 컴파트먼트 → 리소스 목록, 필터 · 태그 누락' },
-  { value: 'history', label: '변경 이력', hint: '수집 회차마다 생김 · 바뀜 · 지워짐' },
-  { value: 'ask', label: '질문', hint: '자연어로 묻기 — Select AI 가 SQL 을 만든다' },
+  { value: 'status', label: '현황', hint: '현황' },
+  { value: 'resources', label: '리소스', hint: '리소스 목록' },
+  { value: 'history', label: '변경 이력', hint: '신규 · 변경 · 삭제' },
+  { value: 'ask', label: '질문', hint: 'Select AI showsql → 앱 실행' },
 ]
 const { sub: part, set } = useSubTab<PartId>(PARTS.map((p) => p.value), 'status', 'part', '/productivity')
 const o = useOciMonStore()

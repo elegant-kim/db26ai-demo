@@ -3,7 +3,7 @@
 import type { RdfTerm } from '@/lib/rdf'
 
 withDefaults(defineProps<{ columns: string[]; rows: RdfTerm[][]; maxHeight?: string; emptyText?: string; newLabel?: string }>(),
-  { maxHeight: '360px', emptyText: '결과가 없습니다.', newLabel: '추론' })
+  { maxHeight: '360px', emptyText: '0건', newLabel: '추론' })
 </script>
 
 <template>

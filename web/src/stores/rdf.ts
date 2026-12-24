@@ -10,7 +10,7 @@ export const useRdfStore = defineStore('rdf', () => {
   const examples = ref<RdfExamples | null>(null)
   const error = ref('')
   const busy = ref<'' | 'load' | 'create' | 'drop'>('')
-  const steps = ref<RdfStep[]>([])          // 만들기의 단계 — 끝난 뒤에도 남겨 둔다(걸린 시간을 보인다)
+  const steps = ref<RdfStep[]>([])          // 만들기의 단계 — 끝난 뒤에도 남겨 둔다(소요 시간을 보인다)
   const createError = ref('')
   const message = ref('')
   const rev = ref(0)                        // 그래프가 바뀔 때마다 — 안쪽 화면이 다시 읽는다
@@ -22,7 +22,7 @@ export const useRdfStore = defineStore('rdf', () => {
     busy.value = busy.value || 'load'
     inflight = Promise.all([getRdfMeta(), examples.value ? Promise.resolve(examples.value) : getRdfExamples()])
       .then(([m, e]) => { meta.value = m; examples.value = e; error.value = '' })
-      .catch((e) => { error.value = errorMessage(e, 'RDF 그래프의 상태를 읽지 못했습니다.') })
+      .catch((e) => { error.value = errorMessage(e, 'RDF 그래프 상태 조회 실패') })
       .finally(() => { if (busy.value === 'load') busy.value = ''; inflight = null })
     return inflight
   }
@@ -36,10 +36,10 @@ export const useRdfStore = defineStore('rdf', () => {
           const i = steps.value.findIndex((s) => s.label === d.label)
           if (i >= 0) steps.value[i] = d
           else steps.value.push(d)
-        } else if (type === 'error') createError.value = d.message || '만들지 못했습니다.'
-        else if (type === 'done') message.value = `기본 예제를 만들었습니다 — 트리플 ${d.triples}건 (${(d.elapsed_ms / 1000).toFixed(1)}초)`
+        } else if (type === 'error') createError.value = d.message || '생성 실패'
+        else if (type === 'done') message.value = `기본 예제 생성 완료 — 트리플 ${d.triples}건 (${(d.elapsed_ms / 1000).toFixed(1)}초)`
       })
-    } catch (e) { createError.value = errorMessage(e, '만드는 중에 연결이 끊겼습니다.') }
+    } catch (e) { createError.value = errorMessage(e, '생성 중 연결 끊김') }
     busy.value = ''
     await load(true)
     rev.value++
@@ -48,7 +48,7 @@ export const useRdfStore = defineStore('rdf', () => {
   async function drop() {
     if (busy.value) return
     busy.value = 'drop'; createError.value = ''; message.value = ''; steps.value = []
-    try { message.value = (await dropRdfSample()).message } catch (e) { createError.value = errorMessage(e, '지우지 못했습니다.') }
+    try { message.value = (await dropRdfSample()).message } catch (e) { createError.value = errorMessage(e, '삭제 실패') }
     busy.value = ''
     await load(true)
     rev.value++

@@ -26,8 +26,11 @@ export interface EnvNode {
 export interface EnvEdge { source: string; target: string; type: string; kind: 'relates' | 'belongs_to'; rel_source?: string | null; note?: string | null }
 export interface EnvNeighbor { direction: 'OUT' | 'IN'; rel_type: string; rel_source: string | null; note: string | null; id: string; name: string; type: string | null; project: string; running: boolean }
 export interface EnvQuery { sql_executed: string; binds?: Record<string, string>; elapsed_ms: number }
+/** 화면의 숫자 · 목록을 만든 질의 — 문장의 글만(값은 bind) */
+export interface EnvSql { label: string; sql: string }
 
 export interface EnvOverview extends EnvQuery {
+  queries: EnvSql[]
   source: EnvSource; masked: boolean
   run: { run_id: number; collected_at: string; scope_root: string; resource_count: number | null; note: string | null; runs: number } | null
   totals: { resources: number; running: number; running_vm: number; running_db: number; unmanaged: number; auto_created: number; types: number }
@@ -36,8 +39,8 @@ export interface EnvOverview extends EnvQuery {
   findings: { total: number; warn: number; by_rule: Record<string, number>; items: { rule_key: string; severity: 'INFO' | 'WARN'; message: string; node_id: string; name: string; type: string; project: string }[] }
   changes: Partial<Record<'CREATED' | 'UPDATED' | 'DELETED', number>>
 }
-export interface EnvResources extends EnvQuery { source: EnvSource; masked: boolean; items: EnvNode[]; count: number }
-export interface EnvGraphData extends EnvQuery { nodes: EnvNode[]; edges: EnvEdge[] }
+export interface EnvResources extends EnvQuery { source: EnvSource; masked: boolean; items: EnvNode[]; count: number; queries: EnvSql[]; limit: number; truncated: boolean }
+export interface EnvGraphData extends EnvQuery { nodes: EnvNode[]; edges: EnvEdge[]; limit?: number; truncated?: boolean }
 export interface EnvExpand extends EnvGraphData { center: EnvNode; neighbors?: EnvNeighbor[]; masked: boolean }
 export interface EnvImpact extends EnvGraphData { center: EnvNode; origin: EnvNode[]; hops: number; direction: 'in' | 'out' }
 
@@ -49,7 +52,7 @@ export interface EnvChangeItem {
   node_id: string | null; project: string | null; project_name: string | null; fields: EnvChangeField[]
 }
 export interface EnvRunRow { run_id: number; collected_at: string | null; scope_root: string | null; resource_count: number | null; note: string | null; created: number; updated: number; deleted: number }
-export interface EnvChanges extends EnvQuery { source: EnvSource; masked: boolean; runs: EnvRunRow[]; items: EnvChangeItem[]; totals: Record<ChangeType, number>; count: number }
+export interface EnvChanges extends EnvQuery { source: EnvSource; masked: boolean; runs: EnvRunRow[]; items: EnvChangeItem[]; totals: Record<ChangeType, number>; count: number; queries: EnvSql[]; limit: number; truncated: boolean }
 
 // ── 질문 (2026-11-30) — 정본 app/envask.py ──
 export type AskMode = 'pgq' | 'sql'
@@ -68,8 +71,9 @@ export interface AskAnswer {
 export interface AskSetupResult { created: string[]; message: string; base_profile: string; sql_executed: string | null }
 
 export interface PgqQueryDef { index: number; label: string; why: string }
-export interface PgqCompare { label: string; why: string; sql: Rows; pgq: Rows }
-export interface PgqGraphDef { exists: boolean; error: string | null; writable: boolean; ddl: string; note: string | null }
+export interface PgqPlan { text?: string; error?: string }
+export interface PgqCompare { label: string; why: string; sql: Rows; pgq: Rows; sqlPlan: PgqPlan; pgqPlan: PgqPlan }
+export interface PgqGraphDef { exists: boolean; reason: string | null; writable: boolean; ddl: string; note: string | null }
 export interface ActionResult { success: boolean; message?: string; error?: string; sql_executed?: string }
 
 const q = (source: EnvSource, mask: boolean | null, extra: Record<string, unknown> = {}) => ({ params: { source, ...(mask === null ? {} : { mask }), ...extra } })
@@ -94,7 +98,10 @@ export const askEnv = (s: EnvSource, mode: AskMode, question: string, mask: bool
 export const getPgqQueries = () => api.get<{ compare: PgqQueryDef[] }>('/api/env/pgq/queries').then((r) => r.data.compare)
 export async function comparePgq(s: EnvSource, index: number, mask: boolean | null): Promise<PgqCompare> {
   const { data } = await api.post('/api/env/pgq/compare', { source: s, query_index: index, mask })
-  return { label: data.label, why: data.why, sql: fromGraphSide(data, 'sql'), pgq: fromGraphSide(data, 'pgq') }
+  return {
+    label: data.label, why: data.why, sql: fromGraphSide(data, 'sql'), pgq: fromGraphSide(data, 'pgq'),
+    sqlPlan: { text: data.sql_plan, error: data.sql_plan_error }, pgqPlan: { text: data.pgq_plan, error: data.pgq_plan_error },
+  }
 }
 export const getGraphDef = (s: EnvSource) => api.get<PgqGraphDef>('/api/env/pgq/graph', { params: { source: s } }).then((r) => r.data)
 export const createSampleGraph = () => api.post<ActionResult>('/api/env/pgq/graph/create').then((r) => r.data)
@@ -107,9 +114,9 @@ export const REL_LABEL: Record<string, string> = {
   MANAGED_BY: '스택이 관리', IN_VAULT: 'Vault 에 있음', GRANTS_ACCESS: '접근 허용', USES: '사용', IN_COMPARTMENT: '컴파트먼트에 속함', BELONGS_TO: '프로젝트 소속',
 }
 export const RULE_LABEL: Record<string, string> = {
-  DRIFT: '코드와 다름', UNMANAGED: '코드 밖', CROSS_PROJECT: '다른 프로젝트 설정', NO_PURPOSE: 'Purpose 없음', EXPIRED: '기한 지남', RUNNING_COST: '가동 비용',
+  DRIFT: '코드와 다름', UNMANAGED: 'IaC 미관리', CROSS_PROJECT: '다른 프로젝트 설정', NO_PURPOSE: 'Purpose 없음', EXPIRED: '기한 지남', RUNNING_COST: '가동 비용',
 }
-export const CHANGE_LABEL: Record<ChangeType, string> = { CREATED: '생김', UPDATED: '바뀜', DELETED: '지워짐' }
+export const CHANGE_LABEL: Record<ChangeType, string> = { CREATED: '신규', UPDATED: '변경', DELETED: '삭제' }
 export const CHANGE_TONE: Record<ChangeType, 'positive' | 'warm' | 'negative'> = { CREATED: 'positive', UPDATED: 'warm', DELETED: 'negative' }
 export const MANAGED_LABEL: Record<string, string> = { terraform: 'Terraform', orm: 'RM 스택', manual: '수작업', system: '자동 생성' }
 export const MANAGED_TONE: Record<string, 'positive' | 'info' | 'warm' | 'default'> = { terraform: 'positive', orm: 'info', manual: 'warm', system: 'default' }

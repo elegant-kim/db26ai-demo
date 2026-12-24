@@ -13,6 +13,8 @@ import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
+import OciQueries from './OciQueries.vue'
 import { fmtDateTime, fmtNum } from '@/lib/format'
 import { MANAGED_LABEL, MANAGED_TONE, RULE_LABEL, projectColorVar, type EnvNode } from '@/lib/graph'
 import { useOciMonStore } from '@/stores/ocimon'
@@ -66,10 +68,11 @@ const detailText = (d: unknown) => (d && typeof d === 'object' && Object.keys(d 
 
 <template>
   <div class="flex flex-col gap-5">
-    <div v-if="o.lastError" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ o.lastError }}</div>
-    <LoadingBlock v-if="!o.resources && o.busy === 'status'" label="리소스 목록을 읽는 중…" />
+    <ErrorBox :message="o.lastError"><Button size="sm" variant="ghost" :busy="o.busy === 'status'" @click="o.loadStatus(true)">다시 조회</Button></ErrorBox>
+    <LoadingBlock v-if="!o.resources && o.busy === 'status'" label="조회 중" />
 
-    <Card v-if="o.resources" title="리소스 목록" :subtitle="`프로젝트 → 컴파트먼트 → 리소스 · ${fmtNum(filtered.length)} / ${fmtNum(items.length)}개`" :icon="Boxes">
+    <Card v-if="o.resources" title="리소스 목록" :subtitle="`프로젝트 → 컴파트먼트 → 리소스 · ${fmtNum(filtered.length)} / ${fmtNum(items.length)}건`" :icon="Boxes">
+      <template #actions><Badge v-if="o.resources.truncated" tone="warm">상위 {{ fmtNum(o.resources.limit) }}건</Badge></template>
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <div class="w-[190px]"><SearchableSelect v-model="f.project" :options="projectOptions" :searchable="false" placeholder="프로젝트" /></div>
         <div class="w-[190px]"><SearchableSelect v-model="f.type" :options="typeOptions" placeholder="종류" /></div>
@@ -82,7 +85,7 @@ const detailText = (d: unknown) => (d && typeof d === 'object' && Object.keys(d 
         <label class="inline-flex items-center gap-1.5 text-xs" style="color: var(--text-secondary);"><input v-model="f.showSystem" type="checkbox" /> 자동 생성 포함</label>
       </div>
 
-      <EmptyState v-if="!filtered.length" title="조건에 맞는 리소스가 없습니다" compact />
+      <EmptyState v-if="!filtered.length" title="조건에 맞는 리소스 없음" compact />
       <div v-for="p in groups" :key="p.key" class="mb-2 rounded-md overflow-hidden" style="border: 1px solid var(--border-default);">
         <button type="button" class="w-full flex items-center gap-2 px-3 py-2 text-sm text-left" style="background: var(--bg-surface); border: 0;" @click="toggle(p.key)">
           <component :is="closed.has(p.key) ? ChevronRight : ChevronDown" :size="14" :stroke-width="2" style="color: var(--text-muted);" />
@@ -95,7 +98,7 @@ const detailText = (d: unknown) => (d && typeof d === 'object' && Object.keys(d 
             <tr><td colspan="7" class="px-3 pt-2 pb-1 text-xs font-mono" style="color: var(--text-muted); border-top: 1px solid var(--border-default);">{{ comp }} · {{ rows.length }}</td></tr>
             <template v-for="r in rows" :key="r.id">
               <tr class="cursor-pointer row" @click="opened = opened === r.id ? null : r.id">
-                <td class="pl-6 pr-2 py-1.5"><span class="inline-block w-2 h-2 rounded-full mr-2 align-middle" :title="r.running ? '켜져 있음' : ''" :style="{ background: r.running ? 'var(--accent-positive)' : 'var(--border-strong)' }"></span><span style="color: var(--text-primary);">{{ r.name }}</span></td>
+                <td class="pl-6 pr-2 py-1.5"><span class="inline-block w-2 h-2 rounded-full mr-2 align-middle" :title="r.running ? '켜져 있음' : ''" :style="{ background: r.running ? 'var(--accent-positive)' : 'var(--border-strong)' }"></span><button type="button" class="namebtn" :aria-expanded="opened === r.id" @click.stop="opened = opened === r.id ? null : r.id">{{ r.name }}</button></td>
                 <td class="px-2 py-1.5 text-xs" style="color: var(--text-secondary);">{{ r.type }}</td>
                 <td class="px-2 py-1.5 text-xs font-mono" style="color: var(--text-muted);">{{ r.state }}</td>
                 <td class="px-2 py-1.5"><Badge :tone="MANAGED_TONE[r.managed_kind ?? 'manual']" :title="r.managed_by ?? ''">{{ MANAGED_LABEL[r.managed_kind ?? 'manual'] }}</Badge></td>
@@ -107,7 +110,7 @@ const detailText = (d: unknown) => (d && typeof d === 'object' && Object.keys(d 
                   <span v-if="r.tags?.expiry" class="ml-1.5" style="color: var(--text-muted);" title="ExpiryDate">· ~{{ r.tags.expiry }}</span>
                 </td>
                 <td class="px-2 py-1.5"><span class="inline-flex flex-wrap gap-1"><Badge v-for="(x, i) in r.findings" :key="i" :tone="x.severity === 'WARN' ? 'negative' : 'default'">{{ RULE_LABEL[x.rule_key] ?? x.rule_key }}</Badge></span></td>
-                <td class="px-2 py-1.5 text-right"><Button variant="ghost" size="sm" title="Property Graph 에서 관계 보기" @click.stop="emit('explore', r.id)"><Orbit :size="13" :stroke-width="1.75" /></Button></td>
+                <td class="px-2 py-1.5 text-right"><Button variant="ghost" size="sm" title="Property Graph 에서 보기" @click.stop="emit('explore', r.id)"><Orbit :size="13" :stroke-width="1.75" /></Button></td>
               </tr>
               <tr v-if="opened === r.id">
                 <td colspan="7" class="pl-6 pr-3 pb-3">
@@ -124,11 +127,13 @@ const detailText = (d: unknown) => (d && typeof d === 'object' && Object.keys(d 
           </template>
         </table>
       </div>
-      <div class="mt-3"><SqlBlock :code="o.resources.sql_executed" label="이 목록의 SQL" max-height="160px" :elapsed-ms="o.resources.elapsed_ms" /></div>
+      <div class="mt-3"><OciQueries :queries="o.resources.queries" :elapsed-ms="o.resources.elapsed_ms" /></div>
     </Card>
   </div>
 </template>
 
 <style scoped>
 .row:hover { background: var(--bg-hover); }
+.namebtn { border: 0; background: transparent; padding: 0; color: var(--text-primary); cursor: pointer; text-align: left; }
+.namebtn:hover, .namebtn:focus-visible { color: var(--accent-primary); text-decoration: underline; }
 </style>

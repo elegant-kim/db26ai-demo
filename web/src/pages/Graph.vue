@@ -61,10 +61,8 @@ const pgSeen = ref(kind.value === 'pg')
 watch(kind, (v) => { if (v === 'pg') pgSeen.value = true })
 
 const HEAD = {
-  pg: { title: 'Property Graph', subtitle: 'SQL/PGQ — 예: OCI 인프라 관계',
-    desc: "표는 그대로 두고 그 위에 그래프를 정의해, SQL 안에서 MATCH 로 관계를 따라갑니다. 예시 데이터는 OCI 인프라 — 리소스가 점, '쓴다 · 안에 있다' 가 선입니다. 노드를 누를 때마다 SQL/PGQ 한 문장이 실행됩니다." },
-  rdf: { title: 'RDF Graph', subtitle: '트리플 · 추론 · SPARQL',
-    desc: '사실을 「주어 · 술어 · 목적어」 한 줄씩 담고, 규칙(상위 종류 · 상위 관계 · 전이)으로 적지 않은 사실까지 DB 가 추론합니다. Property Graph 가 "이미 있는 표 위의 관계 탐색" 이라면, RDF 는 "뜻과 규칙을 데이터로 두는 것" 입니다.' },
+  pg: { title: 'Property Graph', subtitle: 'SQL/PGQ — 예: OCI 인프라 관계', desc: '기존 테이블 위의 SQL Property Graph · SQL/PGQ · 예시: OCI 인프라' },
+  rdf: { title: 'RDF Graph', subtitle: '트리플 · 추론 · SPARQL', desc: 'RDF 트리플 · 추론 · SPARQL(SEM_MATCH)' },
 } as const
 const head = computed(() => HEAD[kind.value])
 
@@ -75,7 +73,10 @@ const realInfo = computed(() => g.meta?.sources.find((s) => s.id === 'real') ?? 
 <template>
   <div class="flex flex-col gap-5">
     <PageHeader menu="graph" :title="head.title" :subtitle="head.subtitle" :desc="head.desc">
-      <template #actions><RecentQueriesPanel v-if="kind === 'pg'" endpoint="/api/env/recent-queries" hint="V$SQL 에서 ENV_GRAPH 관련 최근 10건" /></template>
+      <template #actions>
+        <RecentQueriesPanel v-if="kind === 'pg'" key="pg" endpoint="/api/env/recent-queries" hint="V$SQL 에서 ENV_GRAPH 관련 최근 10건" />
+        <RecentQueriesPanel v-else key="rdf" endpoint="/api/rdf/recent-queries" hint="V$SQL 에서 SEM_MATCH · DEMO_RDF 관련 최근 10건" />
+      </template>
     </PageHeader>
     <SubTabs :tabs="KINDS as any" :model-value="kind" @update:model-value="(v: string) => setKind(v as KindId)" />
 

@@ -22,7 +22,12 @@ export const useGraphStore = defineStore('graph', () => {
   const env = createEnvSource('db26ai.graph.source', 'sample', resetData)
   const { meta, source, sourceInfo, mask, maskLocked, lastError, init, setSource, setMask } = env
 
+  // 출처 · 가림을 바꿀 때마다 올린다 — 그 전에 보낸 조회의 응답은 버린다(가림을 켠 뒤 늦게 온 가림 없는 응답이 화면을 덮지 않게)
+  let epoch = 0
+  let pgqInflight: Promise<void> | null = null
+
   function resetData() {
+    epoch++; pgqInflight = null; busy.value = ''
     nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null
     queryLog.value = []; seeded.value = false; fullLoaded.value = false; anchorId.value = null
     compareResults.value = {}; graphDef.value = null; manageResult.value = null
@@ -67,60 +72,70 @@ export const useGraphStore = defineStore('graph', () => {
   async function seed(force = false) {
     await init()
     if (seeded.value && !force) return
+    const my = epoch
     busy.value = 'seed'
     try {
       const r = await getGraphSeed(source.value)
+      if (my !== epoch) return
       nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null; anchorId.value = null
       merge(r.nodes, r.edges)
       seeded.value = true; fullLoaded.value = false
       log('시작 — 프로젝트와 리소스 수', r, r.nodes.length)
       lastError.value = null
-    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+    } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
 
   async function expand(id: string) {
+    const my = epoch
     await seed()
+    if (my !== epoch) return
     busy.value = 'expand'
     try {
       const r = await expandNode(source.value, id, mask.value, { include_system: includeSystem.value, include_compartment: includeCompartment.value })
+      if (my !== epoch) return
       anchorId.value = id
       merge([r.center, ...r.nodes], r.edges)
       selectedId.value = id; center.value = r.center; neighbors.value = r.neighbors ?? []
       const what = r.center.kind === 'project' ? `프로젝트 「${r.center.name}」 의 리소스` : `「${r.center.name}」 의 이웃`
       log(`펼치기 — ${what}`, r, r.center.kind === 'project' ? r.nodes.length : (r.neighbors?.length ?? 0))
       lastError.value = null
-    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+    } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
 
   async function showImpact(hops: number, direction: 'in' | 'out') {
     const id = selectedId.value
     if (!id) return
+    const my = epoch
     busy.value = 'impact'
     try {
       const r = await impactOf(source.value, id, mask.value, { hops, direction, include_system: includeSystem.value })
+      if (my !== epoch) return
       anchorId.value = id
       merge([...r.origin, ...r.nodes], r.edges)
       const hopsById: Record<string, number> = {}
       for (const n of r.nodes) hopsById[n.id] = n.hops ?? 1
       const ids = new Set<string>([id, ...r.origin.map((n) => n.id), ...r.nodes.map((n) => n.id)])
       impact.value = { originId: id, originName: nodes.value[id]?.name ?? r.center.name, hops: r.hops, direction: r.direction, ids, hopsById, list: r.nodes }
-      log(`영향 범위 「${impact.value.originName}」 — ${direction === 'in' ? '이것에 기대는 것' : '이것이 기대는 것'} (${r.hops}단계)`, r, r.nodes.length)
+      log(`영향 범위 「${impact.value.originName}」 — ${direction === 'in' ? '영향 대상(역방향)' : '의존 대상(정방향)'} (${r.hops}단계)`, r, r.nodes.length)
       lastError.value = null
-    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+    } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
   function clearImpact() { impact.value = null }
 
   async function full() {
+    const my = epoch
     await seed()
+    if (my !== epoch) return
     busy.value = 'full'
     try {
       const r = await getGraphFull(source.value, mask.value, { include_system: includeSystem.value, include_compartment: includeCompartment.value })
+      if (my !== epoch) return
       anchorId.value = null
       merge(r.nodes, r.edges)
       fullLoaded.value = true
-      log('전체 펼치기 — 모든 리소스와 소속 프로젝트', r, r.nodes.length)
+      log(`전체 펼치기 — 모든 리소스와 소속 프로젝트${r.truncated ? ` (상위 ${r.limit}건까지)` : ''}`, r, r.nodes.length)
       lastError.value = null
-    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+    } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
 
   // ── SQL/PGQ ──
@@ -131,23 +146,28 @@ export const useGraphStore = defineStore('graph', () => {
   const manageResult = ref<ActionResult | null>(null)
   const currentCompare = computed(() => compareResults.value[compareIndex.value] ?? null)
 
-  let pgqInflight: Promise<void> | null = null
   function loadPgq(force = false): Promise<void> {
     if (!force && compareQueries.value.length && graphDef.value) return Promise.resolve()
     if (pgqInflight) return pgqInflight
+    const my = epoch
     pgqInflight = init()
       .then(async () => {
         const [qs, def] = await Promise.all([compareQueries.value.length ? compareQueries.value : getPgqQueries(), getGraphDef(source.value)])
-        compareQueries.value = qs; graphDef.value = def; lastError.value = null
+        compareQueries.value = qs
+        if (my === epoch) { graphDef.value = def; lastError.value = null }
       })
-      .catch((e) => { lastError.value = errorMessage(e) })
-      .finally(() => { pgqInflight = null })
+      .catch((e) => { if (my === epoch) lastError.value = errorMessage(e) })
+      .finally(() => { if (my === epoch) pgqInflight = null })
     return pgqInflight
   }
   async function compare(index = compareIndex.value) {
+    const my = epoch
     busy.value = 'compare'
-    try { compareResults.value = { ...compareResults.value, [index]: await comparePgq(source.value, index, mask.value) }; lastError.value = null }
-    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+    try {
+      const r = await comparePgq(source.value, index, mask.value)
+      if (my !== epoch) return
+      compareResults.value = { ...compareResults.value, [index]: r }; lastError.value = null
+    } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
   async function manageGraph(action: 'create' | 'drop') {
     busy.value = action

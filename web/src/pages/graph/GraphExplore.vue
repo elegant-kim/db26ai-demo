@@ -17,6 +17,8 @@ import Toggle from '@/components/ui/Toggle.vue'
 import Segmented from '@/components/demo/Segmented.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
+import { useRunParam } from '@/composables/useRunParam'
 import Graph3D, { type G3Link, type G3Node } from '@/components/demo/Graph3D.vue'
 import GraphMap2D from '@/components/demo/GraphMap2D.vue'
 import { FAMILIES, buildMap } from '@/lib/graphMap'
@@ -80,13 +82,19 @@ watch(() => [route.path, route.query.focus, route.query.source], async () => {
   void router.replace({ query: rest })
 }, { immediate: true })
 
+let markReady: () => void = () => {}
+const ready = new Promise<void>((resolve) => { markReady = resolve })
 onMounted(async () => {
-  if (route.query.focus || route.query.source) return      // 위 감시가 처리한다
+  if (route.query.focus || route.query.source) return markReady()      // 위 감시가 처리한다
   await g.seed()
   if (view.value === '2d') await ensureFull()
-  // `?run=1` — 시연·캡처용: 전체를 펼친 모습으로 시작한다 (설계서 05 §3.3)
-  else if (route.query.run !== undefined && g.nodeList.length <= 8) { await g.full(); setTimeout(() => g3.value?.fit(), 1800) }
+  markReady()
 })
+// `?run=1` — 시연·캡처용: 3D 를 전체 펼친 모습으로 시작한다 (설계서 05 §3.3). 2D 구성도는 늘 전체를 읽는다
+useRunParam('/graph', async () => {
+  await ready
+  if (view.value === '3d' && g.nodeList.length <= 8) { await g.full(); setTimeout(() => g3.value?.fit(), 1800) }
+}, () => route.query.sub !== 'rdf' && (route.query.part ?? 'explore') === 'explore' && !route.query.focus && !route.query.source)
 watch(() => [g.source, g.mask], async () => { if (navigating) return; project.value = ''; await g.seed(); if (view.value === '2d') await ensureFull() })
 
 // ── 그리기 규칙: 색 = 프로젝트, 크기 = 종류의 무게, 선 색 = 관계 종류 ──
@@ -138,34 +146,34 @@ const impactByHop = computed(() => {
 <template>
   <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-5 items-start">
     <!-- 왼쪽: 그래프 (3D 또는 2D) -->
-    <Card title="그래프 탐색" :subtitle="view === '3d' ? '끌어서 돌리고 · 휠로 확대 · 노드를 누르면 그 노드를 중심으로 이웃이 펼쳐집니다' : '상자 = 안에 있다 · 선 = 기댄다 · 노드를 누르면 오른쪽에 그 노드의 SQL/PGQ 와 이웃이 나옵니다'" :icon="view === '3d' ? Orbit : Scan">
+    <Card title="그래프 탐색" :subtitle="view === '3d' ? '3D 입체' : '2D 구성도'" :icon="view === '3d' ? Orbit : Scan">
       <template #actions>
-        <Button v-if="view === '3d'" variant="secondary" size="sm" :busy="g.busy === 'full'" title="모든 리소스와 관계를 한 번에" @click="showAll"><Maximize2 :size="13" :stroke-width="1.75" /> 전체 펼치기</Button>
-        <Button variant="ghost" size="sm" :busy="g.busy === 'seed'" :title="view === '3d' ? '프로젝트만 남기고 처음부터' : '필터를 풀고 전체가 보이게'" @click="reset"><RotateCcw :size="13" :stroke-width="1.75" /> 처음으로</Button>
+        <Button v-if="view === '3d'" variant="secondary" size="sm" :busy="g.busy === 'full'" title="전체 리소스 · 관계" @click="showAll"><Maximize2 :size="13" :stroke-width="1.75" /> 전체 펼치기</Button>
+        <Button variant="ghost" size="sm" :busy="g.busy === 'seed'" :title="view === '3d' ? '프로젝트만 남기기' : '필터 해제'" @click="reset"><RotateCcw :size="13" :stroke-width="1.75" /> 처음으로</Button>
       </template>
 
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
         <span class="inline-flex items-center gap-2 text-xs" style="color: var(--text-muted);">보기
-          <Segmented size="sm" :options="[{ value: '3d', label: '3D 입체', hint: '지구본처럼 돌려 본다 — 관계를 전부 선으로' }, { value: '2d', label: '2D 구성도', hint: '포함 관계는 상자로, 선은 기대는 관계만' }]" :model-value="view" @update:model-value="setView" />
+          <Segmented size="sm" :options="[{ value: '3d', label: '3D 입체', hint: '전체 관계' }, { value: '2d', label: '2D 구성도', hint: '의존 관계 구성도' }]" :model-value="view" @update:model-value="setView" />
         </span>
         <template v-if="view === '3d'">
           <Toggle v-model="autoRotate" label="자동 회전" />
-          <Toggle v-model="g.includeSystem" label="자동 생성 포함" hint="OCI 가 자동으로 만든 리소스(VNIC·부트 볼륨·DNS) — 다음 펼치기부터 적용" />
-          <Toggle v-model="g.includeCompartment" label="컴파트먼트 포함" hint="컴파트먼트 노드와 IN_COMPARTMENT 관계 — 모든 리소스가 이어져 그림이 뭉칩니다. 다음 펼치기부터 적용" />
+          <Toggle v-model="g.includeSystem" label="자동 생성 포함" hint="VNIC · 부트 볼륨 · DNS — 다음 펼치기부터 적용" />
+          <Toggle v-model="g.includeCompartment" label="컴파트먼트 포함" hint="IN_COMPARTMENT 관계 포함(그래프가 밀집됨) — 다음 펼치기부터 적용" />
         </template>
-        <Toggle v-else v-model="showParts" label="부속 리소스 표시" hint="라우트 테이블·게이트웨이·보안 목록·공인 IP·시크릿처럼 주요 리소스에 딸린 것 — 기본은 상자마다 「부속 N개」 로 접어 둡니다" />
+        <Toggle v-else v-model="showParts" label="부속 리소스 표시" hint="라우트 테이블 · 게이트웨이 · 보안 목록 · 공인 IP · 시크릿" />
         <span class="flex-1"></span>
         <span v-if="view === '3d'" class="text-xs" style="color: var(--text-muted);">노드 {{ fmtNum(g.nodeList.length) }} · 간선 {{ fmtNum(g.edges.length) }}</span>
         <span v-else class="text-xs" style="color: var(--text-muted);">리소스 {{ fmtNum(mapModel.stats.shown) }} · 선 {{ fmtNum(mapModel.stats.depend) }} · 상자에 담긴 것 {{ fmtNum(mapModel.stats.boxed) }} · 접힌 부속 {{ fmtNum(mapModel.stats.folded) }}</span>
       </div>
       <div v-if="view === '2d'" class="flex flex-wrap items-center gap-2 mb-3 text-xs" style="color: var(--text-muted);">프로젝트
         <Segmented size="sm" :options="projectOptions" v-model="project" />
-        <span v-if="project && mapModel.stats.borrowed">· 점선 테두리 {{ mapModel.stats.borrowed }}개는 다른 프로젝트 것(기대고 있거나, 담고 있는 상자)</span>
+        <span v-if="project && mapModel.stats.borrowed">· 점선 테두리 = 다른 프로젝트 {{ mapModel.stats.borrowed }}건</span>
       </div>
 
-      <div v-if="g.lastError" class="px-3 py-2 rounded-md text-sm mb-3" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ g.lastError }}</div>
+      <ErrorBox class="mb-3" :message="g.lastError"><Button size="sm" variant="ghost" :busy="g.busy === 'seed'" @click="g.seed(true)">다시 조회</Button></ErrorBox>
       <div v-if="view === '3d' && unsupported" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">
-        {{ unsupported }} 「2D 구성도」 는 WebGL 없이도 됩니다. 오른쪽 패널에서 이웃 이름을 눌러 같은 탐색을 할 수도 있습니다.
+        {{ unsupported }} — 「2D 구성도」 또는 오른쪽 이웃 목록 사용
       </div>
       <Graph3D v-else-if="view === '3d'" ref="g3" :nodes="g3nodes" :links="g3links" :selected-id="g.selectedId" :highlight="g.impact?.ids ?? null" :anchor-id="g.anchorId"
         :auto-rotate="autoRotate" :height="620" @node-click="pick" @grab="autoRotate = false" @unsupported="(m: string) => unsupported = m" />
@@ -176,15 +184,15 @@ const impactByHop = computed(() => {
         <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs" style="color: var(--text-secondary);">
           <span style="color: var(--text-muted);">색 = 종류</span>
           <span v-for="f in FAMILIES" :key="f.key" class="inline-flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded-sm" :style="{ background: `var(${f.colorVar})` }"></span>{{ f.label }}</span>
-          <span style="color: var(--text-muted);">· 굵은 테두리 = 켜짐 · 점선 칸 = 접힌 부속(누르면 펼침)</span>
+          <span style="color: var(--text-muted);">· 굵은 테두리 = 켜짐 · 점선 칸 = 접힌 부속</span>
         </div>
         <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs" style="color: var(--text-secondary);">
-          <span style="color: var(--text-muted);">선 = 기댄다(화살표: 기대는 쪽 → 기댐을 받는 쪽)</span>
+          <span style="color: var(--text-muted);">선 = 의존 관계(화살표: 의존하는 쪽 → 의존 대상)</span>
           <span class="inline-flex items-center gap-1.5"><span class="inline-block w-4 h-[2px]" style="background: var(--text-primary);"></span>쓴다</span>
           <span class="inline-flex items-center gap-1.5"><span class="inline-block w-4" style="border-top: 2px dashed var(--cat-2);"></span>접속 허용</span>
           <span class="inline-flex items-center gap-1.5"><span class="inline-block w-4" style="border-top: 2px dashed var(--cat-4);"></span>권한 부여</span>
           <span class="inline-flex items-center gap-1.5"><span class="inline-block w-4" style="border-top: 2px dotted var(--cat-7);"></span>관리</span>
-          <span style="color: var(--text-muted);">· 포함·부착 관계는 상자와 접힘으로 — 오른쪽 패널의 이웃 목록에는 전부 나옵니다</span>
+          <span style="color: var(--text-muted);">· 포함 · 부착 관계 = 상자 · 접힘</span>
         </div>
       </template>
 
@@ -196,24 +204,24 @@ const impactByHop = computed(() => {
         </button>
       </div>
       <div v-if="view === '3d' && usedRels.length" class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs" style="color: var(--text-secondary);">
-        <span style="color: var(--text-muted);">선 = 관계(화살표: 기대는 쪽 → 기댐을 받는 쪽)</span>
+        <span style="color: var(--text-muted);">선 = 관계(화살표: 의존하는 쪽 → 의존 대상)</span>
         <span v-for="r in usedRels" :key="r" class="inline-flex items-center gap-1.5" :title="REL_LABEL[r]"><span class="inline-block w-4 h-[3px] rounded" :style="{ background: `var(${REL_COLOR[r] ?? '--cat-7'})` }"></span><span class="font-mono">{{ r }}</span></span>
       </div>
     </Card>
 
     <!-- 오른쪽: 고른 노드 · 실행한 SQL/PGQ -->
     <div class="flex flex-col gap-5">
-      <Card title="방금 실행한 SQL/PGQ" :subtitle="g.lastQuery ? g.lastQuery.title : '노드를 누르면 여기에 그 문장이 나옵니다'" compact>
+      <Card title="방금 실행한 SQL/PGQ" :subtitle="g.lastQuery ? g.lastQuery.title : '노드 선택 전'" compact>
         <template v-if="g.lastQuery">
           <SqlBlock :code="g.lastQuery.sql" label="SQL/PGQ" badge="GRAPH_TABLE" :elapsed-ms="g.lastQuery.elapsedMs" max-height="230px" />
           <div class="mt-1.5 text-xs flex flex-wrap gap-x-3" style="color: var(--text-muted);">
-            <span>{{ fmtNum(g.lastQuery.rows) }}행</span><span v-if="bindText" class="font-mono">{{ bindText }}</span><span>이번 탐색에서 {{ g.queryLog.length }}번째 문장</span>
+            <span>{{ fmtNum(g.lastQuery.rows) }}건</span><span v-if="bindText" class="font-mono">{{ bindText }}</span><span>이번 탐색 {{ g.queryLog.length }}번째</span>
           </div>
         </template>
       </Card>
 
       <Card :title="c ? c.name : '고른 노드'" :subtitle="c ? (c.kind === 'project' ? '프로젝트' : `${c.type} · ${c.compartment ?? ''}`) : undefined" compact>
-        <EmptyState v-if="!c" :icon="MousePointerClick" title="노드를 눌러 보세요" desc="프로젝트를 누르면 소속 리소스가, 리소스를 누르면 연결된 관계와 이웃이 펼쳐집니다." compact />
+        <EmptyState v-if="!c" :icon="MousePointerClick" title="노드 선택" desc="프로젝트 = 소속 리소스 · 리소스 = 관계와 이웃" compact />
         <div v-else class="flex flex-col gap-3 text-sm">
           <div v-if="c.kind === 'resource'" class="flex flex-wrap items-center gap-1.5">
             <Badge :tone="c.running ? 'positive' : 'default'">{{ c.state }}</Badge>
@@ -227,7 +235,7 @@ const impactByHop = computed(() => {
           <!-- 영향 범위 -->
           <div class="rounded-md p-2.5 flex flex-col gap-2" style="background: var(--bg-surface); border: 1px solid var(--border-default);">
             <div class="flex flex-wrap items-center gap-2">
-              <Segmented size="sm" :options="[{ value: 'in', label: '이것에 기대는 것', hint: '이 노드를 지우면 영향받는 쪽 — 들어오는 화살표를 거슬러 간다' }, { value: 'out', label: '이것이 기대는 것', hint: '이 노드가 의존하는 쪽 — 나가는 화살표를 따라간다' }]" :model-value="direction" @update:model-value="(v: string) => direction = v as 'in' | 'out'" />
+              <Segmented size="sm" :options="[{ value: 'in', label: '영향 대상(역방향)', hint: '이 노드를 삭제하면 영향받는 리소스' }, { value: 'out', label: '의존 대상(정방향)', hint: '이 노드가 의존하는 리소스' }]" :model-value="direction" @update:model-value="(v: string) => direction = v as 'in' | 'out'" />
               <Segmented size="sm" :options="[{ value: '1', label: '1단계' }, { value: '2', label: '2단계' }, { value: '3', label: '3단계' }]" v-model="hops" />
             </div>
             <div class="flex items-center gap-2">
@@ -235,22 +243,22 @@ const impactByHop = computed(() => {
               <Button v-if="g.impact" variant="ghost" size="sm" @click="g.clearImpact()"><X :size="13" :stroke-width="1.75" /> 강조 해제</Button>
             </div>
             <div v-if="g.impact" class="text-xs" style="color: var(--text-secondary);">
-              {{ g.impact.direction === 'in' ? '이것에 기대는' : '이것이 기대는' }} 리소스 <strong style="color: var(--text-primary);">{{ g.impact.list.length }}개</strong> ({{ g.impact.hops }}단계까지) — 「{{ g.impact.originName }}」
+              {{ g.impact.direction === 'in' ? '영향 대상' : '의존 대상' }} <strong style="color: var(--text-primary);">{{ g.impact.list.length }}건</strong> ({{ g.impact.hops }}단계까지) — 「{{ g.impact.originName }}」
               <div v-for="h in impactByHop" :key="h.hop" class="mt-1"><span style="color: var(--text-muted);">{{ h.hop }}단계</span>
                 <button v-for="n in h.list" :key="n.id" type="button" class="chip" :title="`${n.type} · ${n.project}`" @click="pick(n.id)">{{ n.name }}</button>
               </div>
-              <div v-if="!g.impact.list.length" class="mt-1" style="color: var(--text-muted);">해당 방향으로 이어진 리소스가 없습니다.</div>
+              <div v-if="!g.impact.list.length" class="mt-1" style="color: var(--text-muted);">0건</div>
             </div>
           </div>
 
           <!-- 이웃 -->
           <template v-if="c.kind === 'resource'">
-            <div v-for="grp in [{ t: '나가는 관계 — 이것이 기대는 것', list: outs, icon: ArrowRight }, { t: '들어오는 관계 — 이것에 기대는 것', list: ins, icon: ArrowLeft }]" :key="grp.t">
+            <div v-for="grp in [{ t: '나가는 관계(의존 대상)', list: outs, icon: ArrowRight }, { t: '들어오는 관계(영향 대상)', list: ins, icon: ArrowLeft }]" :key="grp.t">
               <div class="text-xs mb-1 flex items-center gap-1" style="color: var(--text-muted);"><component :is="grp.icon" :size="12" :stroke-width="2" /> {{ grp.t }} · {{ grp.list.length }}</div>
               <button v-for="n in grp.list" :key="n.direction + n.id + n.rel_type" type="button" class="nb" @click="pick(n.id)">
                 <span class="font-mono text-[11px] shrink-0" :style="{ color: `var(${REL_COLOR[n.rel_type] ?? '--cat-7'})` }" :title="REL_LABEL[n.rel_type]">{{ n.rel_type }}</span>
                 <span class="min-w-0 flex-1 truncate" style="color: var(--text-primary);">{{ n.name }}</span>
-                <span class="text-[11px] shrink-0" style="color: var(--text-muted);">{{ n.type }}<template v-if="n.rel_source === 'curated'"> · 사람이 정의</template></span>
+                <span class="text-[11px] shrink-0" style="color: var(--text-muted);">{{ n.type }}<template v-if="n.rel_source === 'curated'"> · 수동 정의</template></span>
               </button>
               <div v-if="!grp.list.length" class="text-xs pl-4" style="color: var(--text-muted);">없음</div>
             </div>

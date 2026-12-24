@@ -10,6 +10,7 @@ import { AlertTriangle, ArrowUpRight, Share2 } from 'lucide-vue-next'
 import Segmented from '@/components/demo/Segmented.vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import { fmtNum } from '@/lib/format'
@@ -70,9 +71,9 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
           <span>원본 트리플 {{ fmtNum(r.meta.triples) }}건</span>
           <span v-for="i in r.meta.inferred" :key="i.rulebase">추론 {{ i.rulebase }} {{ i.exists ? `${fmtNum(i.triples)}건` : '없음' }}{{ i.exists && i.status !== 'VALID' ? ` (${i.status})` : '' }}</span>
         </template>
-        <span v-else>아직 만들지 않았습니다</span>
+        <span v-else>미생성</span>
         <span v-if="!r.meta.sparql_ready" class="inline-flex items-center gap-1" style="color: var(--accent-warm);">
-          <AlertTriangle :size="13" :stroke-width="1.75" /> DB 의 Java 가 꺼져 있어 SPARQL 이 돌지 않습니다
+          <AlertTriangle :size="13" :stroke-width="1.75" /> DB Java 비활성 — SPARQL 실행 불가
         </span>
       </template>
     </div>
@@ -80,7 +81,7 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
     <!-- 문서 온톨로지 -->
     <LoadingBlock v-if="waiting" compact label="조회 중" />
     <template v-else-if="demo && doc">
-      <div v-if="doc.graphError && !state" class="fail">{{ doc.graphError }} <Button size="sm" variant="ghost" @click="doc.loadGraph()">다시 조회</Button></div>
+      <ErrorBox v-if="doc.graphError && !state" :message="doc.graphError"><Button size="sm" variant="ghost" @click="doc.loadGraph()">다시 조회</Button></ErrorBox>
       <LoadingBlock v-else-if="!state" compact label="RDF 그래프 조회 중" />
       <DocDefine v-else-if="part === 'define'" :key="wanted" :store="doc" :state="state" />
       <EmptyState v-else-if="!state.ready" :icon="Share2" title="RDF 그래프 동기화 필요"><Button size="sm" @click="emit('update:part', 'define')">정의</Button></EmptyState>
@@ -92,12 +93,12 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
     </template>
 
     <!-- 기본 예제 -->
-    <div v-else-if="r.error && !r.meta" class="fail">{{ r.error }} <Button size="sm" variant="ghost" @click="r.load(true)">다시 읽기</Button></div>
-    <LoadingBlock v-else-if="!r.meta" compact label="RDF 그래프의 상태를 읽는 중…" />
+    <ErrorBox v-else-if="r.error && !r.meta" :message="r.error"><Button size="sm" variant="ghost" @click="r.load(true)">다시 조회</Button></ErrorBox>
+    <LoadingBlock v-else-if="!r.meta" compact label="조회 중" />
     <template v-else>
       <RdfDefine v-if="part === 'define'" />
-      <EmptyState v-else-if="!r.meta.ready" :icon="Share2" title="기본 예제가 아직 없습니다" desc="「정의」 에서 기본 예제를 만들면 트리플 · 추론 · SPARQL 을 볼 수 있습니다.">
-        <Button size="sm" @click="emit('update:part', 'define')">정의로 가기</Button>
+      <EmptyState v-else-if="!r.meta.ready" :icon="Share2" title="기본 예제 만들기" desc="기본 예제 미생성">
+        <Button size="sm" @click="emit('update:part', 'define')">정의</Button>
       </EmptyState>
       <KeepAlive v-else>
         <RdfTriples v-if="part === 'triples'" />
@@ -107,7 +108,3 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
     </template>
   </div>
 </template>
-
-<style scoped>
-.fail { padding: 10px 12px; border-left: 3px solid var(--accent-negative); border-radius: var(--radius-control); background: var(--accent-negative-soft); font-size: 14px; color: var(--text-primary); }
-</style>

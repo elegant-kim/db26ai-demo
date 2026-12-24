@@ -19,7 +19,11 @@ export const useOciMonStore = defineStore('ocimon', () => {
   const busy = ref<'' | 'status' | 'history'>('')
   const filter = reactive({ project: '', type: '', managed: '', state: '', text: '', showSystem: false })
 
+  // 출처 · 가림을 바꿀 때마다 올린다 — 그 전에 보낸 조회의 응답은 버린다(가림을 켠 뒤 늦게 온 가림 없는 응답이 화면을 덮지 않게)
+  let epoch = 0
+
   function resetData() {
+    epoch++; busy.value = ''
     overview.value = null; resources.value = null; changes.value = null
     Object.assign(filter, { project: '', type: '', managed: '', state: '', text: '', showSystem: false })
   }
@@ -27,19 +31,25 @@ export const useOciMonStore = defineStore('ocimon', () => {
   async function loadStatus(force = false) {
     await init()
     if (!force && overview.value && resources.value) return
+    const my = epoch
     busy.value = 'status'
     try {
       const [o, r] = await Promise.all([getEnvOverview(source.value, mask.value), getEnvResources(source.value, mask.value)])
+      if (my !== epoch) return
       overview.value = o; resources.value = r; lastError.value = null
-    } catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+    } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
 
   async function loadChanges(force = false) {
     await init()
     if (!force && changes.value) return
+    const my = epoch
     busy.value = 'history'
-    try { changes.value = await getEnvChanges(source.value, mask.value); lastError.value = null }
-    catch (e) { lastError.value = errorMessage(e) } finally { busy.value = '' }
+    try {
+      const r = await getEnvChanges(source.value, mask.value)
+      if (my !== epoch) return
+      changes.value = r; lastError.value = null
+    } catch (e) { if (my === epoch) lastError.value = errorMessage(e) } finally { if (my === epoch) busy.value = '' }
   }
 
   /** 프로젝트 키 순서 — 색 배정의 기준(현황 = 리소스 수 순. Property Graph 시작 화면과 같은 순서라 색이 같다) */

@@ -68,6 +68,14 @@ async def _run(fn, *args, **kwargs):
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
 
 
+async def _run_checked(fn, *args):
+    """결과에 error 가 실려 오는 함수(그래프 생성·삭제, 최근 쿼리) — 실패는 success:false · 500. 실행한 SQL 은 그대로 싣는다."""
+    out = await _run(fn, *args)
+    if isinstance(out, dict) and out.get("error"):
+        return JSONResponse(status_code=500, content={**out, "success": False})
+    return out
+
+
 @router.get("/meta")
 async def env_meta():
     """출처(샘플/실제) 사용 가능 여부와 가림 설정."""
@@ -142,7 +150,7 @@ async def env_pgq_queries():
 
 @router.post("/pgq/compare")
 async def env_pgq_compare(req: CompareRequest):
-    """같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요시간을 비교한다."""
+    """같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요 시간·실행계획을 비교한다. 없는 번호는 400."""
     return await _run(eg.compare, req.source, req.query_index, eg.effective_mask(req.source, req.mask))
 
 
@@ -155,16 +163,16 @@ async def env_pgq_graph(source: str = "sample"):
 @router.post("/pgq/graph/create")
 async def env_pgq_graph_create():
     """샘플 그래프 생성 — 앱 스키마의 것만."""
-    return await _run(eg.sample_graph, "create")
+    return await _run_checked(eg.sample_graph, "create")
 
 
 @router.post("/pgq/graph/drop")
 async def env_pgq_graph_drop():
     """샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로)."""
-    return await _run(eg.sample_graph, "drop")
+    return await _run_checked(eg.sample_graph, "drop")
 
 
 @router.get("/recent-queries")
 async def env_recent(scope: str = "graph"):
     """V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링)."""
-    return await _run(eg.recent_sql, "all" if scope == "all" else "graph")
+    return await _run_checked(eg.recent_sql, "all" if scope == "all" else "graph")
