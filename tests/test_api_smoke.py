@@ -994,6 +994,8 @@ class TestDocImpact:
         assert d["cards"] and d["revisions"] and set(d["methods"]) == {"nlp", "vector", "ontology"} and d["articles"] > 0
         for c in d["cards"]:
             assert c["node"].startswith("d:") and c["name"] and c["types"] and c["rows"] and "d:" not in c["text"]
+            assert c["aspects"] and set(c["revisions"]) <= {x["key"] for x in d["revisions"]}
+            assert all(x["heads"] and all(h["type"] and h["text"] and "d:" not in h["text"] for h in x["heads"]) for x in c["rows"]), c["name"]
 
     def test_문서와_조항(self, client, space):
         key, d = space

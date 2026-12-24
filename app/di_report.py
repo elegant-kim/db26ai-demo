@@ -129,6 +129,34 @@ def note_text(note: str) -> str:
     return note
 
 
+def headlines(book: Book, unit: str, changes: Sequence[E.Change]) -> list[dict]:
+    """바뀐 조항의 변경마다 한 줄 {type, text} — 요건의 이름과 값, 새 용어, 조항 번호로 적는다. 붙일 이름이 없으면 변경의 성격, 그것도 없으면 본문의 첫머리."""
+    me, top = book.unit(unit), book.unit(book.line(unit)[-1])
+    reqs = sorted((q for q in book.reqs.values() if q.unit == unit), key=lambda q: q.node)
+    valued = [q for q in reqs if q.value is not None]
+    names = [f"{q.label}({q.text})" if q in valued and q.label else q.label or q.text for q in reqs]
+
+    def within(label: str, head: str) -> str:                       # 조 안에서의 번호 — 제2-10조제3항 → 제3항. 조 자신이면 그대로
+        return label.removeprefix(head) or label
+
+    def text(c: E.Change) -> str:
+        t = book.changes.get(c.key)
+        note, body = (t.note if t else "").split(" · "), plain((t.new_text or t.old_text) if t else "")
+        lead = body if len(body) <= 40 else f"{body[:40].rstrip()}…"
+        if c.type == "Renumbered":
+            return f"{within(me.label, top.label)} → {within(me.new_label or me.label, top.new_label or top.label)}"
+        if c.type != "Amended":
+            terms = [f"용어 「{w.label}」" for w in book.terms.values() if w.unit == unit] if "TermAdded" in c.aspects or c.type == "Repealed" else []
+            return ", ".join([*names, *terms]) or lead
+        values = [s.removeprefix("값: ") for s in note if s.startswith("값: ")]
+        if values and len(valued) == 1 and valued[0].label:
+            values = [f"{valued[0].label} {v}" for v in values]
+        said = [note_text(s) for s in note if s.startswith(("새로 정한 값: ", "용어 이름: "))]
+        rest = [O.label_of(a) for a in c.aspects if not (a == "ValueChanged" and (values or said) or a == "TermRenamed" and said)]
+        return ", ".join([*values, *said, *rest]) or lead
+    return [{"type": CHANGE_TYPES[c.type], "text": text(c)} for c in changes]
+
+
 def view(result: E.Result, book: Book) -> dict:
     name = lambda n, **kw: book.name(n, **kw) if n else ""      # noqa: E731
     who = lambda n: book.names.get(n, n.removeprefix("d:")) if n else ""      # noqa: E731

@@ -1,9 +1,6 @@
 <script setup lang="ts">
 /** 내규 간 불일치 — 이번 개정과 무관하게 하위 내규의 기준 수치가 상위 내규의 기준에 못 미치는 것. */
-import { Scale } from 'lucide-vue-next'
-import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
-import EmptyState from '@/components/demo/EmptyState.vue'
 import type { ImpactView } from '@/lib/docimpact'
 
 defineProps<{ view: ImpactView }>()
@@ -11,20 +8,18 @@ const emit = defineEmits<{ open: [node: string] }>()
 </script>
 
 <template>
-  <Card title="내규 간 불일치" :icon="Scale">
-    <EmptyState v-if="!view.conflicts.length" :icon="Scale" title="불일치 없음" compact />
-    <div v-else class="overflow-x-auto">
-      <table>
-        <thead><tr><th>하위 내규 조항</th><th>요건</th><th>기준</th><th>상위 내규 조항</th><th>요건</th><th>기준</th><th>판정</th></tr></thead>
-        <tbody>
-          <tr v-for="(c, i) in view.conflicts" :key="i">
-            <template v-for="x in [c.lower, c.upper]" :key="x.requirement"><td><button type="button" @click="emit('open', x.unit)">{{ x.name }}</button></td><td>{{ x.label }}</td><td class="nw">{{ x.amount }}</td></template>
-            <td class="nw"><Badge tone="warm">{{ c.verdict_label }}</Badge><Badge v-if="c.in_worklist" tone="info" class="ml-1.5">정비 목록 포함</Badge></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </Card>
+  <p v-if="!view.conflicts.length" class="m-0 text-sm" style="color: var(--text-muted);">불일치 없음</p>
+  <div v-else class="overflow-x-auto">
+    <table>
+      <thead><tr><th>하위 내규 조항</th><th>요건</th><th>기준</th><th>상위 내규 조항</th><th>요건</th><th>기준</th><th>판정</th></tr></thead>
+      <tbody>
+        <tr v-for="(c, i) in view.conflicts" :key="i">
+          <template v-for="x in [c.lower, c.upper]" :key="x.requirement"><td><button type="button" @click="emit('open', x.unit)">{{ x.name }}</button></td><td>{{ x.label }}</td><td class="nw">{{ x.amount }}</td></template>
+          <td class="nw"><Badge tone="warm">{{ c.verdict_label }}</Badge><Badge v-if="c.in_worklist" tone="info" class="ml-1.5">정비 대상 포함</Badge></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 </template>
 
 <style scoped>

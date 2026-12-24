@@ -18,9 +18,10 @@ export interface RunHead {
 // ── 문서 세트 ────────────────────────────────────────────────────────────────
 export interface Caution { code: string; text: string }
 export interface Revision { key: string; doc: string; doc_title: string; doc_short: string; label: string; effective: string; notes: string[]; changes: number }
-export interface CardRow { unit: string; name: string; types: string[]; old_label: string; new_label: string; old: string; new: string }
+/** heads = 변경마다 한 줄 — 요건의 이름과 값, 새 용어, 조항 번호 */
+export interface CardRow { unit: string; name: string; types: string[]; heads: { type: string; text: string }[]; old_label: string; new_label: string; old: string; new: string }
 /** 개정된 외부 조항 하나 — 질의 분석이 고르고 세 방식이 받는다 */
-export interface Card { node: string; name: string; doc: string; doc_title: string; label: string; title: string; changes: string[]; types: string[]; text: string; rows: CardRow[] }
+export interface Card { node: string; name: string; doc: string; doc_title: string; label: string; title: string; changes: string[]; revisions: string[]; aspects: string[]; types: string[]; text: string; rows: CardRow[] }
 export interface GraphHead { status: string; built_at: string; note: string; running_for: number | null; llm: boolean }
 export interface SpaceInfo {
   space: { key: string; label: string }; graph: GraphHead; questions: string[]; truth: boolean; vectors: number
@@ -183,14 +184,12 @@ export const runInfer = (s: string, index: number) => post<InferResult>(s, '/gra
 export const runSparql = (s: string, query: string) => post<SparqlResult>(s, '/graph/sparql', { query })
 
 // ── 화면의 나눔과 색 ─────────────────────────────────────────────────────────
-export const IMPACT_PARTS = [
-  { id: 'items', label: '정비 목록' },
-  { id: 'changes', label: '변경 내역' },
-  { id: 'gaps', label: '미반영 의무' },
+/** 영향도 분석의 보조 정보 — 세 열 아래에 접어 둔다(주소 `&part=`) */
+export const IMPACT_EXTRAS = [
   { id: 'order', label: '정비 순서' },
   { id: 'conflicts', label: '내규 간 불일치' },
 ] as const
-export type ImpactPart = (typeof IMPACT_PARTS)[number]['id']
+export type ImpactExtra = (typeof IMPACT_EXTRAS)[number]['id']
 
 export const DOC_PARTS = [
   { id: 'list', label: '문서 목록' },
@@ -200,6 +199,18 @@ export type DocPart = (typeof DOC_PARTS)[number]['id']
 
 /** 담당자가 손을 대거나 정해야 하는 조치 */
 export const TO_DO: Action[] = ['revise', 'add', 'review']
+const WEIGHT: Record<Action, number> = { revise: 0, add: 1, review: 2, follow: 3, refer: 4, keep: 5 }
+/** 내규의 조 하나와, 고른 개정 조항 때문에 걸린 사유(무거운 것부터) — 조치도 그 사유 가운데 가장 무거운 것이다 */
+export interface Target { item: Item; action: Action; action_label: string; findings: Finding[] }
+/** 변경들(없으면 전부)이 닿은 내규의 조 */
+export function targetsOf(view: ImpactView, changes?: string[]): Target[] {
+  const out: Target[] = []
+  for (const item of view.items) {
+    const findings = (changes ? item.findings.filter((f) => f.changes.some((c) => changes.includes(c))) : [...item.findings]).sort((a, b) => WEIGHT[a.action] - WEIGHT[b.action])
+    if (findings.length) out.push({ item, action: findings[0].action, action_label: findings[0].action_label, findings })
+  }
+  return out.sort((a, b) => WEIGHT[a.action] - WEIGHT[b.action])
+}
 type Tone = 'default' | 'primary' | 'positive' | 'negative' | 'warm' | 'info' | 'code'
 export const ACTION_TONE: Record<string, Tone> = { revise: 'negative', add: 'primary', review: 'warm', follow: 'info', refer: 'default', keep: 'positive' }
 export const PICK_TONE: Record<Pick['action'], Tone> = { fix: 'negative', check: 'info' }

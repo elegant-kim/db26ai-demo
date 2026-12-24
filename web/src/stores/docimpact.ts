@@ -138,20 +138,27 @@ function create(space: string) {
     }
 
     // ── 영향도 분석 ──
-    const impact = ref<ImpactResponse | null>(null)
+    const impact = ref<ImpactResponse | null>(null)    // 화면에 보이는 결과 — 실행했거나 [결과 조회] 로 연 것
+    const saved = ref<ImpactResponse | null>(null)     // 저장된 마지막 결과. 열기 전에는 화면에 보이지 않는다
     const impactBusy = ref<'' | 'load' | 'run' | 'advice'>('')
     const impactError = ref('')
     const progress = ref<{ node: string; name: string; state: string }[]>([])      // 개정안 생성의 단계
-    async function loadImpact(force = false) {
-      if (impactBusy.value || (impact.value && !force)) return
+    async function loadSaved(force = false) {
+      if (saved.value && !force) return
+      try { saved.value = await getImpact(space); impactError.value = '' } catch (e) { impactError.value = errorMessage(e, '저장된 분석 결과를 조회하지 못했습니다.') }
+    }
+    async function openSaved(): Promise<boolean> {
+      if (impactBusy.value) return false
       impactBusy.value = 'load'
-      try { impact.value = await getImpact(space); impactError.value = '' } catch (e) { impactError.value = errorMessage(e, '영향도 분석 결과를 조회하지 못했습니다.') }
+      await loadSaved()
+      if (saved.value?.view) impact.value = saved.value
       impactBusy.value = ''
+      return !!saved.value?.view
     }
     async function analyze(revisions: string[]) {
       if (impactBusy.value) return
-      impactBusy.value = 'run'; impactError.value = ''
-      try { impact.value = await runImpact(space, revisions) } catch (e) { impactError.value = errorMessage(e, '영향도 분석을 실행하지 못했습니다.') }
+      impactBusy.value = 'run'; impactError.value = ''; impact.value = null      // 앞의 결과를 비운다 — 새로 채워지는 것이 보이게. 실패하면 [결과 조회] 로 다시 연다
+      try { impact.value = saved.value = await runImpact(space, revisions) } catch (e) { impactError.value = errorMessage(e, '영향도 분석을 실행하지 못했습니다.') }
       impactBusy.value = ''
     }
     async function draft(nodes: string[] = []) {
@@ -164,7 +171,7 @@ function create(space: string) {
             const i = progress.value.findIndex((p) => p.node === d.node)
             if (i >= 0) progress.value[i] = d
             else progress.value.push(d)
-          } else if (type === 'done') { if (impact.value) impact.value = { ...impact.value, advice: d.advice, advice_run: d.advice_run } } else if (type === 'error') impactError.value = d.message || '개정안을 생성하지 못했습니다.'
+          } else if (type === 'done') { if (impact.value) impact.value = saved.value = { ...impact.value, advice: d.advice, advice_run: d.advice_run } } else if (type === 'error') impactError.value = d.message || '개정안을 생성하지 못했습니다.'
         })
       } catch (e) { impactError.value = errorMessage(e, '개정안을 생성하지 못했습니다.') }
       impactBusy.value = ''
@@ -190,7 +197,7 @@ function create(space: string) {
     function back() { const prev = trail.value[trail.value.length - 2]; trail.value = trail.value.slice(0, -2); if (prev) void show(prev) }
     function hide() { trail.value = []; clause.value = null; clauseError.value = '' }
     /** 그래프를 다시 만든 뒤 — 읽어 둔 것을 다시 읽는다 */
-    async function refresh() { cache.clear(); hide(); await load(true); if (impact.value) await loadImpact(true) }
+    async function refresh() { cache.clear(); hide(); await load(true); if (saved.value) await loadSaved(true); if (impact.value) impact.value = saved.value }
 
     // ── RDF 그래프의 상태 — Graph › RDF 의 「문서 온톨로지」 가 읽는다 ──
     const graph = ref<GraphState | null>(null)
@@ -221,7 +228,7 @@ function create(space: string) {
 
     return {
       space, info, error, loading, load, cardOf, question, asked, asking, askError, cards, docs, kind, active, link, runs, running, outdated, ask, setCards, dropDoc, run, stop, reset,
-      history, historyError, loadHistory, pin, open, impact, impactBusy, impactError, progress, loadImpact, analyze, draft,
+      history, historyError, loadHistory, pin, open, impact, saved, impactBusy, impactError, progress, loadSaved, openSaved, analyze, draft,
       trail, clause, clauseError, show, back, hide, graph, graphError, loadGraph, syncSteps, syncing, syncResult, syncError, sync,
     }
   })

@@ -54,7 +54,7 @@ const GRAPH_STATUS: Record<string, string> = { STALE: '동기화 필요', BUILDI
     <DocsTab v-else-if="sub === 'docs'" :store="s" />
     <Card v-else-if="!s.info.ready"><EmptyState :icon="FolderOpen" :title="s.info.reason"><Button size="sm" variant="secondary" @click="openGraph">RDF 그래프</Button></EmptyState></Card>
     <KeepAlive v-else>
-      <ImpactTab v-if="sub === 'impact'" :store="s" />
+      <ImpactTab v-if="sub === 'impact'" :store="s" :demo="props.demo.key" />
       <CompareTab v-else :store="s" :demo="props.demo.key" />
     </KeepAlive>
     <ClausePanel :store="s" :methods="sub === 'compare'" />

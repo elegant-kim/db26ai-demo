@@ -592,6 +592,51 @@ class TestScore:
         assert (got["want_fix"], got["want_check"]) == (2, 1) and J.score(a, None) is None
 
 
+class TestCardHeadlines:
+    """왼쪽 열 「개정된 외부 규정」 — 변경마다의 한 줄과, 개정 조항이 어느 개정의 것인지."""
+
+    @staticmethod
+    def row(node: str, unit: str, which: str = "sample") -> dict:
+        r, _, b, _, _ = material(which)
+        return next(x for x in L._card(card(node, which), b, r.changes)["rows"] if x["unit"] == f"d:{unit}")
+
+    @pytest.mark.parametrize("node, unit, type_, text", [
+        ("XB_a2-8b2", "XB_a2-8b2_p2", "신설", "온라인 투자광고 점검 주기(연 1회 이상)"),          # 요건의 이름과 원문의 값
+        ("XS_a2", "XS_a2_i7", "신설", "용어 「온라인 매체」"), ("XS_a12", "XS_a12_p4", "신설", "온라인 채널 운영자의 확인"),
+        ("XB_a2-1", "XB_a2-1_i3", "개정", "용어 정의, 용어 명칭"), ("XS_a12", "XS_a12_p2", "개정", "의무 강화"),      # 이름이 없으면 변경의 성격
+        ("XS_a30", "XS_a30_i4", "번호 변경", "제4호 → 제5호")])
+    def test_one_line_per_change(self, node, unit, type_, text):
+        assert self.row(node, unit)["heads"] == [{"type": type_, "text": text}]
+
+    def test_the_first_words_stand_in_when_nothing_has_a_name(self):
+        r, _, b, cards, _ = material()
+        for c in cards:
+            for x in L._card(c, b, r.changes)["rows"]:
+                assert x["heads"] and all(h["text"] and h["type"] in W.CHANGE_TYPES.values() for h in x["heads"]), x["name"]
+                assert len(x["heads"]) == len(x["types"])
+                assert all(len(h["text"]) <= 60 and not leaks(h["text"]) for h in x["heads"])
+        long = next(h["text"] for x in L._card(card("XS_a20b2"), b, r.changes)["rows"] for h in x["heads"])
+        assert long.endswith("…") and b.unit("d:XS_a20b2").text.replace("\n", " ").find(long[:12]) >= 0
+
+    @pytest.mark.parametrize("note, text", [
+        ("값: 5영업일 이내 → 7영업일 이내", "{} 5영업일 이내 → 7영업일 이내"), ("값: 5영업일 → 7영업일 · 의무: 「통보하여야 한다」", "{} 5영업일 → 7영업일"),
+        ("새로 정한 값: 7영업일", "신규 기준 7영업일"), ("", "기준 수치")])
+    def test_a_changed_value_is_shown_before_and_after(self, note, text):
+        r, _, b, _, _ = material()
+        c = next(c for c in r.changes if c.unit == "d:XB_a2-10_p1")
+        label = next(q.label for q in b.reqs.values() if q.unit == c.unit and q.value is not None)
+        noted = dataclasses.replace(b, changes={**b.changes, c.key: dataclasses.replace(b.changes[c.key], note=note)})
+        assert W.headlines(noted, c.unit, [c]) == [{"type": "개정", "text": text.format(label)}]
+
+    def test_a_card_knows_its_revisions_and_the_nature_of_its_changes(self):
+        r, _, b, cards, _ = material()
+        got = {c.node: L._card(c, b, r.changes) for c in cards}
+        assert got["d:XB_a2-10"]["aspects"] == ["기준 수치"] and got["d:XB_a2-10"]["revisions"] == ["d:rev_xb_1"]
+        assert got["d:XS_a20"]["revisions"] == ["d:rev_xs_1", "d:rev_xs_2"]      # 두 개정에 걸쳐 바뀐 조
+        assert {k for c in got.values() for k in c["revisions"]} == {c.revision for c in r.changes}
+
+
+
 # ── ⑨ 개정안과 보고서는 화면에 있는 분석의 것이다 ─────────────────────────────
 class TestService:
     """`di_live` 의 흐름 — DB 대신 메모리에 저장하고, 개정안은 규칙이 쓰는 것만 만든다."""

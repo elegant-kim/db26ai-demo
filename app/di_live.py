@@ -27,6 +27,7 @@ from app import di_evidence as D
 from app import di_graph as G
 from app import di_impact as E
 from app import di_nlsql as N
+from app import di_onto as O
 from app import di_paths as P
 from app import di_report as W
 from app import di_runs as R
@@ -184,11 +185,13 @@ def _pick(cards: Iterable[C.Card], nodes: Sequence[str]) -> list[C.Card]:
     return chosen
 
 
-def _card(card: C.Card, book: Book) -> dict:
-    u = book.unit(card.node)
+def _card(card: C.Card, book: Book, changes: Sequence[E.Change]) -> dict:
+    u, mine = book.unit(card.node), [c for c in changes if c.key in set(card.changes)]
     return {"node": card.node, "name": book.name(card.node, new=True), "doc": u.doc, "doc_title": card.doc, "label": card.label, "title": card.title, "changes": card.changes,
+            "revisions": list(dict.fromkeys(c.revision for c in mine)), "aspects": list(dict.fromkeys(O.label_of(a) for c in mine for a in c.aspects)),
             "types": list(dict.fromkeys(W.CHANGE_TYPES[t] for r in card.rows for t in r["types"])), "text": card.text,
-            "rows": [{**r, "types": [W.CHANGE_TYPES[t] for t in r["types"]], "name": book.name(r["unit"], new=True)} for r in card.rows]}
+            "rows": [{**r, "types": [W.CHANGE_TYPES[t] for t in r["types"]], "name": book.name(r["unit"], new=True),
+                      "heads": W.headlines(book, r["unit"], [c for c in mine if c.unit == r["unit"]])} for r in card.rows]}
 
 
 # ── 첫 화면 ──────────────────────────────────────────────────────────────────
@@ -205,7 +208,7 @@ async def space(pool, key: str) -> dict:
         return {**out, "ready": False, "reason": str(e), "cautions": [], "revisions": [], "cards": [], "methods": C.METHODS}
     _gists(c)
     v = W.view(c.result, c.book)
-    return {**out, "ready": True, "reason": "", "cautions": v["cautions"], "revisions": v["revisions"], "cards": [_card(x, c.book) for x in c.cards], "methods": C.METHODS, "articles": len(Z.tops_of(c.book))}
+    return {**out, "ready": True, "reason": "", "cautions": v["cautions"], "revisions": v["revisions"], "cards": [_card(x, c.book, c.result.changes) for x in c.cards], "methods": C.METHODS, "articles": len(Z.tops_of(c.book))}
 
 
 # ── 세 방식 비교 ─────────────────────────────────────────────────────────────
