@@ -4,7 +4,7 @@
     ./venv/bin/python scripts/di_scenario.py own --questions <질문.txt> --truth <정답표.toml>
     ./venv/bin/python scripts/di_scenario.py own                       # 들어 있는 것을 보인다
 
-  --questions 파일    한 줄에 질문 하나(빈 줄과 # 으로 시작하는 줄은 건너뛴다)
+  --questions 파일    한 줄에 질문 하나 — 「유형 | 질문」(유형은 화면에서 묶는 이름, 없어도 된다. 빈 줄과 # 으로 시작하는 줄은 건너뛴다)
   --truth 파일        `scripts/di_compare.py --truth` 가 읽는 것과 같은 TOML
 준 것만 통째로 바꿔 넣는다. 정답표에는 받은 문서의 내용이 들어 있다 — 파일은 공개 저장소에 두지 않는다.
 """
@@ -41,7 +41,7 @@ async def main() -> int:
             return 1
         await conn.commit()
         for q in await J.questions(conn, args.space):
-            print("  질문  " + q)
+            print(f"  질문  {q['type']:<12} {q['text']}")
         for g in (kept or {"group": []})["group"]:
             print(f"  정답  {g['node']} — 개정 대상 {len(g['fix'])}, 연동 확인 {len(g['check'])}, 허용 {len(g['ok']['nodes'])}")
     except T.StoreError as e:

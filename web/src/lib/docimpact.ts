@@ -24,7 +24,7 @@ export interface CardRow { unit: string; name: string; types: string[]; heads: {
 export interface Card { node: string; name: string; doc: string; doc_title: string; label: string; title: string; changes: string[]; revisions: string[]; aspects: string[]; types: string[]; text: string; rows: CardRow[] }
 export interface GraphHead { status: string; built_at: string; note: string; running_for: number | null; llm: boolean }
 export interface SpaceInfo {
-  space: { key: string; label: string }; graph: GraphHead; questions: string[]; truth: boolean; vectors: number
+  space: { key: string; label: string }; graph: GraphHead; questions: { type: string; text: string }[]; truth: boolean; vectors: number
   runs: { impact: RunHead | null; advice: RunHead | null }; ready: boolean; reason: string; cautions: Caution[]; revisions: Revision[]; cards: Card[]
   methods: Record<MethodId, string>; articles?: number
 }

@@ -226,7 +226,7 @@ async def _screen_side(conn) -> dict:
     out["latest"] = (await R.latest(conn, KEY, R.COMPARE, "nlp")).payload
     out["no_run"] = [await R.latest(conn, KEY, R.IMPACT), await R.read(conn, "pytest_none", first), await R.remove(conn, KEY, first) and await R.read(conn, KEY, first)]
     for _ in range(2):                                                          # 두 번 넣어도 늘지 않는다
-        await di_scenario.put(conn, KEY, ["첫 질문", " 둘째 질문 ", ""], TRUTH)
+        await di_scenario.put(conn, KEY, ["개정 대상 | 첫 질문", " 둘째 질문 ", ""], TRUTH)
     out["questions"], out["truth"] = await di_scenario.questions(conn, KEY), await di_scenario.truth(conn, KEY)
     await di_scenario.put(conn, KEY, questions=["다른 질문"])
     out["questions_only"] = await di_scenario.questions(conn, KEY), await di_scenario.truth(conn, KEY) == out["truth"]
@@ -413,7 +413,7 @@ async def _scenario() -> dict:
         out["relinked"] = sum([await Z.link(conn, KEY, *c, doc) for c, doc in links.items()])
         out["reloaded"] = T.differences(got, await T.read_space(conn, KEY))
         kept, now = await R.read(conn, KEY, run_id), await T.graph_row(conn, KEY)
-        out["reload_kept"] = (kept is not None and kept.pinned, await di_scenario.questions(conn, KEY), len((await di_scenario.truth(conn, KEY))["group"]), now.llm)
+        out["reload_kept"] = (kept is not None and kept.pinned, [q["text"] for q in await di_scenario.questions(conn, KEY)], len((await di_scenario.truth(conn, KEY))["group"]), now.llm)
         out["scn"] = (before.scn, now.scn)
         long = S.split(from_text("긴 서식\n[별표 1] 표\n" + "가나다 " * 10000 + "\n"), code="LONG", title="긴 서식", short="", kind="InternalForm",
                        version="2026-01-01", pages=1)
@@ -503,7 +503,7 @@ class TestStore:
 
     def test_questions_and_answers_are_replaced_as_a_whole(self, run):
         g = run["screen"]
-        assert g["questions"] == ["첫 질문", "둘째 질문"] and g["questions_only"] == (["다른 질문"], True)
+        assert g["questions"] == [{"type": "개정 대상", "text": "첫 질문"}, {"type": "", "text": "둘째 질문"}] and g["questions_only"] == ([{"type": "", "text": "다른 질문"}], True)
         assert g["truth"] == TRUTH
 
     def test_generated_sql_runs_read_only(self, run):

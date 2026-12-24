@@ -1,7 +1,7 @@
 """문서 변경 영향도 분석 — 예시 질문과 정답표를 테이블(DI_SCENARIO · DI_ANSWER)에 둔다. 설계 `docs/design/10` 10.2 · 11.2.
 
 문서 세트마다 다르고 받은 문서의 내용이 들어 있어 코드에 적지 않는다 — `scripts/di_scenario.py` 가 파일(TOML)에서 넣는다.
-  예시 질문  scenario_key = ask:01 …            label = 질문
+  예시 질문  scenario_key = ask:01 …            label = 질문, note = 유형(화면이 유형끼리 묶는다)
   정답표     scenario_key = compare:<개정 조>    label = 그 조의 이름, 줄마다 grade = fix · check · ok, note = {how, fact, why}
 정답표의 모양과 세는 법은 `di_compare_score`(파일의 모양 그대로 돌려준다).
 """
@@ -20,12 +20,13 @@ KEY_MAX = 30                     # DI_SCENARIO.scenario_key 의 길이
 
 
 async def put(conn, key: str, questions: Sequence[str] | None = None, truth: dict | None = None) -> dict[str, int]:
-    """준 것만 통째로 바꿔 넣는다. 커밋은 부르는 쪽이 한다."""
+    """준 것만 통째로 바꿔 넣는다. 질문은 「유형 | 질문」 이거나 질문만. 커밋은 부르는 쪽이 한다."""
     out = {}
     if questions is not None:
         await T._run(conn, "DELETE FROM di_scenario WHERE space_key = :s AND scenario_key LIKE 'ask:%'", s=key)
-        out["questions"] = await T._many(conn, "INSERT INTO di_scenario (space_key, scenario_key, label, sort_order) VALUES (:s, :k, :l, :n)",
-                                         [{"s": key, "k": f"{ASK}{i:02}", "l": q.strip(), "n": i} for i, q in enumerate(questions, 1) if q.strip()])
+        rows = [(kind.strip(), text.strip()) for kind, _, text in (q.rpartition("|") for q in questions)]
+        out["questions"] = await T._many(conn, "INSERT INTO di_scenario (space_key, scenario_key, label, note, sort_order) VALUES (:s, :k, :l, :t, :n)",
+                                         [{"s": key, "k": f"{ASK}{i:02}", "l": text, "t": kind or None, "n": i} for i, (kind, text) in enumerate(rows, 1) if text])
     if truth is not None:
         await T._run(conn, "DELETE FROM di_scenario WHERE space_key = :s AND scenario_key LIKE 'compare:%'", s=key)
         out["answers"] = 0
@@ -41,8 +42,8 @@ async def put(conn, key: str, questions: Sequence[str] | None = None, truth: dic
     return out
 
 
-async def questions(conn, key: str) -> list[str]:
-    return [r[0] for r in await T._rows(conn, "SELECT label FROM di_scenario WHERE space_key = :s AND scenario_key LIKE 'ask:%' ORDER BY sort_order, scenario_id", s=key)]
+async def questions(conn, key: str) -> list[dict[str, str]]:
+    return [{"type": kind or "", "text": text} for text, kind in await T._rows(conn, "SELECT label, note FROM di_scenario WHERE space_key = :s AND scenario_key LIKE 'ask:%' ORDER BY sort_order, scenario_id", s=key)]
 
 
 async def truth(conn, key: str) -> dict | None:
