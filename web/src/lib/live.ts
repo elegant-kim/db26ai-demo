@@ -16,8 +16,8 @@ export const LIVE_FALLBACK: LiveDemo[] = [
 
 /** 문서 변경 영향도 분석의 서브탭 — 순서 · 라벨의 정본. 화면은 pages/live/docimpact */
 export const DOCIMPACT_TABS = [
-  { id: 'docs', label: '문서' },
-  { id: 'impact', label: '영향도 분석' },
+  { id: 'docs', label: '문서 정보' },
+  { id: 'impact', label: '문서변경 영향도 (기본)분석' },
   { id: 'compare', label: '처리방식 비교' },
 ] as const
 export type DocImpactTabId = (typeof DOCIMPACT_TABS)[number]['id']

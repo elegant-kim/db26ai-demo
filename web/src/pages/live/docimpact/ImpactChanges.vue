@@ -43,13 +43,13 @@ watch(() => props.selected, async (_, before) => {
 
 <template>
   <Panel title="개정된 외부 규정" :icon="ScrollText">
-    <template #actions><span class="total">{{ cards.length }}</span></template>
+    <template #actions><span class="total">{{ cards.length }}<small>건</small></span></template>
     <div ref="box" class="scroll">
-    <button v-if="counts" type="button" class="all" :class="{ on: !selected }" :aria-pressed="!selected" @click="emit('select', '')">전체<span class="cnt">정비 대상 <b>{{ counts[''] }}</b></span></button>
+    <button v-if="counts" type="button" class="all" :class="{ on: !selected }" :aria-pressed="!selected" @click="emit('select', '')">전체<span class="cnt">정비 대상 <b>{{ counts[''] }}</b>건</span></button>
     <section v-for="g in groups" :key="g.title">
       <p class="doc">{{ g.short }}<span v-if="g.title !== g.short">{{ g.title }}</span></p>
       <div v-for="c in g.cards" :key="c.node" class="art" :class="{ on: c.node === selected }" @click="emit('select', c.node)">
-        <button type="button" class="head" :aria-pressed="c.node === selected"><span class="no">{{ c.label }}</span><span class="tt">{{ c.title }}</span><span v-if="counts" class="cnt">정비 대상 <b>{{ counts[c.node] ?? 0 }}</b></span></button>
+        <button type="button" class="head" :aria-pressed="c.node === selected"><span class="no">{{ c.label }}</span><span class="tt">{{ c.title }}</span><span v-if="counts" class="cnt">정비 대상 <b>{{ counts[c.node] ?? 0 }}</b>건</span></button>
         <ul v-if="c.node !== selected">
           <li v-for="(h, i) in linesOf(c).slice(0, SHOWN)" :key="i"><Badge :tone="CHANGE_TONE[h.type] ?? 'default'">{{ h.type }}</Badge><span class="one">{{ h.text }}</span><i v-if="marks[h.unit]" :class="{ off: marks[h.unit].off }" :title="marks[h.unit].title">{{ marks[h.unit].text }}</i></li>
           <li v-if="linesOf(c).length > SHOWN" class="rest">외 {{ linesOf(c).length - SHOWN }}건</li>
@@ -73,6 +73,7 @@ watch(() => props.selected, async (_, before) => {
 <style scoped>
 .scroll { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px 2px; overflow-y: auto; }
 .total { font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.total small { margin-left: 2px; font-size: 13px; font-weight: 500; }
 .all { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 12px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-elevated); font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .doc { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
 .doc span { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
@@ -84,7 +85,7 @@ watch(() => props.selected, async (_, before) => {
 .no { flex-shrink: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-secondary); }
 .cnt { flex-shrink: 0; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
-.cnt b { margin-left: 3px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-primary); }
+.cnt b { margin: 0 1px 0 3px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-primary); }
 ul { margin: 6px 0 0; padding: 0; list-style: none; }
 li { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--text-primary); }
 li + li { margin-top: 4px; }

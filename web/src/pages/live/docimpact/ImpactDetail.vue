@@ -60,7 +60,7 @@ watch(() => [item.value?.node, props.target?.findings.length], () => { more.valu
       </template>
 
       <template v-if="todo && item.followers.length">
-        <button type="button" class="toggle mt-5" :aria-expanded="linked" @click="linked = !linked"><component :is="linked ? ChevronDown : ChevronRight" :size="13" :stroke-width="2" />연동 조항 {{ item.followers.length }}</button>
+        <button type="button" class="toggle mt-5" :aria-expanded="linked" @click="linked = !linked"><component :is="linked ? ChevronDown : ChevronRight" :size="13" :stroke-width="2" />연동 조항 {{ item.followers.length }}건</button>
         <ul v-if="linked"><li v-for="x in item.followers" :key="x.node"><i>{{ x.rel_name }}</i><button type="button" @click="emit('open', x.node)">{{ x.name }}</button></li></ul>
       </template>
     </div>

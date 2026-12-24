@@ -141,7 +141,7 @@ const open = (n: string) => { void s.show(n) }
       <Card v-for="x in IMPACT_EXTRAS" :key="x.id" compact>
         <button type="button" class="fold" :aria-expanded="extra === x.id" @click="unfold(x.id)">
           <component :is="extra === x.id ? ChevronDown : ChevronRight" :size="16" :stroke-width="2" />{{ x.label }}
-          <span v-if="x.id === 'order'">{{ view.phases.map((p) => `${p.approval_label || '승인권자 미정'} ${p.items.length}`).join(' → ') }}</span><span v-else>{{ view.conflicts.length }}건</span>
+          <span v-if="x.id === 'order'">{{ view.phases.map((p) => `${p.approval_label || '승인권자 미정'} ${p.items.length}건`).join(' → ') }}</span><span v-else>{{ view.conflicts.length }}건</span>
         </button>
         <div v-if="extra === x.id" class="mt-4"><ImpactOrder v-if="x.id === 'order'" :view="view" @select="jump" /><ImpactConflicts v-else :view="view" @open="open" /></div>
       </Card>

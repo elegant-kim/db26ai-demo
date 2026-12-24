@@ -20,7 +20,7 @@ const opened = computed(() => more.value || !todo.value.length || rest.value.som
 
 <template>
   <Panel title="정비 대상 내규" :icon="ListChecks">
-    <template #actions><span v-if="rows" class="total">{{ todo.length }}</span></template>
+    <template #actions><span v-if="rows" class="total">{{ todo.length }}<small>건</small></span></template>
     <LoadingBlock v-if="busy" :label="busy" />
     <p v-else-if="!rows" class="blank">분석 전</p>
     <div v-else class="scroll">
@@ -34,7 +34,7 @@ const opened = computed(() => more.value || !todo.value.length || rest.value.som
       </ul>
       <p v-else class="none">정비 대상 없음</p>
       <template v-if="rest.length">
-        <button type="button" class="more" :aria-expanded="opened" @click="more = !opened"><component :is="opened ? ChevronDown : ChevronRight" :size="14" :stroke-width="2" />그 외 영향 조항<b>{{ rest.length }}</b></button>
+        <button type="button" class="more" :aria-expanded="opened" @click="more = !opened"><component :is="opened ? ChevronDown : ChevronRight" :size="14" :stroke-width="2" />그 외 영향 조항<b>{{ rest.length }}건</b></button>
         <ul v-if="opened" class="small">
           <li v-for="r in rest" :key="r.item.node">
             <button type="button" :class="{ on: r.item.node === selected }" :aria-pressed="r.item.node === selected" @click="emit('select', r.item.node)">
@@ -50,6 +50,7 @@ const opened = computed(() => more.value || !todo.value.length || rest.value.som
 <style scoped>
 .scroll { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px 2px; overflow-y: auto; }
 .total { font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--accent-primary); }
+.total small { margin-left: 2px; font-size: 13px; font-weight: 500; }
 .blank { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 200px; margin: 0; border: 1px dashed var(--border-strong); border-radius: var(--radius-control); font-size: 13px; color: var(--text-muted); }
 .none { margin: 0; padding: 14px 0; font-size: 13px; color: var(--text-muted); }
 ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
