@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 문서 목록 — 버전마다 조항 · 관계 · 용어 · 요건 · 청크 수. 문서를 고르면 조 목록이, 조를 고르면 조항 상세 창이 열린다. 고른 문서는 `&doc=`. */
+/** 문서 목록 — 버전마다 조항 · 용어 · 주요 요건 · 청크 · 추출 규칙(조항이 맺은 관계, 추출한 도구는 가르지 않는다) 수. 문서를 고르면 조 목록이, 조를 고르면 조항 상세 창이 열린다. 고른 문서는 `&doc=`. */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Files, ListTree } from 'lucide-vue-next'
@@ -46,16 +46,15 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
       <div v-else class="overflow-x-auto">
         <table>
           <thead>
-            <tr><th rowspan="2">문서</th><th rowspan="2">버전</th><th rowspan="2" class="num">조항</th><th colspan="2" class="mid">추출 관계</th><th rowspan="2" class="num">용어</th><th rowspan="2" class="num">요건</th><th rowspan="2" class="num">벡터 청크</th></tr>
-            <tr><th class="num sub">규칙</th><th class="num sub">LLM</th></tr>
+            <tr><th>문서</th><th>버전</th><th class="num">조항 수</th><th class="num">용어 수</th><th class="num">주요 요건 수</th><th class="num">청크 개수</th><th class="num">추출 규칙 수</th></tr>
           </thead>
           <tbody v-for="g in groups" :key="g.label">
-            <tr><td colspan="8" class="group">{{ g.label }}</td></tr>
+            <tr><td colspan="7" class="group">{{ g.label }}</td></tr>
             <template v-for="d in g.rows" :key="d.code">
               <tr v-for="(v, i) in d.versions" :key="v.version" class="row" :class="{ on: picked === d.code }" @click="pick(d.code)">
                 <td><template v-if="i === 0"><button type="button" class="title">{{ d.title }}</button><span class="kind">{{ d.kind_label }}{{ d.owner ? `, ${d.owner}` : '' }}{{ d.partial ? ', 발췌' : '' }}</span></template></td>
                 <td class="nw">{{ v.version }}<span v-if="d.versions.length > 1" class="kind">{{ ROLE[v.role] ?? '' }}</span></td>
-                <td class="num">{{ n(v.clauses) }}</td><td class="num">{{ n(v.links) }}</td><td class="num">{{ n(v.links_llm) }}</td><td class="num">{{ n(v.terms) }}</td><td class="num">{{ n(v.reqs) }}</td><td class="num">{{ n(v.chunks) }}</td>
+                <td class="num">{{ n(v.clauses) }}</td><td class="num">{{ n(v.terms) }}</td><td class="num">{{ n(v.reqs) }}</td><td class="num">{{ n(v.chunks) }}</td><td class="num">{{ n(v.links + v.links_llm) }}</td>
               </tr>
             </template>
           </tbody>
@@ -84,8 +83,6 @@ const n = (v: number) => (v ? fmtNum(v) : '—')
 <style scoped>
 table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 th { padding: 5px 8px; text-align: left; vertical-align: bottom; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
-th.mid { text-align: center; border-bottom: none; }
-th.sub { font-weight: 500; color: var(--text-muted); padding-top: 0; }
 td { padding: 7px 8px; border-bottom: 1px solid var(--border-default); vertical-align: top; color: var(--text-primary); line-height: 1.5; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nw { white-space: nowrap; font-variant-numeric: tabular-nums; }
