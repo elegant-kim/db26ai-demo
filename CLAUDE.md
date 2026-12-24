@@ -92,7 +92,7 @@ scripts/deploy.sh
 | `app/slides.py` | ~110 | **장표(PPT/PDF) 카탈로그** (2026-09-29, P5) — `docs/slides/` 의 덱(이미지/PDF 모드)과 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼다. 규칙은 `docs/slides/README.md` |
 | `app/routers/envgraph.py` | ~170 | ④ Property Graph 17개 엔드포인트 `/api/env/*` (2026-11-28, 옛 `/api/graph/*` 대체). 탭마다 라우터는 `app/routers/` 에 모인다 |
 | `app/rdf.py` · `app/routers/rdf.py` | ~420 · ~130 | ④ Graph › RDF 7개 엔드포인트 `/api/rdf/*` (2026-12-17, 설계 `docs/design/09` 5 · 6절). **RDF 접근은 이 모듈 한 곳**(⑦ 문서 영향분석도 여기를 쓴다) — 네트워크 `DEMO_RDF`(앱 스키마 소유) 안에 그래프 묶음(`GraphSet`)마다 원본 그래프 1 + 추론 그래프 2(RDFS · OWLPRIME). 읽는 길 둘: SPARQL(`SEM_MATCH` — 문장은 리터럴로 조립, 따옴표를 겹쳐 문자열 안에만 넣고 그래프 · 네트워크 이름은 상수만) · SQL(뷰 `…#RDFM_<그래프>` · `…#RDFI_<추론>` 을 `…#RDF_VALUE$` 와 세 번 조인 — 트리플 표 · 건수). `check_sparql` 이 SELECT · ASK 만 통과시킨다(문자열 · IRI · 변수 이름 안의 낱말은 보지 않는다). 표본(`SAMPLE_TRIPLES` 54건 — 전부 지어낸 것) · 추론 비교의 예시 넷(`INFER_QUERIES`, 기대 건수를 테스트가 지킨다) · SPARQL 예시가 여기 있다. 만들기 · 지우기는 풀 밖 단독 커넥션(네트워크 12초 · 추론 하나에 12~23초), 만들기는 SSE. 통합 테스트는 전용 묶음 `PYTEST_RDF` 만 만들고 지운다. Java 가 꺼진 DB 면 SPARQL 오류에 까닭(`java_hint`)을 싣는다 |
-| `app/routers/productivity.py` | 56 | ⑤ 개발생산성 3개 엔드포인트 (5-2 에서 분리) |
+| `app/routers/productivity.py` | ~70 | ⑤ 개발생산성 3개 엔드포인트. 시뮬레이션 둘은 SSE(2026-12-25) — 요청 모델에 범위 검사, DB 없음 503 · 다른 시뮬레이션 실행 중 409 |
 | `app/routers/duality.py` | ~135 | ③ Duality 9개 엔드포인트 (5-3 에서 분리) |
 | `app/routers/awr.py` | ~200 | ⑥ DB성능관리 › 1.분석의 LLM 리포트 분석(시연용) 3개 엔드포인트 + 세션 캐시 (5-4 에서 분리). **분석은 SSE 가 아니라 JSON 1회** |
 | `app/routers/perf.py` | ~560 | ⑥ 1.분석의 **자료 넣기** 3개 · **두 구간 비교** 1개 · 3.보고서 1개 + 참고-KMS(지식 라이브러리) 읽기 3개 · **쓰기 7개** · **판정 기준** 읽기 1 · 쓰기 2 엔드포인트 `/api/perf/*` (2026-12-03, 여러 파일 · 쓰기 2026-12-04 · 판정 기준 2026-12-06). 판정 · 좁히기 · 보고서는 요청마다 기준 한 벌을 고른다(`_criteria` — 이 컴퓨터에서 온 요청이면 참고-KMS 의 판정 기준, 아니면 코드의 기준. 표본은 (종류, 기준의 판)마다 한 번 만들어 둔다). KMS 쓰기는 `KMS_DIR` 이 있고 **이 컴퓨터의 화면에서 온 요청만**(loopback · `X-Forwarded-For` 없음 · Host 와 Origin 이 localhost — 다른 사이트 · DNS 재바인딩 차단), 아니면 403. SQL 구문 검사는 SELECT · WITH 만 `cursor.parse`(실행 안 함), DB 에 닿지 않으면 검사 없이 까닭만. 올리기는 `PERF_UPLOAD=on` 일 때만(기본 off → 403), 표본은 언제나(여섯 가지 — csv · awr · hc · sar · exachk · urgent, 한 번 만들어 둔다). 파일 하나(`file`) 또는 여러 개(`files`, 1,000개까지) + 브라우저가 거른 파일 이름(`ignored`) — 종류는 `perf_intake` 가 알아본다(파일 이름에 폴더 경로가 실려 온다 — 화면의 이름표는 파일 이름만). **서버는 올린 자료를 남기지 않는다**(읽고 화면 정의만 돌려준다) — 두 구간 비교도 화면 정의에 실려 간 재료(`compare_input`)를 되돌려 받아 다시 계산한다(표본은 이름만, 넣은 자료의 재료는 `PERF_UPLOAD=on` 일 때만 · 64MB까지) — 2.진단결과의 두 구간 좁히기(`narrow`)도 같은 구간으로 다시 계산해 같이 돌려준다 |
@@ -123,7 +123,7 @@ scripts/deploy.sh
 | `app/duality.py` | ~540 | JSON Relational Duality View 생성/삭제/조회, 관계형↔JSON 비교(**양쪽 PK 정렬 — 같은 행이 마주 봐야 비교다**), 문서 CRUD, ETag 시뮬레이션(**4단계 = DB 의 ORA-42699 거부, 원복은 `_metadata` 없이**) |
 | `app/envgraph.py` | ~520 | ④ OCI 환경 그래프 — 출처(sample=앱 스키마 / real=`ENV_SCHEMA`) · 서버 가림(OCID·IP·이메일) · 현황/목록 · 펼치기/영향 범위/전체(SQL/PGQ, 실행 문장을 응답에 싣는다) · JOIN vs MATCH 비교 3종(`COMPARE_QUERIES`) · 샘플 그래프 생성/삭제 · 변경 이력(`changes`, 바뀐 항목 이름·값까지 가림) |
 | `app/envask.py` | ~270 | ④ 질문(2026-11-30) — 질문용 Select AI 프로필 `ENV_<출처>_PGQ`(object_list = ENV_GRAPH → **SQL/PGQ**)·`ENV_<출처>_SQL`(표 6개) 만들기(모델·크리덴셜은 `OCI_SH_GPTOSS` 복사), 안내문(`GRAPH_HINT`·`TABLE_HINT`)을 붙여 showsql → `check_sql` 거름 → 앱이 실행(200행)·가림. ENV_* 는 NL2SQL 셀렉트에서 뺀다(그쪽은 가리지 않는다) |
-| `app/productivity.py` | 270 | 26ai 개발생산성 기능 시뮬레이션 — Lock-Free Reservations, Priority Transactions |
+| `app/productivity.py` · `app/sse.py` | ~420 · ~70 | ⑤ 개발생산성 시뮬레이션 — **세션 여러 개(풀 밖 단독 접속)를 실제로 돌리고 단계마다 `emit` 으로 알린다**(2026-12-25 다시 씀). 단계 = {no, session, description, sql, binds, success, state(ok · fail · wait), elapsed_ms, result{columns, rows}, error}. **Lock-Free** `run_lock_free(emit, balance, a, b, c)`: RESERVABLE 컬럼의 예약 저널(`SYS_RESERVJRNL_<object_id>` — 자기 트랜잭션의 줄만 보인다) · 커밋 전에는 다른 세션이 원래 잔액을 본다 · 예약 합산이 CHECK 를 넘으면 ORA-02290 · 같은 일을 일반 컬럼으로 되풀이해 세션 B 의 대기(V$SESSION 의 `enq: TX - row lock contention`)와 소요 시간을 비교한다. **Priority Transactions** `run_priority_tx(emit, hold_s)`: V$PARAMETER 의 `priority_txns_high_wait_target` 을 읽어, 설정돼 있으면(20초까지) 자동 롤백을 기다리고 미설정(기본값 2147483647 — 이 ADB 가 그렇다)이면 「대기 지속」 을 그대로 보인 뒤 A 를 수동 롤백한다(자동 롤백 갈래는 이 DB 에서 돌려 본 적이 없다). 2026-12-25 전에는 6단계 중 5단계가 실행 없이 적어 둔 문구였다. 데모 테이블(`DEMO_LOCKFREE_ACCOUNT` · `DEMO_LOCKFREE_PLAIN` · `DEMO_PRIORITY_ORDERS`)은 실행마다 만들고 지우며 한 번에 하나만 돈다(`busy()`). `app/sse.py` = SSE 응답 도우미 `stream(run)` — emit → step, 돌려준 값 → done, 예외 → error(로그는 redact), `cancel_on_disconnect=False` 면 화면이 끊겨도 끝까지 돈다(임시 객체를 정리해야 하는 작업) |
 | `app/awr_analyzer_v2.py` | 634 | AWR HTML 파싱(23개 섹션), 8개 섹션 분석 보고서, categoryScores/actionItems, 후속 질문 |
 | `app/perf_bundle.py` | ~690 | **AWR 수집 결과(csv.zip) 읽기 → 화면 정의**(2026-12-03). 묶음의 CSV 는 두 모양(표 = 첫 줄이 열 이름 / 차트 = 첫 줄이 `,` 로 시작, 첫 열이 x) · `_inst_NN`(00 = 전체). 화면 하나 = **패널 목록**(`stats`·`kv`·`table`·`line`·`bar`) + 고르기(`pickers` — 인스턴스·묶음·지표)이고 프론트는 그리기만 한다(같은 목록이 뒤에 HTML 리포트가 된다). 파일마다의 라벨·단위·머리줄 바로잡기(`_HEADER_FIX`)가 여기 있다. zip 한도(100MB · 3,000파일 · 풀어서 300MB)와 경로 검사. DB·LLM 을 안 쓴다 |
 | `app/perf_sample.py` | ~340 | **합성 표본 묶음**(지어낸 2노드 RAC `DEMODB`, 25시간, 재현 가능 seed) — 자료 올리기가 꺼진 서버·테스트·캡처용. 수집 스크립트 산출물의 모양(틀린 머리줄 · `.04` 숫자 · 머리줄만 있는 파일)까지 흉내 낸다. 저장소에 있는 성능 데이터는 이것과 `perf_awr_sample.py` · `perf_sar_sample.py` · `perf_exachk_sample.py` 뿐이고 **전부 지어낸 것**이다 |
@@ -173,7 +173,7 @@ scripts/deploy.sh
 | `web/src/components/layout/CommandPalette.vue` · `stores/guide.ts` · `lib/guide.ts` | ⌘K 빠른 이동 + 매뉴얼 탭 데이터(`/api/guide/*`). 기능 카탈로그 정본은 `app/feature_registry.py` (D5). 장표 항목(`장표: 제목 p3 · VS-03`)도 여기 |
 | `web/src/components/demo/DocViewer.vue` · `lib/guideDoc.ts` · `pages/manual/ManualDocs.vue` | **매뉴얼 › 사용 설명서 뷰어**(2026-12-06 — ⑥ 설명서 다섯 편과 함께). 문서는 GitHub 에서도 읽히게 쓰고(그림 `img/…` · 문서끼리 `06_….md#제목` · 앵커는 GitHub 규칙) 화면이 바꾼다: 그림 → `/guide-img/…`(크기는 서버가 실어 보내 자리를 미리 잡는다 — 늦게 든 그림이 본문을 밀어 앵커로 연 제목이 화면 밖으로 가던 것) · 누르면 크게 · 문서 링크 → 같은 화면의 다른 문서(목록의 `file` = 파일 번호로 찾는다) · 제목 → `data-slug`(`slugify`) · `/perf?…` 같은 앱 링크 → router. `?doc=key#제목` 으로 들어오면 그 제목으로 — 페이지가 KeepAlive 라 `ManualDocs` 가 주소를 감시한다(보이는 목록만). 검사 `tests/test_guide_docs.py`(그림 · 문서 · 제목 · 앱 화면 · ⑥ 단추의 앵커) |
 | `web/src/components/demo/SlideViewer.vue` · `SlideAnchor.vue` · `stores/slides.ts` · `lib/slides.ts` · `pages/manual/ManualSlides.vue` | **장표 연동**(2026-09-29 P5): 뷰어는 AppShell 에 하나(오른쪽 슬라이드오버, 이미지/PDF 양쪽, ←→ 키, `?slide=` 양방향 동기화) · 「장표 n」 버튼은 `PageHeader` 가 자동으로 넣고 이 화면(경로+`?sub=`)에 연결된 앵커가 없으면 숨는다 · 매뉴얼 › 장표 = 덱 목록·앵커 표·덱에 없는 꼬리표 |
-| `web/src/composables/useSse.ts` | SSE 수신(fetch + ReadableStream) — PDF 업로드 전용 |
+| `web/src/composables/useSse.ts` · `useRunParam.ts` | SSE 수신(fetch + ReadableStream) · 딥링크 `&run=` 을 주소 감시로 받는 공용 컴포저블(2026-12-25 — 페이지가 KeepAlive 라 onMounted 에서만 보면 다시 들어온 딥링크가 듣지 않는다. 같은 주소로는 한 번만) |
 | `web/src/lib/annotations.ts` | SH Display Annotation 세트 정본 (app.js 에서 이전, 5-5) |
 | `/styleguide` | 디자인 토대 검증 화면(메뉴에 없음) — 06 캡처와 대조하는 곳 |
 
@@ -294,8 +294,8 @@ scripts/deploy.sh
 - `POST /api/rdf/sample/create` {set} — **SSE**(event: step|done|error): 네트워크(없으면) → 그래프(있으면 지우고) → 트리플 → 추론 RDFS → OWLPRIME · `POST /api/rdf/sample/drop` {set} — 추론 둘과 그래프(네트워크는 남긴다)
 
 ### ⑤ 개발생산성 향상 (`app/routers/productivity.py`)
-- `POST /api/productivity/lockfree` — Lock-Free Reservations 시뮬레이션
-- `POST /api/productivity/priority-tx` — Priority Transactions 시뮬레이션
+- `POST /api/productivity/lockfree` {balance(500), a(200), b(100), c(300) — 1 이상} — **SSE**(step, done {steps, summary{journal, reservable_b_ms, plain_b_ms, c_rejected, final_balance}}, error) Lock-Free Reservations 시뮬레이션. 범위 밖 422, 다른 시뮬레이션 실행 중 409
+- `POST /api/productivity/priority-tx` {hold_s(3, 2~10)} — **SSE** Priority Transactions 시뮬레이션. summary{target_s(대기 목표 — 미설정이면 null), armed, auto_rollback, high_waited_ms}
 - `GET /api/productivity/recent-queries` — V$SQL 최근 쿼리
 
 ### ⑦ 라이브 데모 (`app/routers/live.py`, 2026-12-17 · 문서 변경 영향도 분석 2026-12-24)
@@ -566,7 +566,7 @@ SPA(`web/`)는 Vite 해시 파일명이라 캐시버스팅 버전이 없다. 로
 배포 직후 옛 chunk 404 는 `main.ts` 의 stale-chunk 자동 새로고침이 흡수한다.
 
 ### SSE 스트리밍
-**PDF 업로드** · **Few-shot 일괄 등록**(`/api/nl2sql/fewshot/register`) · **정확도 시나리오**(`/api/nl2sql/accuracy-scenario`)(2026-09-30) · **RDF 기본 예제 만들기**(`/api/rdf/sample/create`, 2026-12-17)가 `StreamingResponse` + `text/event-stream` 이다(프론트는 `fetch` + `ReadableStream`, `composables/useSse.ts`).
+**PDF 업로드** · **Few-shot 일괄 등록**(`/api/nl2sql/fewshot/register`) · **정확도 시나리오**(`/api/nl2sql/accuracy-scenario`)(2026-09-30) · **RDF 기본 예제 만들기**(`/api/rdf/sample/create`, 2026-12-17) · **개발생산성 시뮬레이션 둘**(`/api/productivity/lockfree` · `/priority-tx`, 2026-12-25)가 `StreamingResponse` + `text/event-stream` 이다. 새 SSE 는 `app/sse.py` 의 `stream()` 으로 만든다(프론트는 `fetch` + `ReadableStream`, `composables/useSse.ts`).
 AWR 분석은 SSE 가 아니라 분석 후 JSON 1회 — 화면의 진행 표시는 타이머 연출이다(2026-09-05 정정. 그 전까지 이 문단이 코드와 달랐다).
 
 ### API 응답 구조가 엔드포인트마다 다르다 (알려진 부채 D11)

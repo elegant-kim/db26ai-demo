@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -257,22 +259,78 @@ class TestPropertyGraph:
 
 
 class TestProductivity:
-    """⑤ 개발생산성 — 시뮬레이션의 '서사'가 곧 데모의 주장이므로 단계별 성공/실패를 고정한다."""
+    """⑤ 개발생산성 — 시뮬레이션은 SSE 이고 세션 여러 개를 실제로 돌린다(2026-12-25). 데모의 주장을 고정한다:
+    Lock-Free 는 미커밋 예약이 있어도 기다리지 않고 CHECK 로만 거부되며, 같은 일을 일반 컬럼으로 하면 기다린다.
+    Priority Transactions 는 적어 둔 문구가 아니라 실행한 결과다 — 자동 롤백은 DB 설정이 있을 때만."""
 
-    def test_lockfree_는_동시_차감이_되고_CHECK_로만_거부된다(self, client):
-        d = client.post("/api/productivity/lockfree").json()
-        assert d.get("success"), d
-        steps = d["steps"]
-        assert len(steps) >= 5, steps
-        assert steps[2]["success"] is True, "Session B 의 동시 차감이 성공해야 Lock-Free 다"
-        assert steps[3]["success"] is False, "Session C(300) 는 CHECK(balance >= 0) 로 거부돼야 한다"
-        assert "400" in steps[4]["description"], "A 롤백 후 최종 잔액은 400 (500 - 100)"
+    @staticmethod
+    def _run(client, path, body=None):
+        steps, done, error = [], None, None
+        with client.stream("POST", path, json=body or {}, timeout=120.0) as r:
+            assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream"), r.status_code
+            name = ""
+            for line in r.iter_lines():
+                if line.startswith("event: "):
+                    name = line[7:].strip()
+                elif line.startswith("data: "):
+                    data = json.loads(line[6:])
+                    if name == "step":
+                        steps.append(data)
+                    elif name == "done":
+                        done = data
+                    elif name == "error":
+                        error = data
+        assert error is None, error
+        assert done is not None and done["steps"] == steps, "done 은 보낸 단계 전부를 다시 싣는다"
+        return steps, done["summary"]
 
-    def test_priority_tx_는_6단계를_모두_돌려준다(self, client):
-        d = client.post("/api/productivity/priority-tx").json()
-        assert d.get("success"), d
-        assert len(d["steps"]) == 6
-        assert all("description" in s for s in d["steps"])
+    def test_lockfree_는_기다리지_않고_CHECK_로만_거부되며_일반_컬럼은_기다린다(self, client):
+        steps, summary = self._run(client, "/api/productivity/lockfree")
+        by = lambda s, word: [x for x in steps if x["session"] == s and word in x["description"]]  # noqa: E731
+        assert summary["journal"] and summary["journal"].startswith("SYS_RESERVJRNL_"), summary
+        journal = next(x for x in steps if "예약 저널" in x["description"] and x["session"] == "A")
+        assert journal["result"]["rows"][0]["BALANCE_RESERVED"] == 200 and journal["result"]["rows"][0]["BALANCE_OP"] == "-"
+        seen = next(x for x in steps if x["session"] == "조회 세션")
+        assert seen["result"]["rows"][0]["BALANCE"] == 500, "커밋 전에는 다른 세션이 원래 잔액을 본다"
+        rejected = [x for x in steps if x["state"] == "fail"]
+        assert len(rejected) == 1 and rejected[0]["session"] == "C" and "ORA-02290" in rejected[0]["error"], rejected
+        assert summary["c_rejected"] is True and summary["final_balance"] == 200, summary
+        assert by("B", "대기 없음") and by("B", "COMMIT 까지 대기")
+        assert summary["reservable_b_ms"] < 1000 <= summary["plain_b_ms"], "예약 컬럼은 바로, 일반 컬럼은 A 의 커밋(2초 뒤)까지"
+        waiting = next(x for x in steps if x["state"] == "wait")
+        assert "row lock" in waiting["result"]["rows"][0]["EVENT"], waiting["result"]
+        assert all(x["sql"] for x in steps)
+
+    def test_lockfree_는_값을_바꾸면_결과가_달라진다(self, client):
+        steps, summary = self._run(client, "/api/productivity/lockfree", {"balance": 1000, "a": 100, "b": 100, "c": 100})
+        assert summary["c_rejected"] is False and summary["final_balance"] == 700, summary
+        assert not [x for x in steps if x["state"] == "fail"]
+
+    def test_lockfree_입력_범위(self, client):
+        assert client.post("/api/productivity/lockfree", json={"balance": 0}).status_code == 422
+        assert client.post("/api/productivity/priority-tx", json={"hold_s": 60}).status_code == 422
+
+    def test_priority_tx_는_실행한_결과다(self, client):
+        steps, summary = self._run(client, "/api/productivity/priority-tx", {"hold_s": 2})
+        params = steps[0]["result"]["rows"]
+        assert any(r["NAME"] == "priority_txns_high_wait_target" for r in params), params
+        low = next(x for x in steps if x["session"] == "A" and "LOW" in x["description"])
+        assert low["result"]["rows"][0]["TXN_PRIORITY"] == "LOW", low["result"]
+        waiting = [x for x in steps if x["state"] == "wait"]
+        assert waiting and any("row lock" in str(r.get("EVENT")) for r in waiting[0]["result"]["rows"]), waiting
+        assert summary["high_waited_ms"] >= 1000, summary
+        if summary["armed"]:
+            assert summary["target_s"] is not None
+        else:   # 대기 목표가 없으면 자동 롤백이 없고, HIGH 는 LOW 가 끝날 때까지 기다린다
+            assert summary["auto_rollback"] is False
+            assert any("ROLLBACK(수동)" in x["description"] for x in steps)
+        final = next(x for x in steps if x["description"].startswith("COMMIT · status"))
+        assert final["result"]["rows"][0]["STATUS"] == "paid"
+
+    def test_끝나면_데모_테이블이_남지_않는다(self, client):
+        self._run(client, "/api/productivity/lockfree")
+        d = client.post("/api/execute-sql", json={"sql": "SELECT table_name FROM user_tables WHERE table_name LIKE 'DEMO\\_LOCKFREE%' ESCAPE '\\' OR table_name LIKE 'DEMO\\_PRIORITY%' ESCAPE '\\'"}).json()
+        assert d.get("success") and d.get("data") == [], d
 
 
 class TestDuality:

@@ -192,10 +192,10 @@ _F = [
   "/graph?sub=rdf&set=own&part=define", "문서 온톨로지 모델 rdf 그래프 트리플 sparql 동기화 재생성 생성 sql"),
 
  # ── ⑤ 개발생산성 향상 (+ OCI 환경 모니터링, 2026-11-30) ─────────────
- ("productivity", "Lock-Free Reservations", "동시 차감 시뮬레이션 — 잠금 경합 없이 잔액을 예약",
+ ("productivity", "Lock-Free Reservations", "동시 차감 시뮬레이션 — 세션 A·B·C 실행, 예약 저널 조회, 일반 컬럼과 대기 시간 비교",
   "여러 세션이 같은 잔액을 동시에 차감할 때, 기존 방식은 잠금 대기가 생기지만 26ai 는 예약으로 처리한다. CHECK 제약 위반도 재현된다.",
   "/productivity?sub=lockfree", "lock free reservation 동시 차감 잠금 예약"),
- ("productivity", "Priority Transactions", "우선순위 충돌 시뮬레이션 — 높은 우선순위가 낮은 쪽을 선점",
+ ("productivity", "Priority Transactions", "우선순위 충돌 시뮬레이션 — LOW 가 잠근 행을 HIGH 가 요청, DB 설정(대기 목표)에 따른 자동 롤백 또는 대기",
   "긴급 트랜잭션이 일반 트랜잭션에 막히지 않아야 할 때.",
   "/productivity?sub=priority", "priority transaction 우선순위 선점"),
  ("productivity", "OCI 환경 모니터링 — 현황", "회사 테넌시 중 내 컴파트먼트: 마지막 수집·켜져 있는 것·코드 밖 리소스·점검 결과·프로젝트별",

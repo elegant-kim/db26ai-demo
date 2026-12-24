@@ -156,9 +156,9 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/productivity/lockfree` | — | 26ai Lock-Free Reservations 를 시뮬레이션한다 (동시 예약 시 잠금 경합 없이 처리). | `app/routers/productivity.py:20` |
-| `POST` | `/api/productivity/priority-tx` | — | 26ai Priority Transactions 를 시뮬레이션한다 (우선순위 트랜잭션이 낮은 순위를 선점). | `app/routers/productivity.py:33` |
-| `GET` | `/api/productivity/recent-queries` | — | V$SQL 에서 개발생산성 시뮬레이션 관련 최근 실행 쿼리를 조회한다. | `app/routers/productivity.py:46` |
+| `POST` | `/api/productivity/lockfree` | — | Lock-Free Reservations 시뮬레이션 — SSE(step · done · error). 세 세션이 RESERVABLE 컬럼을 차감하고(예약 저널 · CHECK 거부), 같은 일을 일반 컬럼으로 되풀이해 대기 시간을 비교한다. 실행 중이면 409 | `app/routers/productivity.py:36` |
+| `POST` | `/api/productivity/priority-tx` | — | Priority Transactions 시뮬레이션 — SSE(step · done · error). LOW 트랜잭션이 잠근 행을 HIGH 트랜잭션이 요청한다. 자동 롤백은 DB 의 PRIORITY_TXNS_HIGH_WAIT_TARGET 이 설정돼 있을 때만 일어나고, 아니면 대기를 그대로 보인다. 실행 중이면 409 | `app/routers/productivity.py:46` |
+| `GET` | `/api/productivity/recent-queries` | — | V$SQL 에서 개발생산성 시뮬레이션 관련 최근 실행 쿼리를 조회한다. | `app/routers/productivity.py:56` |
 
 ## ⑥ DB성능관리 › 1.분석 — LLM 리포트 분석(시연용)
 
@@ -482,6 +482,15 @@
     query: str = ''
 ```
 
+### `LockFreeRequest`
+
+```python
+    balance: int = Field(500, ge=1, le=1000000000)
+    a: int = Field(200, ge=1, le=1000000000)
+    b: int = Field(100, ge=1, le=1000000000)
+    c: int = Field(300, ge=1, le=1000000000)
+```
+
 ### `NodeRequest`
 
 ```python
@@ -505,6 +514,12 @@
     question: str (필수)
     action: str = 'runsql'
     profile_name: str | None = None
+```
+
+### `PriorityTxRequest`
+
+```python
+    hold_s: int = Field(3, ge=2, le=10)
 ```
 
 ### `ProfileCreateRequest`

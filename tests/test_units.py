@@ -819,3 +819,38 @@ class TestRdfModule:
         for q in [*rdf.INFER_QUERIES, *rdf.SPARQL_EXAMPLES]:
             assert rdf.check_sparql(q["sparql"]) == q["sparql"]
         assert all(q["inferred"] > q["plain"] for q in rdf.INFER_QUERIES), "예시마다 추론으로 더 나오는 것이 있어야 한다"
+
+
+class TestProductivityUnits:
+    """⑤ 개발생산성 — DB 없이 보는 것: 대기 목표 읽기, SSE 도우미."""
+
+    def test_대기_목표는_기본값이면_미설정이다(self):
+        from app.productivity import UNSET_WAIT_TARGET, wait_target
+        row = lambda v: {"rows": [{"NAME": "priority_txns_high_wait_target", "VALUE": v}]}  # noqa: E731
+        assert wait_target(row(str(UNSET_WAIT_TARGET))) is None
+        assert wait_target(row("5")) == 5
+        assert wait_target(row("0")) is None and wait_target(row(None)) is None and wait_target(row("x")) is None
+        assert wait_target({"rows": [], "error": "ORA-00942"}) is None
+
+    def test_sse_는_단계와_끝과_오류를_이벤트로_낸다(self):
+        import asyncio
+
+        from app import sse
+
+        async def collect(run):
+            resp = sse.stream(run, label="t")
+            return "".join([chunk async for chunk in resp.body_iterator])
+
+        async def good(emit):
+            await emit({"no": 1})
+            await emit({"p": 50}, "progress")
+            return {"ok": True}
+
+        async def bad(emit):
+            await emit({"no": 1})
+            raise RuntimeError("ORA-00001: 실패\n둘째 줄")
+
+        text = asyncio.run(collect(good))
+        assert text == 'event: step\ndata: {"no": 1}\n\nevent: progress\ndata: {"p": 50}\n\nevent: done\ndata: {"ok": true}\n\n'
+        text = asyncio.run(collect(bad))
+        assert text.startswith('event: step\n') and 'event: error\ndata: {"message": "ORA-00001: 실패\\n둘째 줄"}' in text and "event: done" not in text
