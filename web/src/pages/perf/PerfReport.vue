@@ -304,7 +304,7 @@ const countLine = computed(() => {
                   <span style="color: var(--text-muted);">→</span>
                   <input class="inp sm" type="text" maxlength="60" placeholder="바꿀 말(비우면 ***)" :value="r[1]"
                     @input="(e) => editExtra(i, 1, (e.target as HTMLInputElement).value, false)" @change="(e) => editExtra(i, 1, (e.target as HTMLInputElement).value, true)" />
-                  <button type="button" class="icon-btn" title="이 줄 지우기" @click="dropExtra(i)"><X :size="14" /></button>
+                  <button type="button" class="icon-btn" title="이 줄 삭제" @click="dropExtra(i)"><X :size="14" /></button>
                 </div>
                 <div><Button size="sm" variant="ghost" @click="addExtra"><Plus :size="14" />말 더하기</Button></div>
               </div>

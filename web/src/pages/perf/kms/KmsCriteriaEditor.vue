@@ -152,7 +152,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
       <span class="text-sm font-semibold" style="color: var(--text-primary);">{{ rule.name }} — 판정 기준 고치기</span>
       <Badge v-if="dirty" tone="warm">저장하지 않음</Badge>
       <span class="grow" />
-      <Button v-if="rule.override" variant="ghost" size="sm" title="이 규칙의 덮어쓰기를 걷고 코드의 기본 기준으로" @click="askReset = true"><RotateCcw :size="13" />코드의 기본으로</Button>
+      <Button v-if="rule.override" variant="ghost" size="sm" title="이 규칙의 덮어쓰기 삭제 — 코드의 기본 기준으로" @click="askReset = true"><RotateCcw :size="13" />코드의 기본으로</Button>
       <Button variant="ghost" size="sm" @click="cancel">취소</Button>
       <Button size="sm" :busy="saving" @click="save()"><Save :size="13" />저장<kbd class="kbd">{{ isMac ? '⌘S' : 'Ctrl+S' }}</kbd></Button>
     </header>
@@ -239,7 +239,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
     </div>
 
     <ConfirmModal :open="askReset" danger title="코드의 기본으로 되돌릴까요?" confirm-label="되돌리기" :busy="saving" @confirm="reset" @cancel="askReset = false">
-      규칙 「{{ rule.name }}」 — 여기에 정한 선 · 기준 버전 · 메모 · 같이 볼 항목 · 권고를 걷습니다. 지금 파일은 라이브러리 폴더의 <span class="font-mono">_지난판/_판정기준</span> 에 남습니다.
+      규칙 「{{ rule.name }}」 — 여기에 정한 선 · 기준 버전 · 메모 · 같이 볼 항목 · 권고를 삭제합니다. 지금 파일은 라이브러리 폴더의 <span class="font-mono">_지난판/_판정기준</span> 에 남습니다.
     </ConfirmModal>
     <ConfirmModal :open="!!leaveAsk" danger title="고친 것을 버리고 나갈까요?" confirm-label="버리고 나가기" @confirm="answerLeave(true)" @cancel="answerLeave(false)">
       저장하지 않은 판정 기준은 남지 않습니다.

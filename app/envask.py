@@ -329,7 +329,7 @@ WHERE e.rel_type = 'ACL_ALLOWS' GROUP BY r.display_name ORDER BY COUNT(*) DESC, 
     vcn = await _pick(pool, f"""SELECT r.display_name AS n FROM {t}env_relation e JOIN {t}env_resource r ON r.ocid = e.dst_ocid
 WHERE r.resource_type = 'Vcn' AND e.rel_type <> 'IN_COMPARTMENT' GROUP BY r.display_name ORDER BY COUNT(*) DESC, r.display_name FETCH FIRST 5 ROWS ONLY""")
     if vcn:
-        out.append({"mode": "pgq", "q": f"{vcn} {josa(vcn, '을', '를')} 지우면 3단계 안에서 영향받는 리소스는?"})
+        out.append({"mode": "pgq", "q": f"{vcn} {josa(vcn, '을', '를')} 삭제하면 3단계 안에서 영향받는 리소스는?"})
     proj = await _pick(pool, f"""SELECT a.project_key AS n FROM {t}env_relation e
 JOIN {t}env_resource a ON a.ocid = e.src_ocid JOIN {t}env_resource b ON b.ocid = e.dst_ocid
 WHERE e.rel_type IN ('USES', 'ACL_ALLOWS', 'GRANTS_ACCESS', 'MANAGED_BY', 'IN_SUBNET', 'IN_VAULT') AND a.project_key <> b.project_key
@@ -341,7 +341,7 @@ GROUP BY a.project_key ORDER BY COUNT(*) DESC, a.project_key FETCH FIRST 5 ROWS 
         {"mode": "sql", "q": "프로젝트별 리소스 수와 켜져 있는 수는?"},
         {"mode": "sql", "q": "기한이 지난 리소스와 그 프로젝트는?"},
         {"mode": "sql", "q": "IaC 미관리(수작업) 리소스를 프로젝트별로 세어 줘"},
-        {"mode": "sql", "q": "가장 최근 수집에서 생기거나 바뀌거나 지워진 리소스는?"},
+        {"mode": "sql", "q": "가장 최근 수집에서 신규 · 변경 · 삭제된 리소스는?"},
     ]
     return out
 

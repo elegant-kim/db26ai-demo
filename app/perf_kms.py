@@ -615,7 +615,7 @@ def delete_entry(root: Path, code: str, base: str = "", force: bool = False) -> 
     """항목 지우기 — 글은 _지난판 에 남기고, 이 항목을 가리키던 연결(다른 항목의 related · 용어의 see)도 걷는다."""
     with _write_lock:
         lib = load_library(root)
-        _e, path, old = _current(root, lib, code, base, force, "지우세요")
+        _e, path, old = _current(root, lib, code, base, force, "삭제하세요")
         _keep(root, code, old, "지우기전")
         path.unlink()
         unlinked, terms_unlinked = [], []

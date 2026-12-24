@@ -2,7 +2,7 @@
 /**
  * 진단결과 한 줄 — 판정 · 제목 · 채택 / 기각. 펼치면 근거(숫자 · 표) → 권고 → 같이 볼 참고-KMS 항목 → 기준(선마다 출처 · 어디서 온 기준 · 검증 상태,
  * 기준 버전, 참고-KMS 에서 바꾼 기준이면 표시와 메모) → 필요한 자료 → 「1.분석에서 보기」 · 「판정 기준 보기」(참고-KMS › 판정 기준의 그 규칙).
- * 판정하지 못함은 까닭과 필요한 자료를 보여 주고 채택 · 기각을 받지 않는다. 직접 추가한 것(manual)은 기준 대신 고치기 · 지우기.
+ * 판정하지 못함은 까닭과 필요한 자료를 보여 주고 채택 · 기각을 받지 않는다. 직접 추가한 것(manual)은 기준 대신 고치기 · 삭제.
  */
 import { computed, ref } from 'vue'
 import { BookOpen, ChevronRight, ExternalLink, Pencil, Scale, Trash2 } from 'lucide-vue-next'
@@ -87,7 +87,7 @@ const entryTo = (code: string) => ({ path: '/perf', query: { sub: 'kms', entry: 
         <RouterLink v-if="!manual && c" :to="critTo" class="link" title="참고-KMS › 판정 기준 — 이 규칙의 선 · 출처 · 권고를 보고 고친다"><Scale :size="13" />판정 기준 보기</RouterLink>
         <template v-if="manual">
           <button type="button" class="link" @click="emit('edit')"><Pencil :size="13" />고치기</button>
-          <button type="button" class="link danger" @click="emit('remove')"><Trash2 :size="13" />지우기</button>
+          <button type="button" class="link danger" @click="emit('remove')"><Trash2 :size="13" />삭제</button>
         </template>
       </div>
     </div>

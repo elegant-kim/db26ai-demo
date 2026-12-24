@@ -376,8 +376,8 @@ export const useVectorStore = defineStore('vector', () => {
   }
   async function removeCard(id: number): Promise<boolean> {
     cardBusy.value = true
-    try { const r = await deleteCard(id); if (!r.success) { system.toast(r.error || '지우지 못했습니다.', 'error'); return false }
-      system.toast('카드를 지웠습니다.', 'success'); await loadCards(); return true }
+    try { const r = await deleteCard(id); if (!r.success) { system.toast(r.error || '삭제하지 못했습니다.', 'error'); return false }
+      system.toast('카드를 삭제했습니다.', 'success'); await loadCards(); return true }
     catch (e) { system.toast(errorMessage(e), 'error'); return false } finally { cardBusy.value = false }
   }
 

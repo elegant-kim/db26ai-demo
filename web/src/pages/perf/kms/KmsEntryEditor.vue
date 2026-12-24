@@ -136,12 +136,12 @@ async function remove() {
     askDelete.value = false
     leaving.value = true
     const n = r.unlinked.length + r.terms_unlinked.length
-    system.toast(`항목을 지웠습니다 — ${props.code}${n ? ` (이 항목을 가리키던 연결 ${n}곳도 걷었습니다)` : ''}`, 'success')
+    system.toast(`항목을 삭제했습니다 — ${props.code}${n ? ` (이 항목을 가리키던 연결 ${n}곳도 삭제했습니다)` : ''}`, 'success')
     emit('deleted', orig.value?.topic ?? '')
   } catch (e) {
     askDelete.value = false
     if (isConflict(e)) conflict.value = 'delete'
-    else errors.value = [errorMessage(e, '지우지 못했습니다.')]
+    else errors.value = [errorMessage(e, '삭제하지 못했습니다.')]
   } finally { deleting.value = false }
 }
 
@@ -196,7 +196,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
 
       <ErrorBox :message="errors.join('\n')" />
       <div v-if="conflict" class="note warm flex flex-col gap-2">
-        <div>이 항목을 연 뒤에 글이 바뀌었습니다(다른 창이나 파일에서). {{ conflict === 'save' ? '지금 글을 불러오면 여기서 고친 것은 버려집니다.' : '지금 글을 다시 불러온 뒤 지우세요.' }}</div>
+        <div>이 항목을 연 뒤에 글이 바뀌었습니다(다른 창이나 파일에서). {{ conflict === 'save' ? '지금 글을 불러오면 여기서 고친 것은 버려집니다.' : '지금 글을 다시 불러온 뒤 삭제하세요.' }}</div>
         <div class="flex gap-2 flex-wrap">
           <Button variant="secondary" size="sm" @click="init">지금 글 불러오기</Button>
           <Button v-if="conflict === 'save'" variant="danger" size="sm" :busy="saving" @click="save(true)">내 글로 저장(바뀐 글은 지난판에 남는다)</Button>
@@ -288,7 +288,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
       <KmsEntryView v-if="mode === 'preview'" :entry="preview" preview />
 
       <footer class="flex items-center gap-2 flex-wrap pt-3" style="border-top: 1px solid var(--border-default);">
-        <Button v-if="!isNew" variant="ghost" size="sm" @click="askDelete = true"><Trash2 :size="13" style="color: var(--accent-negative);" />지우기</Button>
+        <Button v-if="!isNew" variant="ghost" size="sm" @click="askDelete = true"><Trash2 :size="13" style="color: var(--accent-negative);" />삭제</Button>
         <span class="text-xs" style="color: var(--text-muted);">{{ isNew ? '' : '고치기 전의 글은 라이브러리 폴더의 _지난판 에 남습니다.' }}</span>
         <span class="grow" />
         <Button variant="ghost" size="sm" @click="emit('cancel')">취소</Button>
@@ -296,10 +296,10 @@ const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform
       </footer>
     </template>
 
-    <ConfirmModal :open="askDelete" danger :title="`이 항목을 지울까요? — ${code}`" confirm-label="지우기" :busy="deleting" @confirm="remove" @cancel="askDelete = false">
+    <ConfirmModal :open="askDelete" danger :title="`이 항목을 삭제할까요? — ${code}`" confirm-label="삭제" :busy="deleting" @confirm="remove" @cancel="askDelete = false">
       글은 라이브러리 폴더의 <span class="font-mono">_지난판</span> 에 남습니다.
       <template v-if="orig && (orig.linked_from.length || orig.term_refs)">
-        이 항목을 가리키는 연결도 걷습니다 —
+        이 항목을 가리키는 연결도 삭제합니다 —
         <template v-if="orig.linked_from.length">항목 {{ orig.linked_from.length }}건({{ orig.linked_from.slice(0, 6).join(', ') }}{{ orig.linked_from.length > 6 ? ' …' : '' }})</template>
         <template v-if="orig.linked_from.length && orig.term_refs"> · </template>
         <template v-if="orig.term_refs">용어 {{ orig.term_refs }}건</template>.

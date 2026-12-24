@@ -98,12 +98,12 @@ async function writeRefs(next: CritRef[], remove: boolean, force = false) {
   refSaving.value = true; refErrors.value = []; lastWrite.value = { refs: next, remove }
   try {
     const r = await saveCriteriaRefs(next, v.value?.rev ?? '', force)
-    system.toast(!r.changed ? '고친 것이 없습니다' : remove ? '적용하지 않은 기준을 지웠습니다' : '적용하지 않은 기준을 저장했습니다', r.changed ? 'success' : 'info')
+    system.toast(!r.changed ? '고친 것이 없습니다' : remove ? '적용하지 않은 기준을 삭제했습니다' : '적용하지 않은 기준을 저장했습니다', r.changed ? 'success' : 'info')
     refEdit.value = null; refConflict.value = false; lastWrite.value = null
     await crit.load()
   } catch (e) {
     if (isConflict(e)) refConflict.value = true
-    else refErrors.value = fieldErrors(e).length ? fieldErrors(e) : [errorMessage(e, remove ? '지우지 못했습니다.' : '저장하지 못했습니다.')]
+    else refErrors.value = fieldErrors(e).length ? fieldErrors(e) : [errorMessage(e, remove ? '삭제하지 못했습니다.' : '저장하지 못했습니다.')]
   } finally { refSaving.value = false; refRemove.value = null }
 }
 function saveRef() {
@@ -221,10 +221,10 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
           <Button variant="secondary" size="sm" :disabled="refEdit === 'new'" @click="startRef('new')"><Plus :size="13" />더하기</Button>
         </template>
         <div v-if="refConflict" class="note warm flex flex-col gap-2 mb-3">
-          <div v-if="lastWrite?.remove">판정 기준을 연 뒤에 파일이 바뀌었습니다. 그래도 지우면 적용하지 않은 기준 목록을 이 화면의 것으로 덮어씁니다(규칙의 기준은 그대로).</div>
+          <div v-if="lastWrite?.remove">판정 기준을 연 뒤에 파일이 바뀌었습니다. 그래도 삭제하면 적용하지 않은 기준 목록을 이 화면의 것으로 덮어씁니다(규칙의 기준은 그대로).</div>
           <div v-else>판정 기준을 연 뒤에 파일이 바뀌었습니다. 지금 기준을 불러오면 여기서 고친 것은 버려지고, 내 것으로 저장하면 적용하지 않은 기준 목록을 이 화면의 것으로 덮어씁니다(규칙의 기준은 그대로).</div>
           <div class="flex gap-2"><Button variant="secondary" size="sm" @click="dropConflict">지금 기준 불러오기</Button>
-            <Button variant="danger" size="sm" :busy="refSaving" @click="forceRefs">{{ lastWrite?.remove ? '그래도 지우기' : '내 것으로 저장' }}</Button></div>
+            <Button variant="danger" size="sm" :busy="refSaving" @click="forceRefs">{{ lastWrite?.remove ? '그래도 삭제' : '내 것으로 저장' }}</Button></div>
         </div>
         <ErrorBox v-if="refEdit === null" :message="refErrors.join('\n')" class="mb-3" />
         <div v-if="refEdit !== null" class="refed flex flex-col gap-2 mb-3">
@@ -256,7 +256,7 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
               <td class="pre">{{ x.why }}</td>
               <td v-if="editable" class="nowrap">
                 <button type="button" class="ic" title="고치기" @click="startRef(i)"><Pencil :size="13" /></button>
-                <button type="button" class="ic neg" title="지우기" @click="refRemove = i"><Trash2 :size="13" /></button>
+                <button type="button" class="ic neg" title="삭제" @click="refRemove = i"><Trash2 :size="13" /></button>
               </td>
             </tr>
           </tbody>
@@ -267,8 +267,8 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
       <p v-if="editable" class="m-0 text-xs" style="color: var(--text-muted);">고치기 전의 파일은 라이브러리 폴더의 <span class="font-mono">_지난판/_판정기준</span> 에 남습니다.</p>
     </template>
 
-    <ConfirmModal :open="refRemove !== null" danger title="이 기준을 지울까요?" confirm-label="지우기" :busy="refSaving" @confirm="removeRef" @cancel="refRemove = null">
-      「{{ refRemove !== null ? v?.refs[refRemove]?.name : '' }}」 — 지우기 전 파일은 <span class="font-mono">_지난판/_판정기준</span> 에 남습니다.
+    <ConfirmModal :open="refRemove !== null" danger title="이 기준을 삭제할까요?" confirm-label="삭제" :busy="refSaving" @confirm="removeRef" @cancel="refRemove = null">
+      「{{ refRemove !== null ? v?.refs[refRemove]?.name : '' }}」 — 삭제 전 파일은 <span class="font-mono">_지난판/_판정기준</span> 에 남습니다.
     </ConfirmModal>
   </div>
 </template>

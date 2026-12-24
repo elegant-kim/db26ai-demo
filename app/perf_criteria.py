@@ -104,7 +104,7 @@ def check_lines(rule: str, raw) -> tuple[list[dict], list[str]]:
     if not isinstance(raw, list):
         return [], ["선(lines)은 목록이다"]
     if not raw:
-        return [], ["선이 하나도 없다 — 바꾼 선을 다 걷으려면 「코드의 기본으로」"]
+        return [], ["선이 하나도 없다 — 바꾼 선을 모두 삭제하려면 「코드의 기본으로」"]
     errs: list[str] = []
     if len(raw) > MAX_LINES:
         errs.append(f"선이 너무 많다({len(raw)}개 — {MAX_LINES}개까지)")

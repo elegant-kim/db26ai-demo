@@ -116,12 +116,12 @@ const fieldStyle = 'background: var(--bg-elevated); border: 1px solid var(--bord
           <ul v-if="errors.length" class="m-0 pl-4 text-xs flex flex-col gap-0.5" style="color: var(--accent-negative);"><li v-for="e in errors" :key="e">{{ e }}</li></ul>
           <div class="flex items-center gap-2 mt-1">
             <Button :busy="v.cardBusy" :disabled="!form.title.trim() || !form.question.trim()" @click="save">{{ editing ? '저장' : '카드 추가' }}</Button>
-            <Button v-if="editing" variant="ghost" :disabled="v.cardBusy" @click="confirmDelete = true"><Trash2 :size="14" :stroke-width="1.75" /> 지우기</Button>
+            <Button v-if="editing" variant="ghost" :disabled="v.cardBusy" @click="confirmDelete = true"><Trash2 :size="14" :stroke-width="1.75" /> 삭제</Button>
           </div>
         </div>
       </div>
     </div>
-    <ConfirmModal :open="confirmDelete" title="카드 지우기" confirm-label="지우기" danger :busy="v.cardBusy" @confirm="drop" @cancel="confirmDelete = false">
+    <ConfirmModal :open="confirmDelete" title="카드 삭제" confirm-label="삭제" danger :busy="v.cardBusy" @confirm="drop" @cancel="confirmDelete = false">
       삭제 후 복구 불가 — <b>{{ editing?.title }}</b>
     </ConfirmModal>
   </div>

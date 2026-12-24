@@ -334,8 +334,8 @@ async def create_set(set_key: str, triples: list[tuple[str, str, str]], on_step=
         if st["graph"]:
             for item in st["inferred"]:
                 if item["exists"]:
-                    await run("drop", f"옛 추론 그래프 지우기 — {item['rulebase']}", f"BEGIN SEM_APIS.DROP_INFERRED_GRAPH('{item['name']}', {a}); END;")
-            await run("drop", "옛 그래프 지우기", f"BEGIN SEM_APIS.DROP_RDF_GRAPH('{gs.graph}', {a}); END;")
+                    await run("drop", f"옛 추론 그래프 삭제 — {item['rulebase']}", f"BEGIN SEM_APIS.DROP_INFERRED_GRAPH('{item['name']}', {a}); END;")
+            await run("drop", "옛 그래프 삭제", f"BEGIN SEM_APIS.DROP_RDF_GRAPH('{gs.graph}', {a}); END;")
         await run("graph", stmts["graph"]["label"], stmts["graph"]["sql"])
         await run("insert", f"{stmts['insert']['label']} ({len(triples)}건)", stmts["insert"]["sql"], many=[{"s": s, "p": p, "o": o} for s, p, o in triples])
         await run("rdfs", stmts["rdfs"]["label"], stmts["rdfs"]["sql"])
@@ -363,7 +363,7 @@ async def drop_set(set_key: str) -> dict:
                 await cur.execute(sql)
             await conn.commit()
             done.append(sql)
-        return {"set": gs.key, "dropped": done, "message": f"{gs.label}({gs.graph})를 지웠습니다 — 네트워크는 그대로입니다."}
+        return {"set": gs.key, "dropped": done, "message": f"삭제 완료 — {gs.label}({gs.graph}) · 네트워크는 유지"}
     finally:
         await conn.close()
 

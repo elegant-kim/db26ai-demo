@@ -186,8 +186,8 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
             <div class="ml-auto flex items-center gap-2">
               <Button size="sm" variant="secondary" :disabled="adding" @click="adding = true"><Plus :size="14" />직접 추가</Button>
               <Button size="sm" variant="secondary" title="채택한 것 · 고른 EXAchk 항목으로 보고서 초안을 만든다" @click="goReport"><FileText :size="14" />3.보고서로</Button>
-              <Button size="sm" variant="ghost" :disabled="!decidedAny" title="이 자료에 대해 정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기)을 모두 지운다" @click="resetOpen = true">
-                <RotateCcw :size="14" />정한 것 지우기
+              <Button size="sm" variant="ghost" :disabled="!decidedAny" title="이 자료에 대해 정한 것(채택 · 기각 · 직접 추가 · EXAchk 고르기)을 모두 삭제" @click="resetOpen = true">
+                <RotateCcw :size="14" />정한 것 삭제
               </Button>
             </div>
           </div>
@@ -268,10 +268,10 @@ const show = (f: Finding) => { if (f.link?.screen) showIn(f.link.screen, f.link.
     </EmptyState>
 
 
-    <ConfirmModal :open="!!removing" title="직접 추가한 진단결과를 지울까요?" danger confirm-label="지우기" @confirm="confirmRemove" @cancel="removing = null">
-      「{{ removing?.title }}」 — 이 브라우저에만 있던 글이라 지우면 되돌릴 수 없습니다.
+    <ConfirmModal :open="!!removing" title="직접 추가한 진단결과를 삭제할까요?" danger confirm-label="삭제" @confirm="confirmRemove" @cancel="removing = null">
+      「{{ removing?.title }}」 — 이 브라우저에만 있던 글이라 삭제하면 되돌릴 수 없습니다.
     </ConfirmModal>
-    <ConfirmModal :open="resetOpen" title="이 자료에 대해 정한 것을 모두 지울까요?" danger confirm-label="모두 지우기" @confirm="confirmReset" @cancel="resetOpen = false">
+    <ConfirmModal :open="resetOpen" title="이 자료에 대해 정한 것을 모두 삭제할까요?" danger confirm-label="모두 삭제" @confirm="confirmReset" @cancel="resetOpen = false">
       채택 · 기각, 직접 추가한 진단결과, EXAchk 고르기가 모두 처음으로 돌아갑니다. 되돌릴 수 없습니다.
     </ConfirmModal>
   </div>

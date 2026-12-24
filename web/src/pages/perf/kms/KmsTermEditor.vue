@@ -53,11 +53,11 @@ async function remove() {
   try {
     await deleteKmsTerm(props.term.term, props.term.rev)
     askDelete.value = false
-    system.toast(`용어를 지웠습니다 — ${props.term.term}`, 'success')
+    system.toast(`용어를 삭제했습니다 — ${props.term.term}`, 'success')
     emit('deleted')
   } catch (e) {
     askDelete.value = false
-    if (isConflict(e)) { system.toast('이 용어를 연 뒤에 바뀌었습니다 — 용어집을 다시 불러왔습니다.', 'error'); emit('stale') } else errors.value = [errorMessage(e, '지우지 못했습니다.')]
+    if (isConflict(e)) { system.toast('이 용어를 연 뒤에 바뀌었습니다 — 용어집을 다시 불러왔습니다.', 'error'); emit('stale') } else errors.value = [errorMessage(e, '삭제하지 못했습니다.')]
   } finally { busy.value = false }
 }
 function onKey(e: KeyboardEvent) {
@@ -84,13 +84,13 @@ function onKey(e: KeyboardEvent) {
     </div>
     <ErrorBox :message="errors.join('\n')" />
     <div class="flex items-center gap-2">
-      <Button v-if="term" variant="ghost" size="sm" @click="askDelete = true"><Trash2 :size="13" style="color: var(--accent-negative);" />지우기</Button>
+      <Button v-if="term" variant="ghost" size="sm" @click="askDelete = true"><Trash2 :size="13" style="color: var(--accent-negative);" />삭제</Button>
       <span class="grow" />
       <Button variant="ghost" size="sm" @click="emit('cancel')">취소</Button>
       <Button size="sm" :busy="busy" @click="save">{{ term ? '저장' : '더하기' }}</Button>
     </div>
-    <ConfirmModal :open="askDelete" danger :title="`이 용어를 지울까요? — ${term?.term}`" confirm-label="지우기" :busy="busy" @confirm="remove" @cancel="askDelete = false">
-      그 용어 파일의 지우기 전 모습은 라이브러리 폴더의 <span class="font-mono">_지난판/_용어</span> 에 남습니다.
+    <ConfirmModal :open="askDelete" danger :title="`이 용어를 삭제할까요? — ${term?.term}`" confirm-label="삭제" :busy="busy" @confirm="remove" @cancel="askDelete = false">
+      그 용어 파일의 삭제 전 모습은 라이브러리 폴더의 <span class="font-mono">_지난판/_용어</span> 에 남습니다.
     </ConfirmModal>
   </div>
 </template>
