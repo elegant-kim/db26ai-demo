@@ -1,8 +1,12 @@
 import asyncio
+import logging
+from contextlib import contextmanager
 
 import oracledb
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 pool = None
 
@@ -18,6 +22,32 @@ def _connect_params() -> dict:
     return params
 
 
+async def _prepare_session(conn, requested_tag) -> None:
+    """풀이 새 접속을 처음 내줄 때 부른다 — 호출(DB 왕복) 하나의 제한 시간을 접속에 건다.
+
+    풀에는 call_timeout 속성이 없어 `pool.call_timeout = …` 은 아무 일도 하지 않는다. **async def 여야 한다** — thin async 는
+    콜백의 결과를 await 해서, 동기 함수를 주면 꺼내기가 전부 실패한다. 값은 반납해도 접속에 남는다: 바꿔 쓰는 곳은 `longer` 로 되돌린다.
+    """
+    conn.call_timeout = settings.DB_CALL_TIMEOUT_MS
+
+
+@contextmanager
+def longer(conn, ms: int):
+    """이 블록 안에서만 접속의 호출 제한을 ms 까지 늘리고, 예외가 나도 원래 값으로 되돌린다.
+
+    줄이지는 않는다. 제한 없음(0)인 접속은 그대로 두고, ms=0 이면 블록 안에서 제한을 없앤다.
+    """
+    before = conn.call_timeout
+    conn.call_timeout = 0 if before == 0 or ms == 0 else max(before, ms)
+    try:
+        yield conn
+    finally:
+        try:
+            conn.call_timeout = before
+        except oracledb.Error as e:      # 접속이 이미 끊겼으면 풀이 버린다 — 원래 오류를 덮지 않는다
+            logger.warning("호출 제한을 되돌리지 못했습니다: %s", str(e).splitlines()[0])
+
+
 async def init_pool():
     """비동기 연결 풀을 초기화한다."""
     global pool
@@ -29,10 +59,9 @@ async def init_pool():
         min=1,
         max=5,
         increment=1,
+        session_callback=_prepare_session,
         **_connect_params(),
     )
-    # DB call timeout: 120초 (밀리초 단위)
-    pool.call_timeout = 120000
 
 
 async def close_pool():

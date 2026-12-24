@@ -11,6 +11,8 @@ class Settings:
     ORACLE_PASSWORD: str = os.getenv("ORACLE_PASSWORD", "")
     ORACLE_WALLET_DIR: str = os.getenv("ORACLE_WALLET_DIR", "")
     ORACLE_WALLET_PASSWORD: str = os.getenv("ORACLE_WALLET_PASSWORD", "")
+    # 풀 접속의 호출(DB 왕복) 하나의 제한 시간, 밀리초. 0 = 제한 없음. 더 걸리는 일은 그 자리에서만 늘린다(database.longer)
+    DB_CALL_TIMEOUT_MS: int = max(0, int(os.getenv("DB_CALL_TIMEOUT_MS") or 120_000))
 
     SELECT_AI_PROFILE: str = os.getenv("SELECT_AI_PROFILE", "")  # 빈 값이면 DB에서 동적 결정
 

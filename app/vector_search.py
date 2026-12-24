@@ -7,6 +7,7 @@ import time
 import oracledb
 
 from app.config import settings
+from app.database import longer
 from app.redact import redact
 from app.select_ai import _lob_to_str
 from app.sqlsafe import ident
@@ -374,9 +375,10 @@ async def warm_embedding_pool(pool) -> dict:
                 break
 
         async def _warm(conn):
-            async with conn.cursor() as cursor:
-                await cursor.execute(sql, {"t": "warmup"})
-                await cursor.fetchone()
+            with longer(conn, WARMUP_TIMEOUT_MS):
+                async with conn.cursor() as cursor:
+                    await cursor.execute(sql, {"t": "warmup"})
+                    await cursor.fetchone()
 
         for r in await asyncio.gather(*(_warm(c) for c in conns), return_exceptions=True):
             if isinstance(r, BaseException):
@@ -743,6 +745,11 @@ WITH TARGET ACCURACY 95"""
 # 토큰은 공백 단위(기존 인덱스와 동일)라 텍스트 조건은 to_contains_query() 의 ACCUM/우측절단을 그대로 쓴다.
 
 HYBRID_INDEX = "DOC_CHUNKS_HVI"
+
+# 풀 접속의 기본 호출 제한(120초)을 넘을 수 있는 일 — 그 자리에서만 늘린다(database.longer)
+INDEX_TIMEOUT_MS = 1_800_000       # 하이브리드 인덱스 생성 · 동기화: 조각 수에 비례한다(조각당 0.3초 안팎)
+MODEL_LOAD_TIMEOUT_MS = 900_000    # ONNX 모델 내려받기 · 적재 (화면의 제한은 600초)
+WARMUP_TIMEOUT_MS = 300_000        # 커넥션 여럿이 동시에 모델을 올린다(전체 40~80초 실측)
 HYBRID_LEXER_PREF = "HVI_WORLD_LEXER"
 LEGACY_TEXT_INDEX = "DOC_CHUNKS_TEXT_IDX"
 
@@ -798,7 +805,8 @@ async def create_hybrid_index(pool, force: bool = False) -> dict:
                 END;""")
             steps.append({"sql": f"CTX_DDL.CREATE_PREFERENCE('{HYBRID_LEXER_PREF}', 'WORLD_LEXER')", "note": "한글·영문 혼재 문서용 렉서 (기존 인덱스와 동일)"})
             t = time.time()
-            await cursor.execute(_hybrid_create_sql())
+            with longer(conn, INDEX_TIMEOUT_MS):
+                await cursor.execute(_hybrid_create_sql())
             steps.append({"sql": _hybrid_create_sql(), "note": "DB 가 청킹 → 임베딩 → 텍스트 인덱스 → 벡터 인덱스를 한 번에", "duration_ms": int((time.time() - t) * 1000)})
             await conn.commit()
     status = await get_hybrid_index_status(pool)
@@ -810,7 +818,8 @@ async def sync_hybrid_index(pool) -> dict:
     t = time.time()
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute("BEGIN CTX_DDL.SYNC_INDEX(:n); END;", {"n": HYBRID_INDEX})
+            with longer(conn, INDEX_TIMEOUT_MS):
+                await cursor.execute("BEGIN CTX_DDL.SYNC_INDEX(:n); END;", {"n": HYBRID_INDEX})
             await conn.commit()
     return {"sql": f"BEGIN CTX_DDL.SYNC_INDEX('{HYBRID_INDEX}'); END;", "elapsed_ms": int((time.time() - t) * 1000)}
 
@@ -820,7 +829,7 @@ _HVI_TABLE_ROLES = {
     "$I": "텍스트 토큰 — 단어 하나가 어느 조각에 몇 번 나오나 (CONTAINS 가 여기서 찾는다)",
     "$VR": "조각 + 임베딩 — 인덱스가 스스로 잘라 벡터로 바꾼 것 (벡터 검색이 여기서 찾는다)",
     "$K": "DOCID ↔ ROWID 매핑 — 인덱스 내부 번호를 원본 행으로",
-    "$N": "삭제 대기 목록 — 지운 행을 다음 동기화 때 정리",
+    "$N": "삭제 대기 목록 — 삭제한 행을 다음 동기화 때 정리",
 }
 
 
@@ -1673,44 +1682,45 @@ async def load_onnx_model(pool, model_name: str, onnx_data: bytes, metadata: dic
     metadata_json = json.dumps(metadata).replace("'", "''")
 
     async with pool.acquire() as conn:
-        async with conn.cursor() as cursor:
-            # 임시 BLOB 생성 후 데이터 기록
-            temp_blob = await conn.createlob(oracledb.DB_TYPE_BLOB)
-            await temp_blob.write(onnx_data)
+        with longer(conn, MODEL_LOAD_TIMEOUT_MS):
+            async with conn.cursor() as cursor:
+                # 임시 BLOB 생성 후 데이터 기록
+                temp_blob = await conn.createlob(oracledb.DB_TYPE_BLOB)
+                await temp_blob.write(onnx_data)
 
-            # Step 1: 임시 테이블에 BLOB 저장
-            await cursor.execute("""
-                DECLARE
-                    v_cnt NUMBER;
-                BEGIN
-                    SELECT COUNT(*) INTO v_cnt FROM user_tables WHERE table_name = 'ONNX_TEMP';
-                    IF v_cnt = 0 THEN
-                        EXECUTE IMMEDIATE 'CREATE TABLE onnx_temp (name VARCHAR2(200), data BLOB)';
-                    END IF;
-                END;
-            """)
+                # Step 1: 임시 테이블에 BLOB 저장
+                await cursor.execute("""
+                    DECLARE
+                        v_cnt NUMBER;
+                    BEGIN
+                        SELECT COUNT(*) INTO v_cnt FROM user_tables WHERE table_name = 'ONNX_TEMP';
+                        IF v_cnt = 0 THEN
+                            EXECUTE IMMEDIATE 'CREATE TABLE onnx_temp (name VARCHAR2(200), data BLOB)';
+                        END IF;
+                    END;
+                """)
 
-            # 기존 데이터 삭제 후 삽입
-            await cursor.execute("DELETE FROM onnx_temp WHERE name = :n", {"n": model_name})
-            await cursor.execute(
-                "INSERT INTO onnx_temp (name, data) VALUES (:n, :d)",
-                {"n": model_name, "d": temp_blob},
-            )
-            await conn.commit()
+                # 기존 데이터 삭제 후 삽입
+                await cursor.execute("DELETE FROM onnx_temp WHERE name = :n", {"n": model_name})
+                await cursor.execute(
+                    "INSERT INTO onnx_temp (name, data) VALUES (:n, :d)",
+                    {"n": model_name, "d": temp_blob},
+                )
+                await conn.commit()
 
-            # Step 2: PL/SQL 내에서 BLOB을 읽어서 LOAD_ONNX_MODEL 호출
-            plsql = f"""
-                DECLARE
-                    v_blob BLOB;
-                BEGIN
-                    SELECT data INTO v_blob FROM onnx_temp WHERE name = :model_name;
-                    DBMS_VECTOR.LOAD_ONNX_MODEL(:model_name, v_blob, JSON('{metadata_json}'));
-                    DELETE FROM onnx_temp WHERE name = :model_name;
-                    COMMIT;
-                END;
-            """
-            await cursor.execute(plsql, {"model_name": model_name})
-            await conn.commit()
+                # Step 2: PL/SQL 내에서 BLOB을 읽어서 LOAD_ONNX_MODEL 호출
+                plsql = f"""
+                    DECLARE
+                        v_blob BLOB;
+                    BEGIN
+                        SELECT data INTO v_blob FROM onnx_temp WHERE name = :model_name;
+                        DBMS_VECTOR.LOAD_ONNX_MODEL(:model_name, v_blob, JSON('{metadata_json}'));
+                        DELETE FROM onnx_temp WHERE name = :model_name;
+                        COMMIT;
+                    END;
+                """
+                await cursor.execute(plsql, {"model_name": model_name})
+                await conn.commit()
 
     return {
         "model_name": model_name,
@@ -1761,7 +1771,8 @@ async def load_onnx_model_cloud(pool, model_name: str, location_uri: str, onnx_f
 
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            await cursor.execute(plsql, {"model_name": clean_name, "file_name": onnx_file_name, "object_uri": object_uri})
+            with longer(conn, MODEL_LOAD_TIMEOUT_MS):
+                await cursor.execute(plsql, {"model_name": clean_name, "file_name": onnx_file_name, "object_uri": object_uri})
             await conn.commit()
 
     elapsed_ms = int((time.time() - start) * 1000)
