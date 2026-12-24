@@ -335,39 +335,145 @@ class TestProductivity:
 
 class TestDuality:
     """③ Duality — 2026-09-05 실측: 관계형 쪽 SAMPLE 문법 오류(ORA-03049)와 ETag 시뮬 4단계 중단·원복 실패가
-    모두 HTTP 200 뒤에 숨어 있었다. 데모의 주장(같은 행 비교 · DB 가 ETag 로 거부 · 원복)을 고정한다."""
+    모두 HTTP 200 뒤에 숨어 있었다. 데모의 주장(같은 건 비교 · 여러 테이블에 반영 · DB 가 거부 · 원복)을 고정한다.
+    문서를 고치는 테스트는 데모 테이블(ORDERS_DV)에만 한다 — CUSTOMERS · PRODUCTS 는 SH 원본이다."""
 
-    def _view(self, client):
-        views = (client.get("/api/duality/views").json() or {}).get("views") or []
-        if not views:
-            pytest.skip("Duality View 가 없다")
-        return views[0].get("name") or views[0].get("view_name")
+    VIEW = "ORDERS_DV"
 
-    def test_관계형과_JSON_이_같은_행을_돌려준다(self, client):
-        name = self._view(client)
-        d = client.post("/api/duality/compare", json={"view_name": name, "limit": 3}).json()
+    def _ready(self, client):
+        views = [v["name"] for v in (client.get("/api/duality/views").json() or {}).get("views") or []]
+        if self.VIEW not in views:
+            pytest.skip("ORDERS_DV 가 없다 — 「Duality View 생성」 전")
+
+    def _doc(self, client, doc_id="1"):
+        r = client.post("/api/duality/doc", json={"view_name": self.VIEW, "doc_id": doc_id}).json()
+        assert r.get("success"), r
+        return r["document"]
+
+    def test_관계형_4테이블_JOIN_과_문서가_같은_주문을_돌려준다(self, client):
+        self._ready(client)
+        d = client.post("/api/duality/compare", json={"view_name": self.VIEW, "limit": 3}).json()
         assert d.get("success"), d
-        assert not d.get("relational_error"), d.get("relational_error")
-        assert not d.get("json_error"), d.get("json_error")
+        assert not d.get("relational_error") and not d.get("json_error"), d
         rel, docs = d["relational_data"], d["json_data"]
-        assert len(rel) == len(docs) == 3
-        pk = d["relational_columns"][0]
-        assert [str(r[pk]) for r in rel] == [str(x["_id"]) for x in docs], "양쪽이 같은 엔티티를 같은 순서로 보여줘야 비교다"
-        assert all("_metadata" in x and x["_metadata"].get("etag") for x in docs), "문서마다 ETag 가 실려 와야 한다"
+        assert d["relational_tables"] == 4 and d["document_count"] == 3
+        assert list(dict.fromkeys(r["ORDER_ID"] for r in rel)) == [x["_id"] for x in docs]
+        assert len(rel) == sum(len(x["items"]) for x in docs)
+        assert all(x["_metadata"].get("etag") for x in docs)
+
+    def test_뷰_구조에_중첩_테이블과_읽기_전용이_나온다(self, client):
+        self._ready(client)
+        d = client.get("/api/duality/structure", params={"view_name": self.VIEW}).json()
+        assert d.get("success"), d
+        tables = {t["table_name"]: t for t in d["tables"]}
+        assert tables["DEMO_DV_ORDER_ITEMS"]["relationship"] == "nested"
+        assert tables["CUSTOMERS"]["read_only"] is True
+        assert d["json_schema"] and d["ddl"].startswith("CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW")
+
+    def test_목록에_없는_view_name_은_400(self, client):
+        for path, body in [("compare", {"view_name": "CUSTOMERS"}), ("docs", {"view_name": "USER_TABLES"}),
+                           ("etag-simulation", {"view_name": "x; drop table y"})]:
+            r = client.post(f"/api/duality/{path}", json=body)
+            assert r.status_code == 400 and r.json()["success"] is False, (path, r.text)
+
+    def test_문서_추가_수정_삭제가_두_테이블에_반영된다(self, client):
+        self._ready(client)
+        doc = {"_id": 990, "orderDate": "2026-01-05T00:00:00", "status": "NEW", "customer": {"customerId": 3},
+               "items": [{"itemId": 990001, "lineNo": 1, "quantity": 2, "unitPrice": 5, "product": {"productId": 14}}]}
+        body = {"view_name": self.VIEW, "doc_json": doc}
+        client.post("/api/duality/doc/delete", json={"view_name": self.VIEW, "doc_id": "990"})   # 지난 실행의 잔재
+        try:
+            d = client.post("/api/duality/doc/insert", json=body).json()
+            assert d.get("success"), d
+            assert [(c["table"], c["kind"]) for c in d["changes"]] == [("DEMO_DV_ORDERS", "inserted"), ("DEMO_DV_ORDER_ITEMS", "inserted")]
+
+            saved = self._doc(client, "990")
+            saved["items"][0]["quantity"] = 7
+            d = client.post("/api/duality/doc/update", json={"view_name": self.VIEW, "doc_json": saved}).json()
+            assert d.get("success"), d
+            assert [(c["column"], c["before"], c["after"]) for c in d["changes"]] == [("QUANTITY", 2, 7)]
+
+            # 옛 ETag 는 DB 가 거부한다
+            r = client.post("/api/duality/doc/update", json={"view_name": self.VIEW, "doc_json": saved})
+            assert r.status_code == 409 and "ORA-42699" in r.json()["error"], r.text
+
+            # 읽기 전용 부분
+            now = self._doc(client, "990")
+            now["customer"]["city"] = "Seoul-x"
+            r = client.post("/api/duality/doc/update", json={"view_name": self.VIEW, "doc_json": now})
+            assert r.status_code == 400 and "ORA-40940" in r.json()["error"], r.text
+        finally:
+            d = client.post("/api/duality/doc/delete", json={"view_name": self.VIEW, "doc_id": "990"}).json()
+        assert d.get("success"), d
+        assert {c["kind"] for c in d["changes"]} == {"deleted"} and len(d["changes"]) == 2
+
+    def test_평면_뷰에는_문서_추가_삭제가_없다(self, client):
+        r = client.post("/api/duality/doc/delete", json={"view_name": "CUSTOMERS_DV", "doc_id": "1"})
+        assert r.status_code == 400, r.text
 
     def test_etag_시뮬은_DB가_거부하고_원복한다(self, client):
-        self._view(client)
-        d = client.post("/api/duality/etag-simulation").json()
-        assert d.get("success") and not d.get("error"), d.get("error")
-        steps = d["steps"]
-        assert len(steps) == 5, [s["description"] for s in steps]
-        assert steps[2]["success"] is True
-        assert steps[3]["success"] is False and "ORA-42699" in steps[3]["description"], "4단계는 DB 의 ETag 검사로 거부돼야 한다"
-        assert steps[4]["success"] is True and "원복" in steps[4]["description"]
-        # 원복 확인 — SH 표준 신용한도 밖의 값이 남으면 시뮬이 데이터를 오염시킨 것
-        q = "SELECT COUNT(*) N FROM customers WHERE cust_credit_limit NOT IN (1500,3000,5000,7000,9000,10000,11000,15000)"
-        r = client.post("/api/execute-sql", json={"sql": q}).json()
-        assert r.get("success") and r["data"][0]["N"] == 0, r
+        self._ready(client)
+        before = self._doc(client)
+        r = client.post("/api/duality/etag-simulation", json={"view_name": self.VIEW})
+        assert r.headers["content-type"].startswith("text/event-stream"), r.text
+        events = [(block.split("\n")[0][7:], json.loads(block.split("\n")[1][6:])) for block in r.text.strip().split("\n\n")]
+        steps = [d for n, d in events if n == "step"]
+        assert events[-1][0] == "done" and events[-1][1]["restored"] is True, events[-1]
+        assert [s["success"] for s in steps] == [True, True, True, False, True], [s["description"] for s in steps]
+        assert "ORA-42699" in steps[3]["error"], "4단계는 DB 의 ETag 검사로 거부돼야 한다"
+        after = self._doc(client)
+        assert {k: v for k, v in after.items() if k != "_metadata"} == {k: v for k, v in before.items() if k != "_metadata"}
+
+
+class TestBalanceReadApis:
+    """2026-12-25 메뉴 균형 맞추기에서 더한 읽기 API 와 입력 검증. 시연용 객체를 만들거나 지우지 않는다."""
+
+    @pytest.mark.parametrize("path", ["/api/nl2sql/recent-queries", "/api/rdf/recent-queries"])
+    def test_최근_실행_쿼리(self, client, path):
+        r = client.get(path)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["success"] and isinstance(d["data"], list) and "SQL_TEXT" in d["columns"], d
+
+    def test_없는_대화의_프롬프트는_0건(self, client):
+        d = client.get("/api/conversations/00000000-0000-0000-0000-000000000000/prompts").json()
+        assert d["success"] and d["count"] == 0 and d["prompts"] == [] and "USER_CLOUD_AI_CONVERSATION_PROMPTS" in d["sql_executed"].upper(), d
+
+    def test_Duality_뷰_구조의_없는_이름은_400(self, client):
+        r = client.get("/api/duality/structure", params={"view_name": "NOPE_DV"})
+        assert r.status_code == 400 and r.json()["success"] is False, r.text
+
+    def test_비교의_없는_번호는_400_있는_번호는_실행계획까지(self, client):
+        assert client.post("/api/env/pgq/compare", json={"query_index": 99}).status_code == 400
+        d = client.post("/api/env/pgq/compare", json={"query_index": 0}).json()
+        if d.get("sql_error"):
+            pytest.skip(f"샘플 환경이 없다 — {d['sql_error'][:80]}")
+        assert d["success"] and d["sql_plan"] and d["pgq_plan"], {k: v for k, v in d.items() if k.endswith("error")}
+
+    def test_annotation_의_잘못된_이름은_400_이고_DDL_이_실행되지_않는다(self, client):
+        for body in ({"annotation_set": {"sales; drop table x": {"_table": "a"}}},
+                     {"annotation_set": {"SALES": {"_table": "ok", "amount) --": "a"}}}):
+            r = client.post("/api/apply-annotations", json=body)
+            assert r.status_code == 400 and r.json()["success"] is False and "statements" not in r.json(), r.text
+        r = client.post("/api/remove-annotations", json={"table_names": ["a b"]})
+        assert r.status_code == 400, r.text
+
+    def test_ONNX_모델_이름이_틀리면_400(self, client):
+        r = client.post("/api/vector/onnx-models/test", json={"model_name": "x; drop"})
+        assert r.status_code == 400 and r.json()["success"] is False, r.text
+        r = client.get("/api/vector/onnx-models/a%27b/detail")
+        assert r.status_code == 400 and r.json()["success"] is False, r.text
+
+    def test_문서_목록에_연결_정보가_실린다(self, client):
+        d = client.get("/api/vector/documents").json()
+        assert d["success"], d
+        assert all(set(x["linked"]) == {"rules", "card_ids"} for x in d["documents"]), d["documents"][:2]
+
+    def test_OCI_현황은_숫자를_만든_질의를_돌려준다(self, client):
+        d = client.get("/api/env/overview").json()
+        if not d.get("success"):
+            pytest.skip(str(d.get("error"))[:80])
+        assert d["queries"] and all(q["label"] and "env_" in q["sql"].lower() for q in d["queries"]), d["queries"]
 
 
 class TestGuideDocs:
