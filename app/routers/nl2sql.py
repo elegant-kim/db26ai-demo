@@ -1,16 +1,15 @@
 """NL2SQL(Select AI) 라우터 — /api/ask · profiles · set-profile · annotations · schema-info · explain-plan · execute-sql
 (계획서 5-5 에서 routes.py 에서 분리, 2026-09-05). 경로·응답 불변. Select AI 본체는 app/select_ai.py.
 """
-import asyncio
 import json
 import logging
 import time
 
 from fastapi import APIRouter, File, Request, UploadFile
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
-from app.accuracy import run_scenario
+from app.accuracy import BUSY_MESSAGE, SCENARIO_LOCK, run_scenario
 from app.ai_log import VALID_FEEDBACK, VALID_STATUS, get_query_log, list_query_log, query_log_summary
 from app.compare_profiles import MAX_PROFILES, compare_profiles
 from app.database import get_pool
@@ -27,26 +26,55 @@ from app.profiles import (
     validate_name,
     wizard_meta,
 )
+from app.redact import redact
 from app.select_ai import (
     SELECT_AI_ACTIONS,
     apply_annotations,
     create_conversation,
     drop_conversation,
     execute_raw_sql,
+    get_conversation_prompts,
     get_env_info,
     get_explain_plan,
     get_profile_attributes,
     get_schema_info,
     list_profiles,
+    query_nl2sql_recent_sql,
     remove_annotations,
     run_select_ai,
     set_profile,
 )
+from app.sse import stream
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["nl2sql"])
 
 VALID_ACTIONS = set(SELECT_AI_ACTIONS)  # 정본은 app/select_ai.py — 직접 실행창의 SELECT AI 파서와 같은 목록
+
+def _progress_stream(job, *, label: str, cancel_on_disconnect: bool = True):
+    """on_progress(이름, 데이터) 방식의 작업(일괄 등록 · 시나리오 · 비교)을 app/sse.py 로 내보낸다.
+
+    작업이 스스로 보내는 done 은 모아 두었다가 stream() 의 done 으로 한 번만 보낸다(실패해도 done 뒤에 error).
+    """
+    async def run(emit):
+        done: dict = {}
+
+        async def on_progress(name, data):
+            if name == "done":
+                done.update(data)
+            else:
+                await emit(data, name)
+
+        try:
+            await job(on_progress)
+        except Exception:
+            if done:
+                await emit(done, "done")
+            raise
+        return done
+
+    return stream(run, label=label, cancel_on_disconnect=cancel_on_disconnect)
+
 
 # 「환경 확인」 버튼 3종. 조회 SQL 정본은 app/select_ai.py 의 ENV_QUERIES 다.
 VALID_ENV_KINDS = {"profile", "acl", "credential"}
@@ -132,6 +160,8 @@ async def env_info(req: EnvInfoRequest):
             content={"success": False, "error": f"유효하지 않은 확인 항목입니다: {req.kind}"},
         )
     pool = await get_pool()
+    if pool is None:
+        return _db_or_503()
     result = await get_env_info(pool, req.kind, req.profile_name)
     return {"success": "error" not in result, "kind": req.kind, "result": result}
 
@@ -198,6 +228,31 @@ async def conversation_drop(conversation_id: str):
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
 
 
+@router.get("/conversations/{conversation_id}/prompts")
+async def conversation_prompts(conversation_id: str):
+    """대화에 쌓인 프롬프트 — USER_CLOUD_AI_CONVERSATION_PROMPTS (건수 · 질문 · 답 앞부분)."""
+    pool = await get_pool()
+    if pool is None:
+        return _db_or_503()
+    try:
+        return {"success": True, **await get_conversation_prompts(pool, conversation_id)}
+    except Exception as e:
+        logger.warning("대화 프롬프트 조회 실패: %s", redact(str(e)))
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+
+
+@router.get("/nl2sql/recent-queries")
+async def nl2sql_recent_queries():
+    """V$SQL 에서 Select AI 호출(DBMS_CLOUD_AI · SELECT AI) 최근 10건."""
+    pool = await get_pool()
+    if pool is None:
+        return _db_or_503()
+    r = await query_nl2sql_recent_sql(pool)
+    if r.get("error"):
+        return JSONResponse(status_code=500, content={"success": False, **r})
+    return {"success": True, **r}
+
+
 @router.get("/profiles")
 async def profiles():
     """등록된 AI 프로필 목록을 조회한다."""
@@ -242,35 +297,36 @@ async def set_profile_endpoint(req: SetProfileRequest):
         )
 
 
-@router.post("/apply-annotations")
-async def apply_annotations_endpoint(req: Request):
-    """annotation 세트를 DB에 일괄 적용한다."""
+async def _annotation_call(req: Request, run):
+    """Annotation 적용 · 제거 공통 — 본문 모양 · 이름이 틀리면 400, 전부 실패면 500(건별 오류를 함께)."""
     pool = await get_pool()
     if pool is None:
-        return JSONResponse(status_code=503, content={"success": False, "error": "DB 연결 없음"})
+        return _db_or_503()
     try:
         body = await req.json()
-        annotation_set = body.get("annotation_set", {})
-        result = await apply_annotations(pool, annotation_set)
-        return {"success": True, **result}
+        if not isinstance(body, dict):
+            raise ValueError("본문은 JSON 객체여야 합니다.")
+        result = await run(pool, body)
+    except ValueError as e:   # json.JSONDecodeError 포함
+        return JSONResponse(status_code=400, content={"success": False, "error": str(e)})
     except Exception as e:
+        logger.warning("annotation 요청 실패: %s", redact(str(e)))
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+    if not result["success"]:
+        return JSONResponse(status_code=500, content={**result, "error": result["errors"][0]})
+    return result
+
+
+@router.post("/apply-annotations")
+async def apply_annotations_endpoint(req: Request):
+    """annotation 세트를 DB에 일괄 적용한다 — 실행한 DDL 을 statements 로 돌려준다."""
+    return await _annotation_call(req, lambda pool, body: apply_annotations(pool, body.get("annotation_set", {})))
 
 
 @router.post("/remove-annotations")
 async def remove_annotations_endpoint(req: Request):
-    """annotation을 일괄 제거한다."""
-    pool = await get_pool()
-    if pool is None:
-        return JSONResponse(status_code=503, content={"success": False, "error": "DB 연결 없음"})
-    try:
-        body = await req.json()
-        table_names = body.get("table_names", [])
-        owner = body.get("owner")
-        result = await remove_annotations(pool, table_names, owner)
-        return {"success": True, **result}   # result 의 success 가 True 를 덮어쓴다 — 전부 실패면 False
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+    """annotation을 일괄 제거한다 — 실행한 DDL 을 statements 로 돌려준다."""
+    return await _annotation_call(req, lambda pool, body: remove_annotations(pool, body.get("table_names", []), body.get("owner")))
 
 
 @router.post("/schema-info")
@@ -284,7 +340,8 @@ async def schema_info_endpoint(req: SetProfileRequest):
         )
     try:
         result = await get_schema_info(pool, req.profile_name)
-        return {"success": True, **result}
+        notice = result.pop("error", None)   # object_list 가 없는 프로필 — 실패가 아니라 상태
+        return {"success": True, **result, **({"notice": notice} if notice else {})}
     except Exception as e:
         return JSONResponse(
             status_code=500,
@@ -559,41 +616,14 @@ async def fewshot_validate(req: FewshotRows):
 
 @router.post("/nl2sql/fewshot/register")
 async def fewshot_register(req: FewshotRows):
-    """일괄 등록 — SSE(event: row | done | error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK positive + AI_FEEDBACK_LOG(FEWSHOT)."""
+    """일괄 등록 — SSE(event: row · done · error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK positive + AI_FEEDBACK_LOG(FEWSHOT)."""
     pool = await get_pool()
     if pool is None:
         return _db_or_503()
     if not req.profile_name:
         return JSONResponse(status_code=400, content={"success": False, "error": "profile_name 이 필요합니다."})
     rows = req.rows[:FEWSHOT_MAX_ROWS]
-
-    async def event_stream():
-        queue: asyncio.Queue = asyncio.Queue()
-
-        async def on_progress(event_type, data):
-            await queue.put((event_type, data))
-
-        async def run():
-            try:
-                await register_rows(pool, req.profile_name, rows, on_progress)
-            except Exception as e:
-                await queue.put(("error", {"message": str(e)}))
-            finally:
-                await queue.put(None)
-
-        task = asyncio.create_task(run())
-        try:
-            while True:
-                item = await queue.get()
-                if item is None:
-                    break
-                event_type, data = item
-                yield f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-        finally:
-            if not task.done():
-                task.cancel()
-
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return _progress_stream(lambda on_progress: register_rows(pool, req.profile_name, rows, on_progress), label="fewshot")
 
 
 @router.post("/nl2sql/feedback/purge")
@@ -612,48 +642,25 @@ async def feedback_purge(req: PurgeRequest):
 
 @router.post("/nl2sql/accuracy-scenario")
 async def accuracy_scenario(req: ScenarioRequest):
-    """같은 질문을 ① annotations/comments 끔 → ② 켬 → ③ ②의 SQL 을 피드백으로 등록 후 다시 — SSE(event: start | step | done | error).
-    프로필 속성은 SET_ATTRIBUTE 로 잠시 바꾸고 끝나면 복원한다. ②·③ 의 showprompt 를 같이 보내 화면이 diff 로 보여준다(2-C)."""
+    """같은 질문을 ① annotations/comments 끔 → ② 켬 → ③ ②의 SQL 을 피드백으로 등록 후 다시 — SSE(event: start · step · done · error).
+    프로필 속성은 SET_ATTRIBUTE 로 잠시 바꾸고 끝나면 복원한다. 단계마다 showprompt 를 같이 보내 화면이 diff 로 보여준다(2-C)."""
     if not req.question.strip() or not req.profile_name:
         return JSONResponse(status_code=400, content={"success": False, "error": "question 과 profile_name 이 필요합니다."})
+    if SCENARIO_LOCK.locked():
+        return JSONResponse(status_code=409, content={"success": False, "error": BUSY_MESSAGE})
     pool = await get_pool()
     if pool is None:
         return _db_or_503()
-
-    async def event_stream():
-        queue: asyncio.Queue = asyncio.Queue()
-
-        async def on_progress(event_type, data):
-            await queue.put((event_type, data))
-
-        async def run():
-            try:
-                await run_scenario(pool, req.profile_name, req.question.strip(), req.corrected_sql, req.keep_feedback, on_progress)
-            except Exception as e:
-                await queue.put(("error", {"message": str(e)}))
-            finally:
-                await queue.put(None)
-
-        task = asyncio.create_task(run())
-        try:
-            while True:
-                item = await queue.get()
-                if item is None:
-                    break
-                event_type, data = item
-                yield f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
-        finally:
-            if not task.done():
-                task.cancel()
-
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    # 화면이 끊겨도 끝까지 돈다 — 프로필 속성 복원과 시나리오 피드백 삭제가 빠지면 안 된다
+    return _progress_stream(lambda on_progress: run_scenario(pool, req.profile_name, req.question.strip(), req.corrected_sql, req.keep_feedback, on_progress),
+                            label="accuracy", cancel_on_disconnect=False)
 
 
 # ── 프로필(모델) 비교 (PoC 3-C) — 정본 app/compare_profiles.py ──
 
 @router.post("/nl2sql/compare-profiles")
 async def compare_profiles_endpoint(req: CompareRequest):
-    """같은 질문을 2~3개 프로필로 순차 실행(showsql + 생성 SQL 실행) — SSE(event: start | step | done | error). 이력에 source=COMPARE."""
+    """같은 질문을 2~3개 프로필로 순차 실행(showsql + 생성 SQL 실행) — SSE(event: start · step · done · error). 이력에 source=COMPARE."""
     profiles = [p for p in dict.fromkeys(p.strip() for p in req.profiles if p and p.strip())]
     if not req.question.strip() or len(profiles) < 2:
         return JSONResponse(status_code=400, content={"success": False, "error": f"question 과 프로필 2~{MAX_PROFILES}개가 필요합니다."})
@@ -661,33 +668,7 @@ async def compare_profiles_endpoint(req: CompareRequest):
     if pool is None:
         return _db_or_503()
 
-    async def event_stream():
-        queue: asyncio.Queue = asyncio.Queue()
-
-        async def on_progress(event_type, data):
-            await queue.put((event_type, data))
-
-        async def run():
-            try:
-                await compare_profiles(pool, req.question.strip(), profiles, on_progress)
-            except Exception as e:
-                await queue.put(("error", {"message": str(e)}))
-            finally:
-                await queue.put(None)
-
-        task = asyncio.create_task(run())
-        try:
-            while True:
-                item = await queue.get()
-                if item is None:
-                    break
-                event_type, data = item
-                yield f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
-        finally:
-            if not task.done():
-                task.cancel()
-
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return _progress_stream(lambda on_progress: compare_profiles(pool, req.question.strip(), profiles, on_progress), label="compare")
 
 
 # ── 프로필 생성 도우미 (PoC 3-A) — 정본 app/profiles.py ──

@@ -19,31 +19,40 @@ export const useAiLogStore = defineStore('aiLog', () => {
   const detailLoading = ref(false)
   const loadedOnce = ref(false)
 
+  // 늦게 온 앞 조회가 뒤 조회를 덮지 않게 — 조회마다 번호
+  let listTurn = 0
+  let summaryTurn = 0
+  let detailTurn = 0
   async function load(p = page.value) {
+    const my = ++listTurn
     loading.value = true; error.value = null
     try {
       const r = await getHistory(filter.value, p, size.value)
+      if (my !== listTurn) return
       if (!r.success) throw new Error(r.error || '이력 조회 실패')
       rows.value = r.rows; total.value = r.total; page.value = r.page; sql.value = r.sql; loadedOnce.value = true
-    } catch (e) { error.value = errorMessage(e) } finally { loading.value = false }
+    } catch (e) { if (my === listTurn) error.value = errorMessage(e) } finally { if (my === listTurn) loading.value = false }
   }
   async function loadSummary(profile = '') {
+    const my = ++summaryTurn
     summaryLoading.value = true
-    try { summary.value = await getHistorySummary(profile) }
-    catch (e) { error.value = errorMessage(e) } finally { summaryLoading.value = false }
+    try { const r = await getHistorySummary(profile); if (my === summaryTurn) summary.value = r }
+    catch (e) { if (my === summaryTurn) error.value = errorMessage(e) } finally { if (my === summaryTurn) summaryLoading.value = false }
   }
   /** 「조회」 — 1쪽부터, 요약도 같이 */
   async function search() { await Promise.all([load(1), loadSummary()]) }
   function reset() { filter.value = { ...EMPTY_FILTER } }
   async function open(id: number) {
+    const my = ++detailTurn
     detailLoading.value = true; detail.value = null
     try {
       const r = await getHistoryDetail(id)
+      if (my !== detailTurn) return
       if (!r.success) throw new Error(r.error || '상세 조회 실패')
       detail.value = r
-    } catch (e) { error.value = errorMessage(e) } finally { detailLoading.value = false }
+    } catch (e) { if (my === detailTurn) error.value = errorMessage(e) } finally { if (my === detailTurn) detailLoading.value = false }
   }
-  function close() { detail.value = null }
+  function close() { detailTurn++; detail.value = null; detailLoading.value = false }
 
   return { filter, rows, total, page, size, sql, loading, error, summary, summaryLoading, detail, detailLoading, loadedOnce, load, loadSummary, search, reset, open, close }
 })

@@ -43,7 +43,7 @@ export function providerInfo(a: Record<string, string>): ProviderInfo {
   if (provider === 'oci') {
     for (const k of ['region', 'oci_compartment_id', 'oci_apiformat', 'oci_endpoint_id', 'oci_runtimetype']) if (a[k]) extra[k] = a[k]
     const host = a.provider_endpoint ? hostFromEndpoint(a.provider_endpoint) : a.region ? `inference.generativeai.${a.region}.oci.oraclecloud.com` : null
-    return { provider, label: PROVIDER_LABELS.oci, endpointHost: host, endpointNote: a.provider_endpoint ? 'provider_endpoint' : a.region ? `region ${a.region} 에서 유도 — 한국 리전엔 GenAI 가 없어 오사카 등 제공 리전을 쓴다` : 'region 이 없어 호스트를 모른다', extra }
+    return { provider, label: PROVIDER_LABELS.oci, endpointHost: host, endpointNote: a.provider_endpoint ? 'provider_endpoint' : a.region ? `region ${a.region} 에서 유도` : 'region 없음', extra }
   }
   if (provider === 'azure') { for (const k of ['azure_resource_name', 'azure_deployment_name']) if (a[k]) extra[k] = a[k] }
   if (provider === 'aws') { for (const k of ['region', 'aws_apiformat']) if (a[k]) extra[k] = a[k] }
@@ -125,6 +125,11 @@ export function exampleQuestionsFor(profile: string): string[] {
 }
 
 export interface Profile { profile_name: string }
+export interface SchemaInfo { success: boolean; tables: SchemaTable[]; queries?: string[]; notice?: string; error?: string }
+export interface AnnotationResult { success: boolean; applied_count?: number; removed_count?: number; error_count?: number; errors?: string[]; statements?: string[]; error?: string }
+export interface ConversationPrompt { PROMPT_ACTION: string | null; PROFILE_NAME: string | null; PROMPT: string | null; RESPONSE: string | null; CREATED: string | null }
+export const getConversationPrompts = (id: string) =>
+  api.get<{ success: boolean; count: number; prompts: ConversationPrompt[]; sql_executed: string; error?: string }>(`/api/conversations/${encodeURIComponent(id)}/prompts`).then((r) => r.data)
 export interface SchemaColumn { column_name: string; data_type: string; nullable?: string; annotation?: string | null }
 export interface SchemaTable { owner: string; table_name: string; columns: SchemaColumn[]; column_count: number; num_rows: number | null; annotation?: string | null; error?: string }
 
@@ -142,7 +147,7 @@ export const createConversation = (title = '') =>
   api.post<{ success: boolean; conversation_id?: string; error?: string }>('/api/conversations', { title }).then((r) => r.data)
 export const dropConversation = (id: string) => api.delete<{ success: boolean; error?: string }>(`/api/conversations/${encodeURIComponent(id)}`).then((r) => r.data)
 
-export const GREETING = '안녕하세요! Oracle Select AI 입니다. 프로필과 실행 모드를 선택하고 질문하세요.'
+export const GREETING = 'Oracle Select AI — 프로필 · 실행 모드 선택 후 질문'
 export const RESET_NOTE = '정상 답변으로 대화가 초기화되었습니다 — 다음 질문은 새 conversation 으로 시작합니다'
 /** 36자 GUID 를 화면용으로 — 앞 8자 */
 export const shortConv = (id: string | null | undefined) => (id ? `${id.slice(0, 8)}…` : '')
@@ -151,11 +156,11 @@ export const executeSql = (sql: string, profile_name: string) =>
 export const explainPlan = (sql: string) => api.post<{ success: boolean; plan?: string; sql_used?: string; error?: string }>('/api/explain-plan', { sql }).then((r) => r.data)
 export const getEnvInfo = (kind: EnvKind, profile_name: string) =>
   api.post<{ success: boolean; kind: EnvKind; result: any }>('/api/env-info', { kind, profile_name }).then((r) => r.data)
-export const getSchemaInfo = (profile_name: string) => api.post<{ success: boolean; tables: SchemaTable[]; error?: string }>('/api/schema-info', { profile_name }).then((r) => r.data)
+export const getSchemaInfo = (profile_name: string) => api.post<SchemaInfo>('/api/schema-info', { profile_name }).then((r) => r.data)
 export const applyAnnotations = (annotation_set: Record<string, Record<string, string>>) =>
-  api.post<{ success: boolean; applied_count: number; error_count: number; errors: string[]; error?: string }>('/api/apply-annotations', { annotation_set }).then((r) => r.data)
+  api.post<AnnotationResult>('/api/apply-annotations', { annotation_set }).then((r) => r.data)
 export const removeAnnotations = (table_names: string[], owner?: string) =>  // owner 생략 = 서버가 CURRENT_SCHEMA
-  api.post<{ success: boolean; removed_count: number; error_count?: number; errors?: string[]; error?: string }>('/api/remove-annotations', { table_names, owner }).then((r) => r.data)
+  api.post<AnnotationResult>('/api/remove-annotations', { table_names, owner }).then((r) => r.data)
 
 // ── 저장 질문 프리셋 (PoC 1-D) — 정본 app/presets.py ──
 export interface Preset { ID: number; PROFILE_NAME: string | null; TITLE: string; QUESTION: string; ACTION: Action | null; SORT_ORDER: number; CREATED_AT: string }
@@ -173,7 +178,7 @@ export interface FeedbackInfo { id: number; type: FeedbackType; content: string;
 export interface FeedbackStatus { success: boolean; profile_name: string; embedding_model: string | null; index_name: string | null; index_status: string | null; index_rows: number | null; app_rows: number; ready: boolean; error?: string }
 export const getFeedbackStatus = (profile: string) => api.get<FeedbackStatus>('/api/nl2sql/feedback/status', { params: { profile } }).then((r) => r.data)
 export const submitFeedback = (b: { log_id: number; feedback_type: FeedbackType; feedback_content: string; corrected_sql: string; source: 'INLINE' | 'HISTORY' }) =>
-  api.post<{ success: boolean; feedback_id?: number; replaced?: boolean; elapsed_ms?: number; statement?: string; error?: string }>('/api/nl2sql/feedback', b).then((r) => r.data)
+  api.post<{ success: boolean; feedback_id?: number; replaced?: boolean; elapsed_ms?: number; statement?: string; error?: string; call?: string }>('/api/nl2sql/feedback', b).then((r) => r.data)
 export const deleteFeedback = (id: number) => api.delete<{ success: boolean; error?: string }>(`/api/nl2sql/feedback/${id}`).then((r) => r.data)
 
 // ── 프로필 생성 도우미 (PoC 3-A) — 정본 app/profiles.py ──

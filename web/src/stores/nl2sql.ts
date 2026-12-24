@@ -4,7 +4,7 @@ import { errorMessage } from '@/lib/api'
 import { annotationSetFor } from '@/lib/annotations'
 import {
   ACTION_BUTTONS, LOADING_TEXT, ask, applyAnnotations, executeSql, exampleQuestionsFor, explainPlan, getProfiles, getSchemaInfo,
-  removeAnnotations, getEnvInfo, aclHostMatches, providerInfo, credentialKind, ENV_TEST_PROMPT, createConversation, GREETING,
+  removeAnnotations, type AnnotationResult, getEnvInfo, aclHostMatches, providerInfo, credentialKind, ENV_TEST_PROMPT, createConversation, GREETING,
   getPresets, createPreset, updatePreset, deletePreset, presetPatternFor, getFeedbackStatus, type FeedbackInfo, type FeedbackStatus, type Preset, type PresetInput, type Action, type FollowAction, type Profile, type SchemaTable,
 } from '@/lib/nl2sql'
 import { fromColumnsData, type Rows } from '@/lib/normalize'
@@ -59,6 +59,7 @@ export interface Nl2sqlMessage extends ChatMessage {
   compare?: CompareState
 }
 
+const SSE_CUT = '완료 신호 없이 연결이 끝났습니다.'
 const now = () => new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
 
 /**
@@ -79,6 +80,11 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
   const sqlRunning = ref(false)
   const schema = ref<SchemaTable[] | null>(null)
   const schemaLoading = ref(false)
+  const schemaError = ref<string | null>(null)
+  const schemaNotice = ref<string | null>(null)
+  const schemaQueries = ref<string[]>([])
+  /** 마지막 Annotation 적용 · 제거 — 실행한 DDL 과 실패 건 */
+  const annoResult = ref<{ kind: 'apply' | 'remove'; profile: string; statements: string[]; errors: string[] } | null>(null)
   const expanded = ref<Record<string, boolean>>({})
   const annoBusy = ref<'' | 'apply' | 'remove'>('')
   const lastError = ref<string | null>(null)
@@ -89,27 +95,28 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
   const resetOnSuccess = ref(false)    // 정상답변시 대화초기화
   const conversationId = ref('')
   const convTurns = ref(0)
+  const convProfile = ref('')          // 대화를 만든 프로필 — 다른 프로필로 바꾸면 새 대화
   const CONV_KEY = 'db26ai.nl2sql.conv'
-  function saveConv() { try { localStorage.setItem(CONV_KEY, JSON.stringify({ multiTurn: multiTurn.value, chain: chain.value, resetOnSuccess: resetOnSuccess.value, conversationId: conversationId.value, convTurns: convTurns.value })) } catch { /* noop */ } }
+  function saveConv() { try { localStorage.setItem(CONV_KEY, JSON.stringify({ multiTurn: multiTurn.value, chain: chain.value, resetOnSuccess: resetOnSuccess.value, conversationId: conversationId.value, convTurns: convTurns.value, convProfile: convProfile.value })) } catch { /* noop */ } }
   function loadConv() {
     try { const raw = localStorage.getItem(CONV_KEY); if (!raw) return; const v = JSON.parse(raw)
-      multiTurn.value = v.multiTurn ?? true; chain.value = v.chain ?? true; resetOnSuccess.value = v.resetOnSuccess ?? false; conversationId.value = v.conversationId ?? ''; convTurns.value = v.convTurns ?? 0 } catch { /* noop */ }
+      multiTurn.value = v.multiTurn ?? true; chain.value = v.chain ?? true; resetOnSuccess.value = v.resetOnSuccess ?? false; conversationId.value = v.conversationId ?? ''; convTurns.value = v.convTurns ?? 0; convProfile.value = v.convProfile ?? '' } catch { /* noop */ }
   }
   loadConv()
-  watch([multiTurn, chain, resetOnSuccess, conversationId, convTurns], saveConv)
+  watch([multiTurn, chain, resetOnSuccess, conversationId, convTurns, convProfile], saveConv)
   /** 대화가 없으면 발급받는다 (DBMS_CLOUD_AI.CREATE_CONVERSATION). 실패하면 빈 문자열 — 질문은 대화 없이 나간다 */
   async function ensureConversation(): Promise<string> {
     if (conversationId.value) return conversationId.value
     try {
       const r = await createConversation(`db26ai-demo · ${profile.value}`)
-      if (r.success && r.conversation_id) { conversationId.value = r.conversation_id; convTurns.value = 0; return r.conversation_id }
+      if (r.success && r.conversation_id) { conversationId.value = r.conversation_id; convProfile.value = profile.value; convTurns.value = 0; return r.conversation_id }
       system.toast(`대화를 만들지 못했습니다: ${r.error || ''} — 이번 질문은 대화 없이 보냅니다`, 'warn')
     } catch (e) { system.toast(`대화를 만들지 못했습니다: ${errorMessage(e)}`, 'warn') }
     return ''
   }
   /** 「새 대화」 — ID 만 버린다. DROP 은 하지 않는다(이력 뷰 USER_CLOUD_AI_CONVERSATION_PROMPTS 에 남기려고; retention_days 7 로 DB 가 정리) */
   function newConversation(silent = false) {
-    conversationId.value = ''; convTurns.value = 0
+    conversationId.value = ''; convTurns.value = 0; convProfile.value = ''
     if (!silent) system.toast('새 대화 — 다음 질문은 새 conversation 으로 시작합니다', 'success')
   }
   /** 프로필을 만들거나 지운 뒤 목록을 다시 읽고 선택한다 (3-A) */
@@ -126,11 +133,14 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
   const presets = ref<Preset[]>([])
   const presetsLoadedFor = ref('')
   const presetBusy = ref(false)
+  let presetTurn = 0
   const examples = computed(() => (presets.value.length ? presets.value.map((p) => p.QUESTION) : exampleQuestionsFor(profile.value)))
   async function loadPresets(force = false) {
     if (!profile.value || (!force && presetsLoadedFor.value === profile.value)) return
-    try { const r = await getPresets(profile.value); presets.value = r.presets ?? []; presetsLoadedFor.value = profile.value }
-    catch (e) { presets.value = []; system.toast(`프리셋을 못 읽어 내장 예시로 대신합니다: ${errorMessage(e)}`, 'warn') }
+    const my = ++presetTurn
+    const name = profile.value
+    try { const r = await getPresets(name); if (my !== presetTurn) return; presets.value = r.presets ?? []; presetsLoadedFor.value = name }
+    catch (e) { if (my !== presetTurn) return; presets.value = []; system.toast(`프리셋을 못 읽어 내장 예시로 대신합니다: ${errorMessage(e)}`, 'warn') }
   }
   async function savePreset(input: Omit<PresetInput, 'profile_name'> & { profile_name?: string | null }, id?: number): Promise<boolean> {
     presetBusy.value = true
@@ -159,7 +169,13 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
   const envLoadedFor = ref('')
   const envTest = ref<{ busy: boolean; response: string | null; elapsedMs: number | null; error: string | null }>({ busy: false, response: null, elapsedMs: null, error: null })
   const feedbackStatus = ref<FeedbackStatus | null>(null)   // 1-B: embedding_model · _FEEDBACK_VECINDEX · 건수
-  async function loadFeedbackStatus() { if (!profile.value) return; try { feedbackStatus.value = await getFeedbackStatus(profile.value) } catch (e) { feedbackStatus.value = null; lastError.value = errorMessage(e) } }
+  let statusTurn = 0
+  async function loadFeedbackStatus() {
+    if (!profile.value) return
+    const my = ++statusTurn
+    try { const r = await getFeedbackStatus(profile.value); if (my === statusTurn) feedbackStatus.value = r }
+    catch (e) { if (my === statusTurn) { feedbackStatus.value = null; lastError.value = errorMessage(e) } }
+  }
 
   const profileAttrs = computed<Record<string, string>>(() => {
     const out: Record<string, string> = {}
@@ -197,30 +213,37 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
     return n
   })
 
+  let envTurn = 0
   async function loadEnv(force = false) {
     if (!profile.value) return
     if (!force && envLoadedFor.value === profile.value) return
+    const my = ++envTurn
+    const name = profile.value
     envLoading.value = true
     try {
-      const [p, c, a] = await Promise.all([getEnvInfo('profile', profile.value), getEnvInfo('credential', profile.value), getEnvInfo('acl', profile.value)])
+      const [p, c, a] = await Promise.all([getEnvInfo('profile', name), getEnvInfo('credential', name), getEnvInfo('acl', name)])
+      if (my !== envTurn) return
       env.value = { profile: p.result ?? null, credential: c.result ?? null, acl: a.result ?? null }
-      envLoadedFor.value = profile.value
+      envLoadedFor.value = name
       void loadFeedbackStatus()
       const err = [p, c, a].map((r) => r.result?.error).find(Boolean)
       if (err) lastError.value = err
-    } catch (e) { lastError.value = errorMessage(e) }
-    finally { envLoading.value = false }
+    } catch (e) { if (my === envTurn) lastError.value = errorMessage(e) }
+    finally { if (my === envTurn) envLoading.value = false }
   }
 
   /** 세 카드가 전부 ✓ 여도 키가 만료됐으면 실패한다 — 그걸 이 자리에서 드러내는 것이 목적. chat 이라 테이블은 안 읽는다. */
   async function testCall() {
     if (envTest.value.busy || !profile.value) return
     envTest.value = { busy: true, response: null, elapsedMs: null, error: null }
+    const name = profile.value
     try {
-      const r = await ask(ENV_TEST_PROMPT, 'chat', profile.value)
+      const r = await ask(ENV_TEST_PROMPT, 'chat', name)
+      if (name !== profile.value) return   // 그 사이 프로필이 바뀌면 옛 프로필의 결과는 버린다
       if (r.success) envTest.value = { busy: false, response: typeof r.result === 'string' ? r.result : JSON.stringify(r.result), elapsedMs: r.elapsed_ms ?? null, error: null }
       else envTest.value = { busy: false, response: null, elapsedMs: r.elapsed_ms ?? null, error: r.error || '알 수 없는 오류가 발생했습니다.' }
     } catch (e: any) {
+      if (name !== profile.value) return
       envTest.value = { busy: false, response: null, elapsedMs: null, error: e?.code === 'ECONNABORTED' ? '요청 시간이 초과되었습니다 (120초).' : errorMessage(e) }
     }
   }
@@ -266,18 +289,25 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
     if (!name || !known(name)) return
     const changed = profile.value !== '' && profile.value !== name
     if (name === profile.value && envLoadedFor.value === name) return
+    if (conversationId.value && (changed || (convProfile.value && convProfile.value !== name))) newConversation(true)
     profile.value = name
+    annoResult.value = null
     envTest.value = { busy: false, response: null, elapsedMs: null, error: null }
     lastError.value = null
-    if (changed) system.toast(`프로필 선택: ${name}`, 'success')
+    if (changed) system.toast(`프로필 선택 — ${name}`, 'success')
     await Promise.all([loadEnv(true), loadSchema(), loadPresets(true)])
   }
 
+  let schemaTurn = 0
   async function loadSchema() {
-    schemaLoading.value = true; schema.value = null; expanded.value = {}
-    try { const r = await getSchemaInfo(profile.value); schema.value = r.tables ?? [] }
-    catch (e) { schema.value = []; lastError.value = errorMessage(e) }
-    finally { schemaLoading.value = false }
+    const my = ++schemaTurn
+    schemaLoading.value = true; schema.value = null; expanded.value = {}; schemaError.value = null; schemaNotice.value = null
+    try {
+      const r = await getSchemaInfo(profile.value)
+      if (my !== schemaTurn) return
+      schema.value = r.tables ?? []; schemaNotice.value = r.notice ?? null; schemaQueries.value = r.queries ?? []
+    } catch (e) { if (my === schemaTurn) schemaError.value = errorMessage(e) }
+    finally { if (my === schemaTurn) schemaLoading.value = false }
   }
   function toggleTable(name: string) { expanded.value[name] = !expanded.value[name] }
 
@@ -383,8 +413,10 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
     const t0 = Date.now()
     const timer = window.setInterval(() => { msg.actionLoadingText = `${base}… (${Math.round((Date.now() - t0) / 1000)}초)` }, 1000)
     try {
-      const r = await ask(msg.prompt ?? '', act, msg.profileName ?? profile.value)
-      if (r.success) { msg.cached![act] = r.result; processResult(msg, act, r.result); msg.action = act; if (r.elapsed_ms) msg.elapsedMs = r.elapsed_ms }
+      // 멀티턴 답변의 후속 단추는 같은 대화에서 묻는다 — 빠지면 앞 질문 없이 다시 생성한다
+      const cid = msg.multiTurn && msg.conversationId ? msg.conversationId : ''
+      const r = await ask(msg.prompt ?? '', act, msg.profileName ?? profile.value, cid)
+      if (r.success) { if (cid && cid === conversationId.value) convTurns.value++; msg.cached![act] = r.result; processResult(msg, act, r.result); msg.action = act; if (r.elapsed_ms) msg.elapsedMs = r.elapsed_ms }
       else system.toast(r.error || '오류가 발생했습니다.', 'error')
     } catch (e) { system.toast(errorMessage(e), 'error') }
     finally { window.clearInterval(timer); msg.actionLoading = false; msg.actionLoadingText = '' }
@@ -394,22 +426,31 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
   async function annotate(kind: 'apply' | 'remove') {
     const info = annotationSetFor(profile.value)
     if (!info) { system.toast('현재 프로필에 해당하는 Annotation 세트가 없습니다.', 'warn'); return }
+    const name = profile.value
+    const keep = (r: AnnotationResult | undefined) => {
+      if (name === profile.value) annoResult.value = { kind, profile: name, statements: r?.statements ?? [], errors: r?.errors ?? (r?.error ? [r.error] : []) }
+    }
+    const label = kind === 'apply' ? '적용' : '제거'
     annoBusy.value = kind
+    annoResult.value = null
     try {
+      let r: AnnotationResult
       if (kind === 'apply') {
         const set: Record<string, Record<string, string>> = {}
         for (const [tbl, cols] of Object.entries(info.tables)) set[tbl] = { ...cols }
-        const r = await applyAnnotations(set)
-        if (r.success && r.applied_count > 0) system.toast(`Annotation 적용 완료 (${r.applied_count}건${r.error_count ? `, 실패 ${r.error_count}건` : ''})`, 'success')
-        else system.toast('Annotation 적용 실패: ' + (r.error || r.errors?.[0] || '적용된 항목 없음'), 'error')
-      } else {
-        const r = await removeAnnotations(Object.keys(info.tables))
-        if (r.success && r.removed_count > 0) system.toast(`Annotation 제거 완료 (${r.removed_count}건${r.error_count ? `, 실패 ${r.error_count}건` : ''})`, r.error_count ? 'warn' : 'success')
-        else if (r.success) system.toast('제거할 Annotation 이 없습니다.', 'warn')
-        else system.toast('Annotation 제거 실패: ' + (r.error || r.errors?.[0] || ''), 'error')
-      }
-      await loadSchema()
-    } catch (e) { system.toast(errorMessage(e), 'error') } finally { annoBusy.value = '' }
+        r = await applyAnnotations(set)
+      } else r = await removeAnnotations(Object.keys(info.tables))
+      keep(r)
+      const n = (kind === 'apply' ? r.applied_count : r.removed_count) ?? 0
+      if (n > 0) system.toast(`Annotation ${label} 완료 (${n}건${r.error_count ? `, 실패 ${r.error_count}건` : ''})`, r.error_count ? 'warn' : 'success')
+      else system.toast(`${label}한 Annotation 이 없습니다.`, 'warn')
+    } catch (e) {
+      keep((e as { response?: { data?: AnnotationResult } }).response?.data ?? { success: false, error: errorMessage(e) })
+      system.toast(`Annotation ${label} 실패 — ${errorMessage(e)}`, 'error')
+    } finally {
+      annoBusy.value = ''
+      if (name === profile.value) await loadSchema()
+    }
   }
 
   const scenarioRunning = ref(false)
@@ -431,6 +472,7 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
         else if (type === 'error') sc.error = data?.message || '시나리오 오류'
       })
       msg.elapsedMs = Date.now() - t0
+      if (!sc.done && !sc.error) sc.error = SSE_CUT
     } catch (e) { sc.error = errorMessage(e) } finally { scenarioRunning.value = false }
   }
 
@@ -455,6 +497,7 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
         else if (type === 'error') cp.error = data?.message || '비교 오류'
       })
       msg.elapsedMs = Date.now() - t0
+      if (!cp.done && !cp.error) cp.error = SSE_CUT
     } catch (e) { cp.error = errorMessage(e) } finally { compareRunning.value = false }
   }
 
@@ -462,6 +505,7 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
 
   return {
     profiles, profile, profilesLoaded, action, messages, input, sqlInput, sending, sqlRunning, schema, schemaLoading, expanded, annoBusy, lastError,
+    schemaError, schemaNotice, schemaQueries, annoResult,
     examples, profileOptions, hasAnnotationSet, asked,
     env, envLoading, envTest, feedbackStatus, loadFeedbackStatus, profileAttrs, provider, credKind, reloadProfiles, objectList, endpointHost, credentialName, credentialRow, credOk, aclAll, aclForHost, aclPrivs, aclRequired, aclOk, annotationCount,
     multiTurn, chain, resetOnSuccess, conversationId, convTurns, ensureConversation, newConversation,

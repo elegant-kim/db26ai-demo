@@ -13,6 +13,7 @@ import ResultTable from '@/components/demo/ResultTable.vue'
 import Segmented from '@/components/demo/Segmented.vue'
 import FeedbackBox from '@/components/demo/FeedbackBox.vue'
 import AccuracyScenario from './AccuracyScenario.vue'
+import ErrorBox from '@/components/demo/ErrorBox.vue'
 import ProfileCompare from './ProfileCompare.vue'
 import { renderMarkdown } from '@/lib/markdown'
 import { fmtMs, isNumeric } from '@/lib/format'
@@ -28,6 +29,8 @@ const isPrompt = computed(() => props.msg.action === 'showprompt')
 /** 접기(결정 ⑥): 다른 액션으로 이미 받아 둔 SQL·프롬프트는 버튼을 다시 누르지 않아도 접힌 채로 붙어 있다 */
 const foldedSql = computed(() => (props.msg.action !== 'showsql' && props.msg.action !== 'explainplan' ? (props.msg.cached?.showsql as string | undefined) ?? null : null))
 const foldedPrompt = computed(() => (props.msg.action !== 'showprompt' ? (props.msg.cached?.showprompt as string | undefined) ?? null : null))
+/** runsql 답변에 뒤이어 받은 SQL 은 새로 생성한 것이다 — 실행에 쓰인 SQL 과 다를 수 있다 */
+const sqlBadge = computed(() => (props.msg.cached?.runsql !== undefined ? '다시 생성 — 실행한 SQL 과 다를 수 있음' : 'Select AI'))
 const isGreeting = computed(() => props.msg.action === 'greeting')
 const hasMeta = computed(() => !isGreeting.value && !props.msg.loading && (props.msg.conversationId !== undefined || props.msg.model || props.msg.logId))
 async function copyConv() { const id = props.msg.conversationId; if (!id) return; try { await navigator.clipboard.writeText(id); system.toast('conversation_id 복사', 'success') } catch { system.toast(id, 'info') } }
@@ -52,7 +55,7 @@ const chart = computed(() => {
       <AccuracyScenario v-else-if="msg.action === 'scenario' && msg.scenario" :sc="msg.scenario" />
       <ProfileCompare v-else-if="msg.action === 'compare' && msg.compare" :cp="msg.compare" />
       <template v-else>
-        <div v-if="msg.errorText" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);"><strong>오류:</strong> <span class="font-mono text-xs break-all">{{ msg.errorText }}</span></div>
+        <ErrorBox :message="msg.errorText" title="오류" mono />
 
         <!-- SQL 직접 실행 -->
         <template v-if="msg.sqlResult">
@@ -60,9 +63,9 @@ const chart = computed(() => {
           <ResultTable v-if="!msg.aiDirect" :rows="msg.sqlResult" dense />
         </template>
 
-        <SqlBlock v-if="msg.sql && !foldedSql" :code="msg.sql" label="생성된 SQL" badge="Select AI" line-numbers />
+        <SqlBlock v-if="msg.sql && !foldedSql" :code="msg.sql" label="생성된 SQL" :badge="sqlBadge" line-numbers />
         <template v-if="msg.table">
-          <ResultTable :rows="msg.table" dense empty-text="결과 행이 없습니다." />
+          <ResultTable :rows="msg.table" dense empty-text="결과 0건" />
           <div v-if="msg.showChart && chart" class="rounded-md p-3" style="background: var(--bg-surface); border: 1px solid var(--border-default);">
             <div class="flex items-center justify-between gap-2 mb-2">
               <span class="text-xs font-medium" style="color: var(--text-secondary);">{{ chart.valueCol }}</span>
@@ -79,12 +82,12 @@ const chart = computed(() => {
         <SqlBlock v-if="msg.explainPlan" :code="msg.explainPlan" lang="text" label="Execution Plan (DBMS_XPLAN)" max-height="420px" />
 
         <!-- 접기 — 이미 받아 둔 SQL / 프롬프트 (버튼은 그대로, 결정 ⑥) -->
-        <details v-if="foldedSql" class="fold"><summary class="text-xs cursor-pointer select-none" style="color: var(--text-secondary);">생성 SQL 보기</summary><SqlBlock :code="foldedSql" label="생성된 SQL" badge="Select AI" line-numbers class="mt-2" /></details>
+        <details v-if="foldedSql" class="fold"><summary class="text-xs cursor-pointer select-none" style="color: var(--text-secondary);">생성 SQL 보기</summary><SqlBlock :code="foldedSql" label="생성된 SQL" :badge="sqlBadge" line-numbers class="mt-2" /></details>
         <details v-if="foldedPrompt" class="fold"><summary class="text-xs cursor-pointer select-none" style="color: var(--text-secondary);">프롬프트 보기</summary><SqlBlock :code="foldedPrompt" lang="text" label="LLM 프롬프트" max-height="360px" class="mt-2" /></details>
 
         <div class="flex flex-wrap items-center gap-1.5">
           <Badge v-if="msg.elapsedMs" tone="code">{{ fmtMs(msg.elapsedMs) }}</Badge>
-          <template v-if="!msg.errorText && msg.action !== 'profile' && msg.action !== 'rawsql'">
+          <template v-if="!msg.errorText && msg.action !== 'rawsql'">
             <Button v-for="b in s.buttonsFor(msg)" :key="b.action" size="sm" :variant="msg.cached?.[b.action] !== undefined || (b.action === 'chart' && msg.showChart) ? 'primary' : 'secondary'"
               :disabled="msg.actionLoading" @click="s.runAction(msg, b.action)">{{ b.label }}</Button>
           </template>
@@ -95,7 +98,6 @@ const chart = computed(() => {
         <div v-if="hasMeta" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style="color: var(--text-muted);">
           <button v-if="msg.conversationId" type="button" class="inline-flex items-center gap-1 font-mono" :title="`conversation_id ${msg.conversationId} — 클릭하면 복사`" @click="copyConv"><Copy :size="10" :stroke-width="1.75" />{{ shortConv(msg.conversationId) }}</button>
           <span v-else>conversation 없음</span>
-          <span>·</span><span v-if="msg.elapsedMs">elapsed {{ msg.elapsedMs.toLocaleString() }} ms</span><span v-else>elapsed —</span>
           <span>·</span><span>액션 <span class="font-mono">{{ msg.action }}</span></span>
           <span>·</span><span>프로필 {{ msg.profileName || s.profile }}</span>
           <span v-if="msg.model">·</span><span v-if="msg.model">모델 {{ msg.model }}</span>
@@ -104,7 +106,7 @@ const chart = computed(() => {
         </div>
         <div v-if="msg.resetNote" class="text-[11px] px-2.5 py-1.5 rounded-md" style="background: var(--accent-info-soft); color: var(--text-secondary);">{{ RESET_NOTE }}</div>
         <!-- 인라인 피드백 (1-B) — 이력 id 가 있는 성공 답변에만. DBMS_CLOUD_AI.FEEDBACK 은 프로필 벡터 인덱스에 들어가 유사 질문의 프롬프트에 주입된다 -->
-        <FeedbackBox v-if="msg.logId && !msg.errorText && !isGreeting" :log-id="msg.logId" :existing="msg.feedback ?? null" source="INLINE" @saved="(f) => (msg.feedback = f)" @deleted="msg.feedback = null" />
+        <FeedbackBox v-if="msg.logId && !msg.errorText && !isGreeting" :log-id="msg.logId" :existing="msg.feedback ?? null" source="INLINE" show-call @saved="(f) => (msg.feedback = f)" @deleted="msg.feedback = null" />
       </template>
     </div>
   </div>

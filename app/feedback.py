@@ -17,6 +17,7 @@ import time
 
 from app.ai_log import _rows
 from app.select_ai import _lob_to_str
+from app.sqlsafe import literal
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,17 @@ async def _ensure_mapped(cur, statement: str) -> str:
     return row[0] if row else ""
 
 
+def feedback_call_text(profile: str, statement: str, feedback_type: str, corrected_sql: str = "", content: str = "") -> str:
+    """등록 때 실행하는 DBMS_CLOUD_AI.FEEDBACK 호출문 — 화면에 보이는 용도(실행은 bind 로 한다)."""
+    args = [f"profile_name     => '{literal(profile)}'", f"sql_text         => '{literal(statement)}'", f"feedback_type    => '{literal(feedback_type)}'"]
+    if corrected_sql:
+        args.append(f"response         => '{literal(corrected_sql)}'")
+    if content:
+        args.append(f"feedback_content => '{literal(content)}'")
+    args.append("operation        => 'add'")
+    return "BEGIN\n  DBMS_CLOUD_AI.FEEDBACK(\n    " + ",\n    ".join(args) + ");\nEND;"
+
+
 async def submit_feedback(pool, log_id: int, feedback_type: str, feedback_content: str = "", corrected_sql: str = "",
                           source: str = "INLINE") -> dict:
     """한 트랜잭션: (기존 피드백 있으면 Oracle delete + 앱 행 삭제) → SELECT AI 문장 확보 → FEEDBACK add → AI_FEEDBACK_LOG INSERT.
@@ -117,6 +129,7 @@ async def submit_feedback(pool, log_id: int, feedback_type: str, feedback_conten
                 await conn.rollback()
                 raise
     return {"feedback_id": fid, "log_id": int(log_id), "profile_name": profile, "feedback_type": feedback_type, "statement": statement,
+            "call": feedback_call_text(profile, statement, feedback_type, corrected_sql, feedback_content),
             "sql_id": sql_id, "replaced": bool(had), "elapsed_ms": int((time.time() - t0) * 1000)}
 
 
@@ -148,6 +161,11 @@ async def list_feedback(pool, profile_name: str = "", limit: int = 200) -> list[
             where = "WHERE profile_name = :p" if profile_name else ""
             binds = {"p": profile_name} if profile_name else {}
             await cur.execute(f"""SELECT id, log_id, profile_name, feedback_type, DBMS_LOB.SUBSTR(question, 300, 1) AS question, feedback_content,
-                                         CASE WHEN corrected_sql IS NOT NULL THEN 1 ELSE 0 END AS has_corrected, source, created_at, updated_at
+                                         CASE WHEN corrected_sql IS NOT NULL THEN 1 ELSE 0 END AS has_corrected, source, created_at, updated_at,
+                                         question AS full_question, corrected_sql
                                   FROM ai_feedback_log {where} ORDER BY id DESC FETCH FIRST {int(limit)} ROWS ONLY""", binds)
-            return await _rows(cur)
+            rows = await _rows(cur)
+    for r in rows:
+        r["CALL"] = feedback_call_text(r.get("PROFILE_NAME") or "", statement_for(r.pop("FULL_QUESTION", None) or ""),
+                                       r.get("FEEDBACK_TYPE") or "", r.pop("CORRECTED_SQL", None) or "", r.get("FEEDBACK_CONTENT") or "")
+    return rows

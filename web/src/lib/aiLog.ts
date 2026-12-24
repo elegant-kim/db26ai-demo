@@ -16,7 +16,7 @@ export interface LogPage { success: boolean; rows: LogRow[]; total: number; page
 export interface LogSummary {
   success: boolean; total: number; succeeded: number; failed: number; success_rate: number | null; avg_ms: number | null; max_ms: number | null
   feedback_logs: number; positive: number; negative: number; feedback_rate: number | null; first_at: string | null; last_at: string | null
-  by_profile: { PROFILE_NAME: string | null; MODEL: string | null; N: number; SUCCEEDED: number; AVG_MS: number | null; MAX_MS: number | null }[]
+  by_profile: { PROFILE_NAME: string | null; MODEL: string | null; N: number; SUCCEEDED: number; AVG_MS: number | null; MAX_MS: number | null; DELETED?: boolean }[]
   by_action: { ACTION: string | null; N: number; AVG_MS: number | null }[]
 }
 

@@ -5,12 +5,15 @@
 """
 from __future__ import annotations
 
+import logging
 import time
 
 from app.accuracy import _solve
+from app.redact import redact
 from app.select_ai import get_profile_attributes
 
 MAX_PROFILES = 3
+logger = logging.getLogger(__name__)
 
 
 async def compare_profiles(pool, question: str, profiles: list[str], on_progress) -> dict:
@@ -21,7 +24,10 @@ async def compare_profiles(pool, question: str, profiles: list[str], on_progress
         try:
             a = await get_profile_attributes(pool, p)
             attrs = {r.get("ATTRIBUTE_NAME"): r.get("ATTRIBUTE_VALUE") for r in (a.get("data") or [])}   # get_profile_attributes → {data: [{PROFILE_NAME, ATTRIBUTE_NAME, ATTRIBUTE_VALUE}]}
-        except Exception:
+            if a.get("error"):
+                logger.warning("[compare] 프로필 속성 조회 실패 %s: %s", p, redact(a["error"]))
+        except Exception as e:
+            logger.warning("[compare] 프로필 속성 조회 실패 %s: %s", p, redact(str(e)))
             attrs = {}
         metas.append({"profile": p, "model": attrs.get("model"), "provider": attrs.get("provider"), "object_list": attrs.get("object_list")})
     await on_progress("start", {"question": question, "profiles": metas})

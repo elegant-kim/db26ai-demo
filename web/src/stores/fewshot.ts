@@ -60,7 +60,9 @@ export const useFewshotStore = defineStore('fewshot', () => {
         else if (type === 'done') summary.value = data as RegisterSummary
         else if (type === 'error') error.value = data?.message || '등록 중 오류'
       }, abort.signal)
-      if (summary.value) system.toast(`등록 ${summary.value.ok}건 · 실패 ${summary.value.failed}건`, summary.value.failed ? 'warn' : 'success')
+      const done = summary.value as RegisterSummary | null   // 콜백에서 채운 값 — 타입 검사는 위의 null 대입만 본다
+      if (done) system.toast(`등록 ${done.ok}건 · 실패 ${done.failed}건`, done.failed ? 'warn' : 'success')
+      else if (!error.value) error.value = '완료 신호 없이 연결이 끝났습니다.'
       await loadFeedback(profile)
     } catch (e) { error.value = errorMessage(e) }
     finally { registering.value = false; if (timer) { window.clearInterval(timer); timer = null }; abort = null }
@@ -82,11 +84,14 @@ export const useFewshotStore = defineStore('fewshot', () => {
   const feedback = ref<FeedbackRow[]>([])
   const feedbackLoading = ref(false)
   const feedbackFor = ref('')
+  let listTurn = 0
   async function loadFeedback(profile: string) {
     if (!profile) return
+    const my = ++listTurn
+    if (profile !== feedbackFor.value) feedback.value = []
     feedbackLoading.value = true
-    try { const r = await listFeedback(profile); feedback.value = r.feedback ?? []; feedbackFor.value = profile }
-    catch (e) { error.value = errorMessage(e) } finally { feedbackLoading.value = false }
+    try { const r = await listFeedback(profile); if (my === listTurn) { feedback.value = r.feedback ?? []; feedbackFor.value = profile } }
+    catch (e) { if (my === listTurn) error.value = errorMessage(e) } finally { if (my === listTurn) feedbackLoading.value = false }
   }
   async function remove(id: number, profile: string) {
     try { const r = await deleteFeedback(id); if (!r.success) throw new Error(r.error); system.toast('삭제했습니다', 'success'); await loadFeedback(profile) }

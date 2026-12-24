@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { MessageSquareText, Settings2, Table2, History, ThumbsUp, type LucideIcon } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
+import RecentQueriesPanel from '@/components/demo/RecentQueriesPanel.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { useNl2sqlStore } from '@/stores/nl2sql'
@@ -25,7 +26,7 @@ const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'fewshot', label: '피드백 · Few-shot', icon: ThumbsUp },   // 2026-10-01: 이력보다 앞
   { id: 'history', label: '이력', icon: History },
 ]
-const { sub, set } = useSubTab<TabId>(['env', 'ask', 'schema', 'history', 'fewshot'], 'env')
+const { sub, set } = useSubTab<TabId>(['env', 'ask', 'schema', 'history', 'fewshot'], 'env', 'sub', '/nl2sql')
 const s = useNl2sqlStore()
 const route = useRoute()
 onMounted(() => { void s.init(route.query.profile) })
@@ -33,8 +34,9 @@ onMounted(() => { void s.init(route.query.profile) })
 
 <template>
   <div class="flex flex-col gap-5">
-    <PageHeader menu="nl2sql" desc="먼저 「환경」에서 프로필 · 크리덴셜 · 네트워크 ACL 이 맞아 있는지 보고, 「질문」에서 같은 질문을 7가지 모드로 풀어 봅니다.">
+    <PageHeader menu="nl2sql" desc="DBMS_CLOUD_AI — 자연어에서 SQL 생성 · 실행">
       <template #actions>
+        <RecentQueriesPanel endpoint="/api/nl2sql/recent-queries" hint="V$SQL — DBMS_CLOUD_AI · SELECT AI 최근 10건" />
         <span class="text-xs" style="color: var(--text-muted);">AI 프로필</span>
         <div class="w-[260px]"><SearchableSelect :model-value="s.profile" :options="s.profileOptions" placeholder="AI 프로필" :searchable="false" @update:model-value="(v: string) => s.selectProfile(v)" /></div>
       </template>

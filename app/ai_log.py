@@ -112,6 +112,15 @@ async def get_query_log(pool, log_id: int) -> dict | None:
     return {**rows[0], "feedback": feedback}
 
 
+def mark_deleted_profiles(by_profile: list[dict], existing: list[str]) -> list[dict]:
+    """프로필별 요약에 DELETED 를 단다 — 지금 없는 프로필의 이력(행은 지우지 않는다, 화면에서 따로 묶는다)."""
+    names = {(n or "").upper() for n in existing}
+    for row in by_profile:
+        name = row.get("PROFILE_NAME")
+        row["DELETED"] = bool(name) and str(name).upper() not in names
+    return by_profile
+
+
 async def query_log_summary(pool, profile: str = "") -> dict:
     """상단 요약 카드 + 프로필(모델)별 평균 elapsed (3-C 의 절반). 프로필을 주면 그 프로필만."""
     where = " WHERE l.profile_name = :profile" if profile else ""
@@ -138,6 +147,9 @@ async def query_log_summary(pool, profile: str = "") -> dict:
             await cur.execute(f"""SELECT l.action, COUNT(*) n, ROUND(AVG(CASE WHEN l.status = 'SUCCEEDED' THEN l.elapsed_ms END)) avg_ms
                                   FROM ai_query_log l{where} GROUP BY l.action ORDER BY n DESC""", binds)
             by_action = await _rows(cur)
+            await cur.execute("SELECT profile_name FROM user_cloud_ai_profiles")
+            existing = [row[0] for row in await cur.fetchall()]
+    mark_deleted_profiles(by_profile, existing)
     total = int(s["TOTAL"] or 0)
     succeeded = int(s["SUCCEEDED"] or 0)
     return {

@@ -13,7 +13,7 @@ import logging
 import time
 import uuid
 
-from app.feedback import _ensure_mapped, statement_for
+from app.feedback import _ensure_mapped, feedback_call_text, statement_for
 from app.redact import redact
 from app.select_ai import _insert_query_log, profile_model
 
@@ -143,7 +143,7 @@ async def register_rows(pool, profile_name: str, rows: list[dict], on_progress) 
                     v = out.getvalue()
                     fid = int(v[0] if isinstance(v, list) else v)
                     ok += 1
-                    res.update({"ok": True, "feedback_id": fid, "elapsed_ms": int((time.time() - t0) * 1000), "generate_ms": gen_ms})
+                    res.update({"ok": True, "call": feedback_call_text(profile_name, statement, "positive", sql, note), "feedback_id": fid, "elapsed_ms": int((time.time() - t0) * 1000), "generate_ms": gen_ms})
                 except Exception as e:
                     await conn.rollback()
                     failed += 1
