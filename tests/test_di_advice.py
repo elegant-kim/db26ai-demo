@@ -514,7 +514,7 @@ class TestLookFirst:
 class TestOrder:
     def test_the_upper_document_first(self):
         r, a, b, docs = material("trip")
-        on = V.Writer(r, a, b, docs, None).order([i.node for i in r.items if i.action in E.TO_DO])
+        on = V.order(r, b, [i.node for i in r.items if i.action in E.TO_DO])
         assert on["d:M_n3"] == {"d:G_a4"} and on["d:G_a7"] == {"d:R_a4"} and on["d:G_a4"] == on["d:R_a4"] == set()
 
     def test_the_lower_one_reads_the_proposal_of_the_upper_one(self):
@@ -530,6 +530,37 @@ class TestOrder:
         again = write(None, nodes=["d:M_n3"], prior=V.load(json.loads(json.dumps(first.dump(), ensure_ascii=False))))
         assert texts(again.by_node["d:M_n3"])["3.1"] == texts(first.by_node["d:M_n3"])["3.1"]              # 지침의 개정안(9영업일)을 앞의 의견에서 읽는다
         assert set(again.by_node) == set(first.by_node) and again.by_node["d:G_a3"] == first.by_node["d:G_a3"]
+
+    def test_what_must_be_written_before(self):
+        """한 조만 쓰면 상위 내규의 개정안을 못 봐 외부의 값을 그대로 적는다 — 먼저 써야 하는 조를 함께 쓴다."""
+        r, _, b, _ = material("trip")
+        assert V.before(r, b, ["d:M_n3"]) == V.before(r, b, ["d:M_n4"]) == {"d:G_a4"} and V.before(r, b, ["d:G_a4"]) == set()
+        assert "7영업일" in write(None, nodes=["d:M_n3"]).by_node["d:M_n3"].head.split(";")[0]
+        assert "9영업일" in write(None, nodes=["d:G_a4", "d:M_n3"]).by_node["d:M_n3"].head.split(";")[0]
+
+    def test_a_follow_up_is_found_again_from_the_upper_one(self):
+        """연동 개정은 스스로 고칠 까닭이 없다 — 그 조를 다시 쓰든 상위 조를 다시 쓰든 상위 조의 개정안에서 다시 찾는다."""
+        _, _, b, _ = material("trip")
+        first = write(None)
+        assert first.by_node["d:M_n4"].ripple
+        for nodes, wanted in ((["d:M_n4"], []), (["d:G_a4"], ["d:G_a4"])):
+            prior = V.without(first, nodes, b)
+            assert "d:M_n4" not in prior.by_node and prior.ripples == [] and "d:G_a5" in prior.by_node
+            again = write(None, nodes=wanted, prior=prior)
+            assert set(again.by_node) == set(first.by_node) and again.by_node["d:M_n4"].rows == first.by_node["d:M_n4"].rows and again.ripples == first.ripples
+        kept = write(None, nodes=["d:G_a5"], prior=V.without(first, ["d:G_a5"], b))
+        assert kept.ripples == first.ripples                                                                    # 다른 조를 다시 써도 연동 개정의 까닭이 남는다
+
+    def test_only_what_still_fits_is_carried_over(self):
+        r, a, b, _ = material("trip")
+        first = write(None)
+        same = V.usable(first, r, E.analyze(a, b), b)
+        assert set(same.by_node) == set(first.by_node) and same.ripples == first.ripples
+        alone = V.usable(V.Advices({"d:M_n3": first.by_node["d:M_n3"], "d:G_a5": first.by_node["d:G_a5"]}, first.ripples), r, r, b)
+        assert set(alone.by_node) == {"d:G_a5"} and alone.ripples == []                                         # 상위 조의 의견이 없으면 그 아래 것과 연동 개정을 쓰지 않는다
+        other = E.analyze(a, b)
+        next(i for i in other.items if i.node == "d:G_a4").findings[0].changes = ["d:rev_other_c1"]
+        assert not {"d:G_a4", "d:M_n3", "d:M_n4"} & set(V.usable(first, other, r, b).by_node)                   # 고칠 까닭이 달랐다
 
     def test_a_proposal_that_misses_its_upper_provision_is_told(self):
         """이미 고친 조가 상위 내규의 개정안에 못 미치면 되풀이해 고치지 않고 알린다."""

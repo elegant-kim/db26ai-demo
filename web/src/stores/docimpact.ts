@@ -7,6 +7,7 @@ import {
   METHOD_IDS, askQuestion, getClause, getGraph, getImpact, getRun, getRuns, getSpace, pinRun, runImpact, spaceUrl,
   type AskKind, type Asked, type ClauseDetail, type CompareResult, type DocRef, type GraphState, type ImpactResponse, type MethodId, type RunHead, type SpaceInfo, type Step,
 } from '@/lib/docimpact'
+import { useSystemStore } from '@/stores/system'
 
 /** 방식 하나의 실행 — 도는 동안은 단계(steps)가 개정 조항마다 쌓이고, 끝나면 결과(result)가 든다. saved = 저장된 결과를 연 것이면 실행 일시, graph = 결과가 쓴 그래프의 생성 일시 */
 export interface MethodRun { status: 'idle' | 'running' | 'done' | 'error'; steps: Record<string, Step[]>; result: CompareResult | null; error: string; started: number; saved: string; graph: string }
@@ -171,7 +172,10 @@ function create(space: string) {
             const i = progress.value.findIndex((p) => p.node === d.node)
             if (i >= 0) progress.value[i] = d
             else progress.value.push(d)
-          } else if (type === 'done') { if (impact.value) impact.value = saved.value = { ...impact.value, advice: d.advice, advice_run: d.advice_run } } else if (type === 'error') impactError.value = d.message || '개정안을 생성하지 못했습니다.'
+          } else if (type === 'done') {
+            if (impact.value) impact.value = saved.value = { ...impact.value, advice: d.advice, advice_run: d.advice_run }
+            useSystemStore().toast('개정안 생성 완료', 'success')
+          } else if (type === 'error') impactError.value = d.message || '개정안을 생성하지 못했습니다.'
         })
       } catch (e) { impactError.value = errorMessage(e, '개정안을 생성하지 못했습니다.') }
       impactBusy.value = ''

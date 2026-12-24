@@ -317,7 +317,7 @@ def advice_view(advices: V.Advices, book: Book) -> dict:
         "rows": [{"unit": r.unit, "label": r.label, "old": r.old, "new": r.new, "by": r.by, "added": r.added, "gone": r.gone} for r in a.rows], "table": comparison(book, a),
         "reasons": [{"text": r["text"], "sources": [{"unit": u, **a.sources[u]} for u in r["units"] if u in a.sources]} for r in a.reasons],
         "parts": a.parts, "check": a.check, "issues": [_issue(x) for x in a.issues], "fixed": [_issue(x) for x in a.fixed],
-        "rounds": a.rounds, "failed": a.failed,
+        "rounds": a.rounds, "failed": a.failed, "made_at": a.made_at,
     } for node, a in advices.by_node.items()}
     ripples = [{**r, "lower_name": book.name(r["lower_unit"]), "upper_name": book.name(r["upper_unit"]), "upper_node": book.line(r["upper_unit"])[-1], "mine_amount": E.amount(r["mine"], r["unit_of"]),
                 "theirs_amount": E.amount(r["theirs"], r["unit_of"])} for r in advices.ripples]

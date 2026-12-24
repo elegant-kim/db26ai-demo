@@ -7,7 +7,7 @@
 
   --revision d:rev_… …     볼 개정(없으면 그래프에 반영된 개정 전부)
   --advice                 정비할 조마다 개정안 · 사유 · 확인할 사항을 쓴다. 답은 DB 의 Select AI chat 프로필(OCI Generative AI)이 한다 — 조항의 글이 그리로 간다
-  --only 조항 …            그 조만 쓴다(그래프의 짧은 이름 — G03_a8)
+  --only 조항 …            그 조와, 먼저 써야 하는 상위 조만 쓴다(그래프의 짧은 이름 — G03_a8)
   --advice-from 파일        앞서 남긴 의견(advice.json)을 쓴다 — LLM 을 부르지 않는다. --only 와 함께 주면 그 조만 다시 쓴다
   --advice-truth 파일       개정안의 글을 정해 둔 기준과 비교한다
   --out 폴더                impact.json(분석) · advice.json(의견) · report.md(보고서 초안). 받은 문서의 글이 들어 있다 — 공개 저장소에 두지 않는다
@@ -44,7 +44,11 @@ async def advise(key: str, result: E.Result, m: A.Material, args) -> V.Advices:
         docs = await T.read_docs(conn, key)
     finally:
         await conn.close()
-    nodes = [f"d:{n.removeprefix('d:')}" for n in args.only] if args.only else None
+    nodes = {f"d:{n.removeprefix('d:')}" for n in args.only} if args.only else None
+    if nodes:                                                     # 먼저 써야 하는 상위 조의 의견이 없으면 그것부터 쓴다
+        need = nodes | (V.before(result, m.book, nodes) - set(prior.by_node if prior else ()))
+        prior = V.without(prior, nodes, m.book) if prior else None
+        nodes = [i.node for i in result.items if i.node in need and i.action in E.TO_DO]
     t0 = time.time()
     async with ChatPool(args.parallel, {"temperature": 0, "max_tokens": 12000}) as chat:
         got = await V.write(result, m.answers, m.book, docs, chat.ask, nodes=nodes, prior=prior, on_step=lambda node, state: print(f"  {time.time() - t0:5.1f}초  {m.book.name(node)} — {state}", flush=True))

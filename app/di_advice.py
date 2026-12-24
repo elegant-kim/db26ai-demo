@@ -78,6 +78,7 @@ class Advice:
     failed: str = ""                                          # LLM 의 답을 받지 못한 까닭
     ripple: bool = False                                      # 외부 기준에는 맞지만 상위 내규의 개정안 때문에 고치게 된 조
     elapsed_ms: int = 0
+    made_at: str = ""                                         # 쓴 때 — 저장하는 쪽이 적는다
 
 
 @dataclass
@@ -92,6 +93,61 @@ class Advices:
 
 def load(data: dict) -> Advices:
     return Advices({k: Advice(**{**a, "rows": [Row(**r) for r in a["rows"]]}) for k, a in data["by_node"].items()}, data.get("ripples", []), data.get("elapsed_ms", 0))
+
+
+# ── 앞서 쓴 것 이어 쓰기 ─────────────────────────────────────────────────────
+def order(result: E.Result, book: Book, nodes: Iterable[str]) -> dict[str, set[str]]:
+    """조 → 먼저 써야 하는 조들. 값을 따르는 상위 내규와, 같은 변경 때문에 고치는 상위 내규가 먼저다."""
+    items = {i.node: i for i in result.items}
+    todo = [n for n in nodes if n in items]
+    level = lambda n: E._LEVEL.get(d.kind, 9) if (d := book.doc_of(n)) else 9      # noqa: E731
+    why = {n: {c for f in items[n].findings if f.action in E.TO_DO for c in f.changes} for n in todo}
+    on = {n: {m for m in todo if level(m) < level(n) and why[m] & why[n]} for n in todo}
+    for a, b in book.req_links:
+        low, up = (book.line(book.reqs[r].unit)[-1] if r in book.reqs else "" for r in (a, b))
+        if low in on and up in on and low != up:
+            on[low].add(up)
+    out: dict[str, set[str]] = {}
+    while left := [n for n in todo if n not in out]:
+        for n in [n for n in left if not on[n] & set(left)] or left[:1]:      # 서로 기대면 앞선 것부터
+            out[n] = on[n] & set(out)
+    return out
+
+
+def before(result: E.Result, book: Book, nodes: Iterable[str]) -> set[str]:
+    """그 조들보다 먼저 써야 하는 조 전부 — 상위의 상위까지. 이것 없이 한 조만 쓰면 상위 내규의 개정안을 못 보고 외부의 값을 그대로 적는다."""
+    nodes = set(nodes)
+    on, out, left = order(result, book, dict.fromkeys([*(i.node for i in result.items if i.action in E.TO_DO), *sorted(nodes)])), set(), list(nodes)
+    while left:
+        new = on.get(left.pop(), set()) - out
+        out |= new
+        left += new
+    return out - nodes
+
+
+def usable(advices: Advices, made: E.Result, now: E.Result, book: Book) -> Advices:
+    """앞서 쓴 의견 가운데 지금의 분석에 그대로 맞는 것. made = 그 의견을 쓸 때의 분석(같은 그래프, 고른 개정이 다를 수 있다).
+
+    고칠 까닭이 그때와 같고, 먼저 써야 하는 상위 조의 의견이 함께 있어야 한다 — 없이 쓴 것은 상위 내규의 개정안을 못 본 글이다.
+    연동 개정은 까닭이 된 상위 조의 의견이 남을 때만."""
+    why = lambda r: {i.node: sorted((f.unit, f.action, f.kind, f.target, sorted(f.changes)) for f in i.findings if f.action in E.TO_DO) for i in r.items}      # noqa: E731
+    then, here, out = why(made), why(now), Advices(elapsed_ms=advices.elapsed_ms)
+    for n, ups in order(now, book, [i.node for i in now.items if i.action in E.TO_DO]).items():
+        if n in advices.by_node and not advices.by_node[n].ripple and then.get(n) == here[n] and ups <= set(out.by_node):
+            out.by_node[n] = advices.by_node[n]
+    for r in advices.ripples:
+        if book.line(r["upper_unit"])[-1] in out.by_node and (r["node"] in out.by_node or not here.get(r["node"]) and r["node"] in advices.by_node):
+            out.ripples.append(r)
+            out.by_node.setdefault(r["node"], advices.by_node[r["node"]])
+    return out
+
+
+def without(advices: Advices, nodes: Iterable[str], book: Book) -> Advices:
+    """다시 쓸 조를 뺀 것 — 그 조의 개정안 때문에 생긴 연동 개정도 뺀다(다시 쓴 값으로 새로 찾는다)."""
+    gone = set(nodes)
+    ripples = [r for r in advices.ripples if r["node"] not in gone and book.line(r["upper_unit"])[-1] not in gone]
+    left = {r["node"] for r in ripples}
+    return Advices({n: a for n, a in advices.by_node.items() if n not in gone and (not a.ripple or n in left)}, ripples, advices.elapsed_ms)
 
 
 # ── 글 바꾸기 ────────────────────────────────────────────────────────────────
@@ -1248,31 +1304,16 @@ class Writer:
         self.out = Advices()
         self.values: dict[str, float] = {}                             # 개정안이 바꾼 내규 요건의 값
         self._read: dict[tuple[str, str], str | None] = {}             # (현행, 개정안) → 깨진 곳(없으면 빈칸, 묻지 못했으면 None)
+        self.out.ripples = list(prior.ripples) if prior else []
         for node, a in (prior.by_node if prior else {}).items():
             self.out.by_node[node] = a
             self._values(book.unit(node).doc, a.rows)
 
     # ── 차례 ──
-    def order(self, nodes: Iterable[str]) -> dict[str, set[str]]:
-        """조 → 먼저 써야 하는 조들. 값을 따르는 상위 내규와, 같은 변경 때문에 고치는 상위 내규가 먼저다."""
-        todo = [n for n in nodes if n in self.items]
-        level = lambda n: E._LEVEL.get(d.kind, 9) if (d := self.book.doc_of(n)) else 9      # noqa: E731
-        why = {n: {c for f in self.items[n].findings if f.action in E.TO_DO for c in f.changes} for n in todo}
-        on = {n: {m for m in todo if level(m) < level(n) and why[m] & why[n]} for n in todo}
-        for a, b in self.book.req_links:
-            low, up = (self.book.line(self.book.reqs[r].unit)[-1] if r in self.book.reqs else "" for r in (a, b))
-            if low in on and up in on and low != up:
-                on[low].add(up)
-        out: dict[str, set[str]] = {}
-        while left := [n for n in todo if n not in out]:
-            for n in [n for n in left if not on[n] & set(left)] or left[:1]:      # 서로 기대면 앞선 것부터
-                out[n] = on[n] & set(out)
-        return out
-
     async def run(self, nodes: Iterable[str] | None = None) -> Advices:
         t0 = time.time()
         wanted = [i.node for i in self.result.items if i.action in E.TO_DO] if nodes is None else list(nodes)
-        on = self.order(wanted)
+        on = order(self.result, self.book, wanted)
         tasks: dict[str, asyncio.Task] = {}
 
         async def one(n: str) -> None:

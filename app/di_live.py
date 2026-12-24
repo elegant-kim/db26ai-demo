@@ -16,6 +16,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 
 from app import di_advice as V
 from app import di_analyze as A
@@ -310,11 +311,11 @@ async def _ontology(pool, key: str, c: Context, chosen: list[C.Card], kind: str,
     t0 = time.time()
     result = E.analyze(m.answers, m.book)
     analyze_ms = int((time.time() - t0) * 1000)
-    async with pool.acquire() as conn:
-        drafted = await R.latest(conn, key, R.ADVICE)
-        looked = await R.read(conn, key, near_run) if near_run else None
-    seen = {x.revision for x in result.changes if x.key in mine}
-    advices = V.load(drafted.payload) if drafted and drafted.graph_built_at == m.graph.built_at and seen <= _scope(drafted, m.book) else None      # 그래프가 바뀌기 전이나 다른 개정만 보고 만든 것은 쓰지 않는다
+    advices, _ = await _drafts(pool, key, m.answers, m.book, m.graph.built_at, result)
+    looked = None
+    if near_run:
+        async with pool.acquire() as conn:
+            looked = await R.read(conn, key, near_run)
     near = {a["card"]: C.Answer(C.VECTOR, a["card"], [C.Pick(p["node"], p["action"], p["why"], p["change"], similarity=p["similarity"]) for p in a["picks"]])
             for a in (looked.payload["answers"] if looked and looked.method == C.VECTOR else [])}
     shared = m.elapsed_ms + analyze_ms
@@ -362,43 +363,83 @@ async def last_impact(pool, key: str) -> dict:
     return {"run": run.head() if run else None, "view": run.payload if run else None, "outdated": bool(run) and run.graph_built_at != g.built_at, **await _advice(pool, key, g.built_at, run)}
 
 
-async def _advice(pool, key: str, built_at: str, seen: R.Run | None) -> dict:
-    """마지막 개정안 — 이름을 붙여야 해서 조항의 정보가 있을 때만. seen = 화면에 있는 영향 분석: 그래프나 본 개정이 그 분석과 다르면 outdated 다."""
+def _load(run: R.Run) -> V.Advices:
+    """저장한 개정안 — 쓴 때를 적어 두지 않은 것은 그 실행의 때."""
+    out = V.load(run.payload)
+    for a in out.by_node.values():
+        a.made_at = a.made_at or run.created_at
+    return out
+
+
+async def _drafts(pool, key: str, answers: E.Answers, book: Book, built_at: str, result: E.Result) -> tuple[V.Advices, R.Run | None]:
+    """저장된 개정안 가운데 이 분석에 그대로 맞는 것(`di_advice.usable`) — 같은 그래프에서 만든 실행을 새것부터 보고, 정비할 조가 다 찰 때까지 조마다 가장 나중 것을 모은다.
+    고른 개정이 달라도 고칠 까닭이 같으면 같은 개정안이다. 둘째 값 = 그것이 든 가장 나중 실행(맞는 것이 없으면 None)."""
+    todo, kept, source, made = {i.node for i in result.items if i.action in E.TO_DO}, V.Advices(), None, {}
     async with pool.acquire() as conn:
-        run = await R.latest(conn, key, R.ADVICE)
-    if run is None:
+        for head in [r for r in await R.listing(conn, key, R.ADVICE) if r.graph_built_at == built_at]:
+            if (run := await R.read(conn, key, head.run_id)) is None:
+                continue
+            scope = frozenset(_scope(run, book))
+            if scope not in made:
+                made[scope] = E.analyze(answers, book, scope)
+            if (got := V.without(V.usable(_load(run), made[scope], result, book), kept.by_node, book)).by_node:
+                source = source or run
+                kept = V.Advices(kept.by_node | got.by_node, kept.ripples + got.ripples, source.elapsed_ms)
+            if todo <= set(kept.by_node):
+                break
+    return kept, source
+
+
+async def _advice(pool, key: str, built_at: str, seen: R.Run | None) -> dict:
+    """화면에 있는 영향 분석(seen)의 개정안 — 이름을 붙여야 해서 조항의 정보가 있을 때만. 지금 그래프에서 만든 것이 하나도 없으면 마지막에 만든 것을 낡은 것(outdated)으로 보인다."""
+    async with pool.acquire() as conn:
+        last = await R.latest(conn, key, R.ADVICE)
+    if last is None:
         return {"advice": None, "advice_run": None}
-    view, outdated = None, run.graph_built_at != built_at
     try:
         c = await context(pool, key)
-        view = W.advice_view(V.load(run.payload), c.book)
-        outdated = outdated or (seen is not None and _scope(run, c.book) != _scope(seen, c.book))
     except LiveError as e:
         logger.info("[di] 개정안을 붙이지 못했다: %s", e)
-    return {"advice": view, "advice_run": {**run.head(), "outdated": outdated}}
+        return {"advice": None, "advice_run": {**last.head(), "outdated": last.graph_built_at != built_at}}
+    if last.graph_built_at != built_at:
+        return {"advice": W.advice_view(_load(last), c.book), "advice_run": {**last.head(), "outdated": True}}
+    kept, run = await _drafts(pool, key, c.material.answers, c.book, built_at, _seen(c, seen)[1])
+    return {"advice": W.advice_view(kept, c.book) if run else None, "advice_run": {**run.head(), "outdated": False} if run else None}
+
+
+def _seen(c: Context, run: R.Run | None) -> tuple[set[str], E.Result]:
+    """그 영향 분석이 본 개정과, 지금 그래프에서의 그 결과. 분석한 적이 없거나 그 개정이 지금은 없으면 전부."""
+    scope = (_scope(run, c.book) & c.revisions if run else set()) or c.revisions
+    return scope, c.result if scope == c.revisions else E.analyze(c.material.answers, c.book, scope)
 
 
 async def advice(pool, key: str, nodes: Sequence[str] = (), tell: Tell | None = None) -> dict:
-    """개정안 생성 — 마지막 영향 분석의 정비 대상 조 전부, 또는 고른 조만(나머지는 마지막 개정안을 잇는다). 한 번에 하나만 돈다: 겹치면 나중 것이 앞의 것을 덮는다."""
+    """개정안 생성 — 마지막 영향 분석의 정비 대상 조 전부, 또는 고른 조만. 고른 조만 쓸 때 나머지는 앞서 만든 것을 잇고(`_drafts`), 먼저 써야 하는 상위 조의 개정안이 없으면
+    그것부터 쓴다. 한 번에 하나만 돈다: 겹치면 나중 것이 앞의 것을 덮는다."""
     async with _writing.setdefault(key, asyncio.Lock()):
         c, t0 = await context(pool, key), time.time()
         async with pool.acquire() as conn:
-            seen, last, docs = await R.latest(conn, key, R.IMPACT), await R.latest(conn, key, R.ADVICE), await T.read_docs(conn, key)
-        scope = (_scope(seen, c.book) & c.revisions if seen else set()) or c.revisions
-        whole = scope == c.revisions
-        result = c.result if whole else E.analyze(c.material.answers, c.book, scope)
+            seen, docs = await R.latest(conn, key, R.IMPACT), await T.read_docs(conn, key)
+        scope, result = _seen(c, seen)
         todo = [i.node for i in result.items if i.action in E.TO_DO]
         if unknown := [n for n in nodes if n not in {i.node for i in result.items}]:
             raise LiveError(f"정비 목록에 없는 조항입니다: {', '.join(c.book.name(n) for n in unknown)}")
-        prior = V.load(last.payload) if nodes and last and last.graph_built_at == c.row.built_at and _scope(last, c.book) == scope else None
+        prior, wanted = None, None
+        if nodes:
+            kept, _ = await _drafts(pool, key, c.material.answers, c.book, c.row.built_at, result)
+            first = V.before(result, c.book, nodes) - set(kept.by_node)
+            prior = V.without(kept, nodes, c.book)
+            wanted = [n for n in todo if n in first or n in nodes]                # 연동 개정(정비 대상이 아닌 조)은 상위 조의 개정안에서 다시 찾는다
         on_step = (lambda node, state: tell({"node": node, "name": c.book.name(node, title=True), "state": state})) if tell else None
         if tell:
-            tell({"todo": [{"node": n, "name": c.book.name(n, title=True)} for n in (nodes or todo)]})
+            tell({"todo": [{"node": n, "name": c.book.name(n, title=True)} for n in (dict.fromkeys([*(wanted or []), *nodes]) if nodes else todo)]})
         async with ChatPool(12, LLM, call_timeout_ms=90_000, second_after=SECOND_AFTER) as chat:
-            got = await V.write(result, c.material.answers, c.book, docs, chat.ask, nodes=list(nodes) or None, on_step=on_step, prior=prior)
-        ms, failed = int((time.time() - t0) * 1000), sum(bool(a.failed) for a in got.by_node.values())
+            got = await V.write(result, c.material.answers, c.book, docs, chat.ask, nodes=wanted, on_step=on_step, prior=prior)
+        ms, failed, now = int((time.time() - t0) * 1000), sum(bool(a.failed) for a in got.by_node.values()), datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for a in got.by_node.values():
+            a.made_at = a.made_at or now
         async with pool.acquire() as conn:
-            await R.save(conn, key, R.ADVICE, {**got.dump(), "revisions": [] if whole else sorted(scope)}, subject=nodes, status="PARTIAL" if failed else "OK", elapsed_ms=ms,
+            await R.save(conn, key, R.ADVICE, {**got.dump(), "revisions": [] if scope == c.revisions else sorted(scope)}, subject=nodes, status="PARTIAL" if failed else "OK", elapsed_ms=ms,
                          graph_built_at=c.row.built_at)
             await conn.commit()
     return await _advice(pool, key, c.row.built_at, seen)
@@ -412,4 +453,6 @@ async def report(pool, key: str) -> str:
     notes = ["분석 이후 RDF 그래프가 변경됨 — 영향도 분석 재실행 필요"] if got["outdated"] else []
     if got["advice"] and got["advice_run"]["outdated"]:
         notes.append("개정안은 다른 분석 결과를 기준으로 생성됨 — 개정안 재생성 필요")
+    if got["advice"] and (left := sum(i["action"] in E.TO_DO and i["node"] not in got["advice"]["items"] for i in got["view"]["items"])):
+        notes.append(f"개정안 미생성 {left}건")
     return W.markdown(got["view"], got["advice"], notes)

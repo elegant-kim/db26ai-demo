@@ -116,7 +116,7 @@ export interface Draft {
   rows: { unit: string; label: string; old: string; new: string; by: string; added: boolean; gone: boolean }[]; table: DraftRow[]
   reasons: { text: string; sources: { unit: string; name?: string; text?: string }[] }[]
   parts: { what: string; label: string; new: boolean }[]; check: { text: string }[]; issues: { code: string; text: string; label: string }[]
-  fixed: { code: string; text: string; label: string }[]; rounds: number; failed: string
+  fixed: { code: string; text: string; label: string }[]; rounds: number; failed: string; made_at: string
 }
 export interface DraftSet { items: Record<string, Draft>; ripples: { lower_unit: string; lower_name: string; upper_unit: string; upper_name: string; mine_amount: string; theirs_amount: string }[]; elapsed_ms: number }
 export interface ImpactResponse { run: RunHead | null; view: ImpactView | null; outdated?: boolean; advice: DraftSet | null; advice_run: (RunHead & { outdated: boolean }) | null }

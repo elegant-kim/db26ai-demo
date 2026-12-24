@@ -13,6 +13,7 @@ import contextlib
 import dataclasses
 import json
 import re
+import time
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -682,14 +683,17 @@ class TestService:
         async def read(conn, key, run_id):
             return saved[run_id - 1]
 
+        async def listing(conn, key, kind, **kw):
+            return [dataclasses.replace(x, payload=None) for x in reversed(saved) if x.kind == kind]
+
         async def save(conn, key, kind, payload, *, subject=(), status="OK", elapsed_ms=0, graph_built_at="", **kw):
-            saved.append(L.R.Run(len(saved) + 1, kind, "", "", list(subject), status, elapsed_ms, graph_built_at, False, "", "", json.loads(json.dumps(payload, ensure_ascii=False))))
+            saved.append(L.R.Run(len(saved) + 1, kind, "", "", list(subject), status, elapsed_ms, graph_built_at, False, "", f"2026-12-24T02:00:{len(saved):02d}Z", json.loads(json.dumps(payload, ensure_ascii=False))))
             return len(saved)
 
         async def docs(conn, key):
             await asyncio.sleep(0)                                    # 여기서 다른 실행이 끼어들 수 있다
             return [e.doc for e in EXTRACTED()]
-        for where, name, fn in ((L, "context", context), (L, "row", graph), (L.A, "run", run), (L.R, "latest", latest), (L.R, "read", read), (L.R, "save", save), (L.T, "read_docs", docs), (L, "ChatPool", Chat)):
+        for where, name, fn in ((L, "context", context), (L, "row", graph), (L.A, "run", run), (L.R, "latest", latest), (L.R, "read", read), (L.R, "listing", listing), (L.R, "save", save), (L.T, "read_docs", docs), (L, "ChatPool", Chat)):
             monkeypatch.setattr(where, name, fn)
         return SimpleNamespace(pool=Pool(), saved=saved, row=row, book=b)
 
@@ -700,7 +704,8 @@ class TestService:
         got = asyncio.run(L.advice(live.pool, "s"))
         assert todo and set(got["advice"]["items"]) == todo and not got["advice_run"]["outdated"] and live.saved[-1].payload["revisions"] == ["d:rev_xs_1"]
         everything = asyncio.run(L.impact(live.pool, "s", list(live.book.revisions)))
-        assert live.saved[-1].subject == [] and everything["advice_run"]["outdated"]                       # 전부 고른 것 = 고르지 않은 것. 하나만 보고 만든 개정안은 낡았다
+        want = {i["node"] for i in everything["view"]["items"] if i["action"] in E.TO_DO}
+        assert live.saved[-1].subject == [] and set(everything["advice"]["items"]) == todo < want and not everything["advice_run"]["outdated"]      # 전부 고른 것 = 고르지 않은 것. 나머지는 아직 없다
         with pytest.raises(L.LiveError, match="정비 목록에 없는"):
             asyncio.run(L.advice(live.pool, "s", ["d:없음_a1"]))
 
@@ -778,8 +783,11 @@ class TestService:
         assert whole.count("## 개정 검토 의견") == len(drafts) == sum(i.action in E.TO_DO for i in material()[0].items) and "재실행 필요" not in whole and "재생성 필요" not in whole
         one = asyncio.run(L.impact(live.pool, "s", ["d:rev_xs_1"]))
         said = asyncio.run(L.report(live.pool, "s"))
-        listed = {i["node"] for i in one["view"]["items"]}
-        assert "개정안 재생성 필요" in said and said.count("## 개정 검토 의견") == sum(n in listed for n in drafts) < len(drafts)
+        listed = {i["node"] for i in one["view"]["items"] if i["action"] in E.TO_DO}
+        assert said.count("## 개정 검토 의견") == len(listed & set(drafts)) < len(drafts) and "재생성 필요" not in said and "개정안 미생성" not in said
+        live.saved[1].payload["by_node"].pop("d:M02_n12")
+        asyncio.run(L.impact(live.pool, "s"))
+        assert "개정안 미생성 1건" in asyncio.run(L.report(live.pool, "s"))
         live.saved[-1] = dataclasses.replace(live.saved[-1], graph_built_at="2026-12-23T00:00:00Z")
         assert "영향도 분석 재실행 필요" in asyncio.run(L.report(live.pool, "s"))
 
@@ -802,6 +810,41 @@ class TestService:
             await asyncio.gather(*(L.advice(live.pool, "s", [n]) for n in nodes))
         asyncio.run(both())
         assert set(live.saved[-1].payload["by_node"]) >= set(nodes)
+
+    def test_a_narrower_analysis_keeps_the_drafts(self, live):
+        """2026-12-24: 개정 하나만 골라 분석하고 한 조를 재생성하면 앞서 만든 나머지 개정안이 사라지고, 그 조는 상위 내규의 개정안을 못 봐 외부의 값을 그대로 적었다."""
+        asyncio.run(L.impact(live.pool, "s"))
+        whole = asyncio.run(L.advice(live.pool, "s"))["advice"]["items"]
+        one = asyncio.run(L.impact(live.pool, "s", ["d:rev_xb_1"]))
+        kept, first = one["advice"]["items"], live.saved[1].payload["by_node"]["d:G03_a7"]["made_at"]
+        assert {i["node"] for i in one["view"]["items"] if i["action"] in E.TO_DO} == {"d:G03_a5", "d:G03_a7", "d:M02_n12", "d:M02_n15"} and not one["advice_run"]["outdated"]
+        assert set(kept) == {"d:G03_a7", "d:M02_n12"} and all(kept[n] == whole[n] for n in kept)               # G03 제5조는 다른 개정의 사유도 있었다. M02 15 는 그 조의 개정안을 보고 쓴 것이다
+        time.sleep(1.1)
+        again = asyncio.run(L.advice(live.pool, "s", ["d:M02_n12"]))["advice"]["items"]
+        assert set(again) == set(kept) and again["d:G03_a7"] == kept["d:G03_a7"] and again["d:M02_n12"]["table"] == kept["d:M02_n12"]["table"]
+        assert again["d:M02_n12"]["made_at"] > first == again["d:G03_a7"]["made_at"]                            # 새로 쓴 것만 때가 바뀐다
+        told: list = []
+        more = asyncio.run(L.advice(live.pool, "s", ["d:M02_n15"], told.append))["advice"]["items"]
+        assert set(more) == {*kept, "d:G03_a5", "d:M02_n15"} and [x["node"] for x in told[0]["todo"]] == ["d:G03_a5", "d:M02_n15"]      # 먼저 써야 하는 상위 조부터
+        back = asyncio.run(L.impact(live.pool, "s"))["advice"]["items"]
+        assert set(back) == set(whole) and back["d:M02_n12"]["made_at"] == again["d:M02_n12"]["made_at"]        # 전부로 돌아와도 나머지 조의 것이 남아 있다
+
+    def test_a_draft_that_missed_its_upper_rule_is_passed_over(self, live):
+        """상위 조의 개정안 없이 저장된 것(고치기 전에 만들어진 것)은 건너뛰고 앞의 온전한 것을 쓴다."""
+        asyncio.run(L.impact(live.pool, "s"))
+        whole = asyncio.run(L.advice(live.pool, "s"))["advice"]["items"]
+        full = live.saved[-1]
+        wrong = {**full.payload["by_node"]["d:M02_n12"], "head": "상위 내규를 못 본 값"}
+        live.saved.append(dataclasses.replace(full, run_id=len(live.saved) + 1, payload={**full.payload, "by_node": {"d:M02_n12": wrong}, "ripples": [], "revisions": ["d:rev_xb_1"]}))
+        got = asyncio.run(L.last_impact(live.pool, "s"))
+        assert got["advice"]["items"] == whole and got["advice_run"]["run_id"] == full.run_id
+
+    def test_drafts_of_an_older_graph_are_marked(self, live):
+        asyncio.run(L.impact(live.pool, "s"))
+        asyncio.run(L.advice(live.pool, "s"))
+        live.saved[-1] = dataclasses.replace(live.saved[-1], graph_built_at="2026-12-23T00:00:00Z")
+        got = asyncio.run(L.last_impact(live.pool, "s"))
+        assert got["advice"]["items"] and got["advice_run"]["outdated"]
 
     def test_the_cache_follows_the_tables(self, live):
         """그래프가 이미 낡은 상태에서 테이블을 또 고치면 상태도 만든 때도 그대로다 — 줄의 SCN 으로 안다."""

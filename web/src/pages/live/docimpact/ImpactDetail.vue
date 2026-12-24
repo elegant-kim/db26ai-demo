@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, FilePen, RotateCcw } from 'lucide-vue-next'
 import Panel from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
+import { fmtDateTime } from '@/lib/format'
 import { ACTION_TONE, TO_DO, type Finding, type ImpactView, type Target } from '@/lib/docimpact'
 import type { DocImpactStore } from '@/stores/docimpact'
 import DraftView from './DraftView.vue'
@@ -51,7 +52,7 @@ watch(() => [item.value?.node, props.target?.findings.length], () => { more.valu
           <Badge v-if="draft?.ripple">연동 개정</Badge>
           <Badge v-if="draft && s.impact?.advice_run?.outdated" tone="warm">재생성 필요</Badge>
           <span class="flex-1"></span>
-          <span v-if="s.impactBusy === 'advice' && making" class="text-xs" style="color: var(--text-muted);">{{ making }}</span>
+          <span class="text-xs" style="color: var(--text-muted);">{{ s.impactBusy === 'advice' && making ? making : draft?.made_at ? `생성 ${fmtDateTime(draft.made_at)}` : '' }}</span>
           <Button size="sm" variant="secondary" :disabled="!!s.impactBusy" @click="s.draft([item.node])"><RotateCcw :size="12" :stroke-width="2" /> {{ draft ? '재생성' : '생성' }}</Button>
         </div>
         <DraftView v-if="draft" :draft="draft" @open="(n: string) => emit('open', n)" />
