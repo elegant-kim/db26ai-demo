@@ -73,38 +73,38 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/vector/documents` | — | 업로드된 문서 목록 조회 — 문서마다 linked{rules[], card_ids[]} (라이브 데모가 연결한 내규 · 파일 이름 패턴이 맞는 시연 카드) | `app/routers/vector.py:348` |
-| `DELETE` | `/api/vector/documents/{doc_id}` | — | 특정 문서 및 관련 청크 삭제 | `app/routers/vector.py:369` |
-| `POST` | `/api/vector/embedding-info` | EmbeddingInfoRequest | 질문 텍스트의 임베딩 과정 정보 반환 | `app/routers/vector.py:409` |
-| `POST` | `/api/vector/explain-plan` | — | 벡터 검색 SQL의 실행 계획 조회 | `app/routers/vector.py:560` |
-| `GET` | `/api/vector/index-info` | — | 벡터 인덱스 메타데이터 조회 | `app/routers/vector.py:389` |
-| `GET` | `/api/vector/recent-queries` | — | V$SQL에서 최근 벡터 관련 쿼리 조회 | `app/routers/vector.py:541` |
-| `POST` | `/api/vector/search` | VectorSearchRequest | 의미 · 키워드 · 수동 하이브리드 · 하이브리드 인덱스 · 비교 검색 + RAG 답변(답이 적은 근거 번호 cited). 선택: 질의 재작성(rewrite) · 재정렬(rerank) · 문서 고르기(doc_id) | `app/routers/vector.py:175` |
-| `POST` | `/api/vector/upload` | multipart 파일 | PDF 파일 업로드 -> SSE 스트리밍으로 실시간 진행 상황 전달. chunker = python(기본, 앱이 자른다) · db(UTL_TO_CHUNKS) · clause(조항 단위 — 규정 문서) | `app/routers/vector.py:125` |
-| `POST` | `/api/vector/visualize` | VectorVisRequest | 청크 임베딩을 2D PCA로 축소하여 시각화 데이터 반환 | `app/routers/vector.py:584` |
+| `GET` | `/api/vector/documents` | — | 업로드된 문서 목록 조회 — 문서마다 linked{rules[], card_ids[]} (라이브 데모가 연결한 내규 · 파일 이름 패턴이 맞는 시연 카드) | `app/routers/vector.py:349` |
+| `DELETE` | `/api/vector/documents/{doc_id}` | — | 특정 문서 및 관련 청크 삭제 — 라이브 데모 내규와 연결된 문서(또는 연결 확인 실패)는 409 {success:false, error, linked} | `app/routers/vector.py:370` |
+| `POST` | `/api/vector/embedding-info` | EmbeddingInfoRequest | 질문 텍스트의 임베딩 과정 정보 반환 | `app/routers/vector.py:412` |
+| `POST` | `/api/vector/explain-plan` | — | 벡터 검색 SQL의 실행 계획 조회 | `app/routers/vector.py:565` |
+| `GET` | `/api/vector/index-info` | — | 벡터 인덱스 메타데이터 조회 | `app/routers/vector.py:392` |
+| `GET` | `/api/vector/recent-queries` | — | V$SQL에서 최근 벡터 관련 쿼리 조회 | `app/routers/vector.py:546` |
+| `POST` | `/api/vector/search` | VectorSearchRequest | 의미 · 키워드 · 수동 하이브리드 · 하이브리드 인덱스 · 비교 검색 + RAG 답변(답이 적은 근거 번호 cited). 선택: 질의 재작성(rewrite) · 재정렬(rerank) · 문서 고르기(doc_id) | `app/routers/vector.py:176` |
+| `POST` | `/api/vector/upload` | multipart 파일 | PDF 파일 업로드 -> SSE 스트리밍으로 실시간 진행 상황 전달. chunker = python(기본, 앱이 자른다) · db(UTL_TO_CHUNKS) · clause(조항 단위 — 규정 문서) | `app/routers/vector.py:126` |
+| `POST` | `/api/vector/visualize` | VectorVisRequest | 청크 임베딩을 2D PCA로 축소하여 시각화 데이터 반환 | `app/routers/vector.py:589` |
 
 ## ② AI Vector Search — 테이블 관리
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/vector/create-tables` | — | Vector Store 테이블 생성/연결 | `app/routers/vector.py:457` |
-| `POST` | `/api/vector/drop-tables` | — | Vector Store 테이블 삭제 | `app/routers/vector.py:437` |
-| `POST` | `/api/vector/table-data` | TableQueryRequest | 테이블 데이터 조회 | `app/routers/vector.py:501` |
-| `POST` | `/api/vector/table-definition` | TableQueryRequest | 테이블 컬럼 정의 조회 | `app/routers/vector.py:482` |
-| `POST` | `/api/vector/table-indexes` | TableQueryRequest | 테이블 인덱스 조회 | `app/routers/vector.py:522` |
+| `POST` | `/api/vector/create-tables` | — | Vector Store 테이블 생성/연결 | `app/routers/vector.py:462` |
+| `POST` | `/api/vector/drop-tables` | — | Vector Store 테이블 삭제 — 라이브 데모 내규와 연결된 문서가 있으면(또는 확인 실패) 409 {success:false, error, linked} | `app/routers/vector.py:440` |
+| `POST` | `/api/vector/table-data` | TableQueryRequest | 테이블 데이터 조회 | `app/routers/vector.py:506` |
+| `POST` | `/api/vector/table-definition` | TableQueryRequest | 테이블 컬럼 정의 조회 | `app/routers/vector.py:487` |
+| `POST` | `/api/vector/table-indexes` | TableQueryRequest | 테이블 인덱스 조회 | `app/routers/vector.py:527` |
 
 ## ② 임베딩 · ONNX 모델
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/vector/embedding-config` | — | 현재 임베딩 설정 반환 | `app/routers/vector.py:613` |
-| `POST` | `/api/vector/embedding-config` | EmbeddingConfigRequest | 임베딩 설정 런타임 변경 (서버 재시작 시 .env 값으로 복원) | `app/routers/vector.py:626` |
-| `GET` | `/api/vector/onnx-models` | — | DB에 로드된 ONNX 임베딩 모델 목록 조회 | `app/routers/vector.py:669` |
-| `POST` | `/api/vector/onnx-models/load-cloud` | raw JSON | OCI Object Storage에서 ONNX 모델을 가져와 DB에 적재 | `app/routers/vector.py:746` |
-| `POST` | `/api/vector/onnx-models/test` | raw JSON | ONNX 모델 테스트 (샘플 임베딩 생성) | `app/routers/vector.py:814` |
-| `POST` | `/api/vector/onnx-models/upload` | multipart 파일 | ONNX 파일 업로드 → DB 모델 적재 | `app/routers/vector.py:692` |
-| `DELETE` | `/api/vector/onnx-models/{model_name}` | — | DB에서 ONNX 모델 삭제 | `app/routers/vector.py:789` |
-| `GET` | `/api/vector/onnx-models/{model_name}/detail` | — | ONNX 모델 상세 정보 조회 | `app/routers/vector.py:848` |
+| `GET` | `/api/vector/embedding-config` | — | 현재 임베딩 설정 반환 | `app/routers/vector.py:618` |
+| `POST` | `/api/vector/embedding-config` | EmbeddingConfigRequest | 임베딩 설정 런타임 변경 (서버 재시작 시 .env 값으로 복원) | `app/routers/vector.py:631` |
+| `GET` | `/api/vector/onnx-models` | — | DB에 로드된 ONNX 임베딩 모델 목록 조회 | `app/routers/vector.py:674` |
+| `POST` | `/api/vector/onnx-models/load-cloud` | raw JSON | OCI Object Storage에서 ONNX 모델을 가져와 DB에 적재 | `app/routers/vector.py:751` |
+| `POST` | `/api/vector/onnx-models/test` | raw JSON | ONNX 모델 테스트 (샘플 임베딩 생성) | `app/routers/vector.py:819` |
+| `POST` | `/api/vector/onnx-models/upload` | multipart 파일 | ONNX 파일 업로드 → DB 모델 적재 | `app/routers/vector.py:697` |
+| `DELETE` | `/api/vector/onnx-models/{model_name}` | — | DB에서 ONNX 모델 삭제 | `app/routers/vector.py:794` |
+| `GET` | `/api/vector/onnx-models/{model_name}/detail` | — | ONNX 모델 상세 정보 조회 | `app/routers/vector.py:853` |
 
 ## ③ JSON Relational Duality
 
@@ -128,23 +128,23 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/env/ask` | AskRequest | 자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV). | `app/routers/envgraph.py:116` |
-| `GET` | `/api/env/ask/meta` | — | 질문 — 질문용 프로필(그래프·표) 유무, 모델, 덧붙이는 안내문, 예시 질문(이름은 데이터에서 고른다). | `app/routers/envgraph.py:104` |
-| `POST` | `/api/env/ask/setup` | AskSetupRequest | 질문용 Select AI 프로필 ENV_<출처>_PGQ · ENV_<출처>_SQL 을 만든다(recreate 면 지우고 다시). | `app/routers/envgraph.py:110` |
-| `GET` | `/api/env/changes` | — | 변경 이력 — 수집 회차별 생김·바뀜·지워짐과 바뀐 항목의 전·후. | `app/routers/envgraph.py:98` |
-| `POST` | `/api/env/graph/expand` | NodeRequest | 노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ). | `app/routers/envgraph.py:128` |
-| `GET` | `/api/env/graph/full` | — | 전체 펼치기. | `app/routers/envgraph.py:140` |
-| `POST` | `/api/env/graph/impact` | ImpactRequest | 영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지. | `app/routers/envgraph.py:134` |
-| `GET` | `/api/env/graph/seed` | — | 그래프 시작 화면 — 프로젝트 노드. | `app/routers/envgraph.py:122` |
-| `GET` | `/api/env/meta` | — | 출처(샘플/실제) 사용 가능 여부와 가림 설정. | `app/routers/envgraph.py:80` |
-| `GET` | `/api/env/overview` | — | 현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경. | `app/routers/envgraph.py:86` |
-| `POST` | `/api/env/pgq/compare` | CompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 각각 실행해 결과·소요 시간·실행계획을 비교한다. 없는 번호는 400. | `app/routers/envgraph.py:152` |
-| `GET` | `/api/env/pgq/graph` | — | 그래프 정의(DDL)와 존재 여부. | `app/routers/envgraph.py:158` |
-| `POST` | `/api/env/pgq/graph/create` | — | 샘플 그래프 생성 — 앱 스키마의 것만. | `app/routers/envgraph.py:164` |
-| `POST` | `/api/env/pgq/graph/drop` | — | 샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로). | `app/routers/envgraph.py:170` |
-| `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:146` |
-| `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:176` |
-| `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:92` |
+| `POST` | `/api/env/ask` | AskRequest | 자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV). | `app/routers/envgraph.py:122` |
+| `GET` | `/api/env/ask/meta` | — | 질문 — 질문용 프로필(그래프·표) 유무, 모델, 덧붙이는 안내문, 예시 질문(이름은 데이터에서 고른다). | `app/routers/envgraph.py:110` |
+| `POST` | `/api/env/ask/setup` | AskSetupRequest | 질문용 Select AI 프로필 ENV_<출처>_PGQ · ENV_<출처>_SQL 을 만든다(recreate 면 지우고 다시). | `app/routers/envgraph.py:116` |
+| `GET` | `/api/env/changes` | — | 변경 이력 — 수집 회차별 생김·바뀜·지워짐과 바뀐 항목의 전·후. | `app/routers/envgraph.py:104` |
+| `POST` | `/api/env/graph/expand` | NodeRequest | 노드 하나를 펼친다(이웃 + 실행한 SQL/PGQ). | `app/routers/envgraph.py:134` |
+| `GET` | `/api/env/graph/full` | — | 전체 펼치기. | `app/routers/envgraph.py:146` |
+| `POST` | `/api/env/graph/impact` | ImpactRequest | 영향 범위 — 고른 노드에 기대는(in)/고른 노드가 기대는(out) 리소스를 hops 단계까지. | `app/routers/envgraph.py:140` |
+| `GET` | `/api/env/graph/seed` | — | 그래프 시작 화면 — 프로젝트 노드. | `app/routers/envgraph.py:128` |
+| `GET` | `/api/env/meta` | — | 출처(샘플/실제) 사용 가능 여부와 가림 설정. | `app/routers/envgraph.py:86` |
+| `GET` | `/api/env/overview` | — | 현황 — 마지막 수집, 프로젝트별 리소스 수, 켜져 있는 것, 코드 밖 리소스, 점검 결과, 지난 수집 대비 변경. | `app/routers/envgraph.py:92` |
+| `POST` | `/api/env/pgq/compare` | EnvCompareRequest | JOIN 과 SQL/PGQ 를 각각 실행해 결과·소요 시간·실행계획을 비교한다 — 예시 번호(query_index) 또는 직접 쓴 문장(custom, 검사 통과분만). 거부·없는 번호는 400. | `app/routers/envgraph.py:158` |
+| `GET` | `/api/env/pgq/graph` | — | 그래프 정의(DDL)와 존재 여부. | `app/routers/envgraph.py:167` |
+| `POST` | `/api/env/pgq/graph/create` | — | 샘플 그래프 생성 — 앱 스키마의 것만. | `app/routers/envgraph.py:173` |
+| `POST` | `/api/env/pgq/graph/drop` | — | 샘플 그래프 삭제 — 정의만 지운다(표·데이터는 그대로). | `app/routers/envgraph.py:179` |
+| `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:152` |
+| `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:185` |
+| `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:98` |
 
 ## ④ Graph › RDF — 기본 예제 · 트리플 · 추론 · SPARQL
 
@@ -249,13 +249,13 @@
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `POST` | `/api/env-info` | EnvInfoRequest | Select AI 환경 3종을 조회한다 — profile(프로필 속성) · acl(네트워크 ACL) · credential(크리덴셜). | `app/routers/nl2sql.py:151` |
-| `GET` | `/api/vector/hybrid-index` | — | Hybrid Vector Index(26ai) 상태 — 있는가, 내부에 몇 청크가 임베딩돼 있는가, 옛 CONTEXT 인덱스가 남았는가. | `app/routers/vector.py:306` |
-| `GET` | `/api/vector/hybrid-index/internals` | — | Hybrid Vector Index 안 들여다보기 — 내부 테이블 목록·행 수, 상위 토큰 15($I), 조각 표본 5($VR). 없으면 exists=false. | `app/routers/vector.py:322` |
-| `POST` | `/api/vector/hybrid-index/create` | HybridIndexRequest | Hybrid Vector Index 생성(옛 Oracle Text 인덱스 대체). 청크 수 × ~200ms — 180청크 약 50초. | `app/routers/vector.py:335` |
-| `GET` | `/api/vector/cards` | — | 시연 카드 목록 — 카드마다 질문 · 보여 줄 것 · 설정(방식 · 질의 재작성 · 재정렬 · 문서 고정) · 맞는 문서(doc_id · doc_name) · available | `app/routers/vector.py:886` |
-| `POST` | `/api/vector/cards` | DemoCardRequest | 시연 카드 더하기 — 틀린 것은 400 {errors[]} 로 한 번에 | `app/routers/vector.py:898` |
-| `PUT` | `/api/vector/cards/{card_id}` | DemoCardRequest | 시연 카드 고치기 — 없는 카드는 404 | `app/routers/vector.py:914` |
-| `DELETE` | `/api/vector/cards/{card_id}` | — | 시연 카드 지우기 — 없는 카드는 404 | `app/routers/vector.py:932` |
+| `GET` | `/api/vector/hybrid-index` | — | Hybrid Vector Index(26ai) 상태 — 있는가, 내부에 몇 청크가 임베딩돼 있는가, 옛 CONTEXT 인덱스가 남았는가. | `app/routers/vector.py:307` |
+| `GET` | `/api/vector/hybrid-index/internals` | — | Hybrid Vector Index 안 들여다보기 — 내부 테이블 목록·행 수, 상위 토큰 15($I), 조각 표본 5($VR). 없으면 exists=false. | `app/routers/vector.py:323` |
+| `POST` | `/api/vector/hybrid-index/create` | HybridIndexRequest | Hybrid Vector Index 생성(옛 Oracle Text 인덱스 대체). 청크 수 × ~200ms — 180청크 약 50초. | `app/routers/vector.py:336` |
+| `GET` | `/api/vector/cards` | — | 시연 카드 목록 — 카드마다 질문 · 보여 줄 것 · 설정(방식 · 질의 재작성 · 재정렬 · 문서 고정) · 맞는 문서(doc_id · doc_name) · available | `app/routers/vector.py:891` |
+| `POST` | `/api/vector/cards` | DemoCardRequest | 시연 카드 더하기 — 틀린 것은 400 {errors[]} 로 한 번에 | `app/routers/vector.py:903` |
+| `PUT` | `/api/vector/cards/{card_id}` | DemoCardRequest | 시연 카드 고치기 — 없는 카드는 404 | `app/routers/vector.py:919` |
+| `DELETE` | `/api/vector/cards/{card_id}` | — | 시연 카드 지우기 — 없는 카드는 404 | `app/routers/vector.py:937` |
 
 ---
 
@@ -374,6 +374,22 @@
 
 ```python
     text: str (필수)
+```
+
+### `EnvCompareRequest`
+
+```python
+    source: str = 'sample'
+    query_index: int = 0
+    custom: EnvCustomSql | None = None
+    mask: bool | None = None
+```
+
+### `EnvCustomSql`
+
+```python
+    sql: str = ''
+    pgq: str = ''
 ```
 
 ### `EnvInfoRequest`
