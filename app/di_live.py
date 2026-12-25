@@ -161,6 +161,21 @@ async def names(pool, key: str, nodes: Iterable[str]) -> dict[str, str]:
     return X.names(c.book, c.result.changes, nodes)
 
 
+async def path_depth(pool, key: str, asked: int | None) -> int | None:
+    """화면이 넘긴 경로 깊이를 지금 그래프에서 잰 깊이보다 얕지 않게 올린다 — 깊이가 모자라면 가장 먼 조항이 오류 없이 빠진다.
+
+    asked 가 없으면 한도 없음(None) 그대로. 그래프를 읽지 못하면 받은 값을 쓴다(질의는 어차피 그 까닭으로 실패한다).
+    """
+    if asked is None:
+        return None
+    try:
+        c = await context(pool, key)
+    except LiveError as e:
+        logger.warning("[live] %s 의 경로 깊이를 재지 못했다: %s", key, e)
+        return asked
+    return max(asked, c.depth)
+
+
 async def infer_examples(pool, key: str) -> list[dict]:
     """추론 전후 비교의 질의 — 개정 조항은 문서 세트에서 고른다."""
     c = await context(pool, key)

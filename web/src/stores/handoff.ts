@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 
 /** 화면 사이의 넘김 — 긴 쿼리를 주소에 싣지 않는다. `put` 이 돌려준 키를 주소(`&from=live&h=<키>`)에 싣고, 받는 화면이 `take` 로 한 번 꺼낸다. */
 export type HandoffKind = 'sql' | 'question' | 'sparql'
-export interface Handoff { text: string; back: string }
+export interface Handoff { text: string; back: string; depth?: number }
 type Entry = Handoff & { h: string; kind: HandoffKind }
 
 const KEY = 'db26ai.handoff'
@@ -24,7 +24,7 @@ export const useHandoffStore = defineStore('handoff', () => {
     if (!hit) return null
     entries = entries.filter((e) => e !== hit)
     save()
-    return { text: hit.text, back: hit.back }
+    return { text: hit.text, back: hit.back, depth: hit.depth }
   }
   return { put, take }
 })

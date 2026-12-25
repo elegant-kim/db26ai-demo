@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import di_docs, di_live, live, rdf
 from app import di_graph as G
@@ -80,6 +80,7 @@ class PinRequest(BaseModel):
 
 class LiveSparqlRequest(BaseModel):
     query: str = ""
+    depth: int | None = Field(None, ge=1, le=60)      # 경로 깊이 — 라이브 데모가 깊이를 정해 실행한 질의를 넘겨받았을 때만
 
 
 class LiveInferRequest(BaseModel):
@@ -307,11 +308,12 @@ async def live_triples(space: str, layer: str = "REL", q: str = "", pred: str = 
 
 @router.post("/spaces/{space}/graph/sparql")
 async def live_sparql(space: str, req: LiveSparqlRequest):
-    """SPARQL SELECT, ASK 실행(SEM_MATCH, 200건, 60초까지) — 결과와 names(내부 이름의 조항 이름). 문장 오류와 시간 초과는 200 에 ok: false"""
+    """SPARQL SELECT, ASK 실행(SEM_MATCH, 200건, 60초까지) — 결과와 names(내부 이름의 조항 이름). depth(경로 깊이, 1~60)를 주면 그 걸음 수까지만 따라간다(지금 그래프에서 잰 깊이보다 얕으면 올린다). 문장 오류와 시간 초과는 200 에 ok: false"""
     async def sparql(pool):
         sp = await _space(pool, space)
+        depth = await di_live.path_depth(pool, space, req.depth)
         async with di_live.limited() as conn:
-            got = await di_docs.sparql(conn, sp, req.query)
+            got = await di_docs.sparql(conn, sp, req.query, depth)
         return {**got, "names": await di_live.names(pool, space, (c["t"] for r in got.get("rows", ()) for c in r))}
     return await _run(sparql)
 

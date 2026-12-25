@@ -265,15 +265,18 @@ def _shown(line: Sequence[dict]) -> list[dict]:
     return [{"t": c["short"] or "", "literal": c["kind"] == "literal"} for c in line]
 
 
-async def sparql(conn, sp: G.Space, query: str) -> dict:
-    """화면에서 적은 SPARQL — SELECT · ASK 만, 이름 공간(`:` · `d:`)은 앞에 붙인다. 문장이 틀린 것은 오류가 아니라 결과의 하나다(ok: false)."""
+async def sparql(conn, sp: G.Space, query: str, depth: int | None = None) -> dict:
+    """화면에서 적은 SPARQL — SELECT · ASK 만, 이름 공간(`:` · `d:`)은 앞에 붙인다. 문장이 틀린 것은 오류가 아니라 결과의 하나다(ok: false).
+
+    depth = 경로를 따라갈 걸음 수. 라이브 데모가 깊이를 정해 실행한 경로 질의를 넘겨받았을 때만 온다(한도 없이는 60초 제한을 넘긴다).
+    """
     text = rdf.check_sparql(query)
     try:
-        got = await G.select(conn, sp, text, limit=ROW_LIMIT)
+        got = await G.select(conn, sp, text, limit=ROW_LIMIT, depth=depth)
     except G.DiError as e:
         return {"ok": False, "error": TOO_LONG if "DPY-4024" in str(e) else str(e)}
     return {"ok": True, "columns": got["columns"], "rows": [_shown(r) for r in got["rows"]], "count": got["count"], "sql": got["sql"],
-            "elapsed_ms": got["elapsed_ms"], "limited": got["count"] >= ROW_LIMIT}
+            "elapsed_ms": got["elapsed_ms"], "limited": got["count"] >= ROW_LIMIT, "depth": depth}
 
 
 # ── 추론 전후 비교 ───────────────────────────────────────────────────────────

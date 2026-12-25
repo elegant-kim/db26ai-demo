@@ -525,6 +525,34 @@ class TestBeforeAndAfterInference:
         assert by[got] == max(by.values()) > 0
         assert X.most_cited([c for c in r.changes if c.type == "Added"], a.edges) == "" == X.most_cited([], a.edges)
 
+    def test_sparql_passes_the_depth_on(self, monkeypatch):
+        """넘겨받은 경로 깊이는 질의에 그대로 가고 응답에 실린다 — 없으면 한도 없음."""
+        asked = []
+
+        async def select(conn, sp, text, *, limit=None, depth=None, **_):
+            asked.append(depth)
+            return {"columns": ["x"], "rows": [], "count": 0, "sql": "SELECT …", "elapsed_ms": 1}
+        monkeypatch.setattr(X.G, "select", select)
+        q = "SELECT ?x WHERE { ?x (:directlyDependsOn|^:partOf)+ ?t }"
+        assert asyncio.run(X.sparql(None, None, q, 9))["depth"] == 9
+        assert asyncio.run(X.sparql(None, None, q))["depth"] is None and asked == [9, None]
+
+    def test_the_depth_is_never_shallower_than_the_graph(self, monkeypatch):
+        """화면이 넘긴 깊이가 지금 그래프에서 잰 것보다 얕으면 올린다(모자라면 가장 먼 조항이 말없이 빠진다). 그래프를 못 읽으면 받은 값."""
+        from types import SimpleNamespace
+
+        from app import di_live as L
+
+        async def context(pool, key):
+            return SimpleNamespace(depth=12)
+        monkeypatch.setattr(L, "context", context)
+        assert [asyncio.run(L.path_depth(None, "own", d)) for d in (None, 9, 12, 20)] == [None, 12, 12, 20]
+
+        async def broken(pool, key):
+            raise L.LiveError("그래프 없음")
+        monkeypatch.setattr(L, "context", broken)
+        assert asyncio.run(L.path_depth(None, "own", 9)) == 9
+
     def test_the_same_query_is_asked_twice(self, monkeypatch):
         """양쪽에 같은 문장을 보내고, 추론 쪽은 겹치는 행을 먼저 둔다 — 더 나온 행에만 표시가 붙는다."""
         asked = []

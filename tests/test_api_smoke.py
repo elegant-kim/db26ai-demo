@@ -1206,6 +1206,15 @@ class TestDocImpact:
         assert bad.status_code == 200 and bad.json()["ok"] is False and "ORA-" in bad.json()["error"]
         assert run("DELETE WHERE { ?s ?p ?o }").status_code == 400
 
+    def test_SPARQL_경로_깊이(self, client, space):
+        """경로 깊이를 주면 그 걸음 수까지만 — 지금 그래프에서 잰 깊이보다 얕게는 돌지 않는다. 범위 밖은 422."""
+        key, _ = space
+        run = lambda **kw: client.post(f"{self.BASE}/{key}/graph/sparql", json={"query": "SELECT ?c ?t WHERE { ?c :changes ?t }", **kw})      # noqa: E731
+        got = run(depth=1).json()
+        assert got["ok"] and got["depth"] >= 1 and f"ALL_MAX_PP_DEPTH({got['depth']})" in got["sql"]
+        assert run().json()["depth"] is None
+        assert run(depth=0).status_code == 422 and run(depth=61).status_code == 422
+
     def test_추론_전후_비교(self, client, space):
         """같은 SPARQL 을 두 번 — 추론 쪽에 추론 없는 쪽의 답이 모두 들어 있고, 나머지에만 표시가 붙는다."""
         key, _ = space

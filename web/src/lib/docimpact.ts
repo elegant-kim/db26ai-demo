@@ -154,7 +154,7 @@ export interface Triples {
   total: number; page: number; size: number; sql: string; elapsed_ms: number; rows: { s: string; p: string; p_label: string; o: string; literal: boolean }[]
   predicates: { p: string; label: string; count: number }[]; names?: Record<string, string>      // 내부 이름(d:…) → 조항 · 요건 · 용어의 이름
 }
-export interface SparqlResult { ok: boolean; error?: string; columns?: string[]; rows?: { t: string; literal: boolean }[][]; count?: number; sql?: string; elapsed_ms?: number; limited?: boolean; names?: Record<string, string> }
+export interface SparqlResult { ok: boolean; error?: string; columns?: string[]; rows?: { t: string; literal: boolean }[][]; count?: number; sql?: string; elapsed_ms?: number; limited?: boolean; depth?: number | null; names?: Record<string, string> }
 
 /** 추론 전후 비교 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께. new = 추론으로 더 나온 행 */
 export interface InferExample { index: number; title: string; rule: string; sparql: string }
@@ -181,7 +181,7 @@ export const getGraph = (s: string) => get<GraphState>(s, '/graph')
 export const getTriples = (s: string, p: { layer: string; q?: string; pred?: string; page?: number; size?: number }) => get<Triples>(s, '/graph/triples', p)
 export const getInferExamples = (s: string) => get<{ examples: InferExample[] }>(s, '/graph/infer').then((d) => d.examples)
 export const runInfer = (s: string, index: number) => post<InferResult>(s, '/graph/infer', { index })
-export const runSparql = (s: string, query: string) => post<SparqlResult>(s, '/graph/sparql', { query })
+export const runSparql = (s: string, query: string, depth?: number | null) => post<SparqlResult>(s, '/graph/sparql', depth ? { query, depth } : { query })
 
 // ── 화면의 나눔과 색 ─────────────────────────────────────────────────────────
 /** 영향도 분석의 보조 정보 — 세 열 아래에 접어 둔다(주소 `&part=`) */

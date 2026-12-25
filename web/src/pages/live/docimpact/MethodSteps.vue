@@ -42,12 +42,12 @@ const OPEN_IN: Record<MethodId, { label: string; kind: HandoffKind; path: string
 }
 // 그 화면이 받는 모양만 — SQL 직접 실행은 SELECT 로 시작하는 문장, 검색 · RAG 는 검색 질의
 const handed = (s: Step) => (props.method === 'vector' ? s.query?.binds?.q?.[0] ?? '' : /^\s*select\b/i.test(s.query?.text ?? '') ? s.query!.text : '')
-// 깊이를 지정해 실행한 경로 질의는 SPARQL 화면(깊이 지정 없음)에서 제한 시간을 넘겨 링크를 두지 않는다
-const reopens = (q: GraphQuery) => !/ALL_MAX_PP_DEPTH\([1-9]/.test(q.sql)
-function openIn(text: string) {
+// 깊이를 정해 실행한 경로 질의는 그 깊이를 같이 넘긴다 — 한도 없이 돌리면 SPARQL 화면의 제한 시간을 넘긴다
+const depthOf = (q: GraphQuery) => Number(/ALL_MAX_PP_DEPTH\(([1-9]\d*)\)/.exec(q.sql)?.[1] ?? 0) || undefined
+function openIn(text: string, depth?: number) {
   const to = OPEN_IN[props.method]
   const back = router.resolve({ path: '/live', query: { ...route.query, sub: 'compare' } }).fullPath
-  const h = useHandoffStore().put(to.kind, { text, back })
+  const h = useHandoffStore().put(to.kind, { text, back, depth })
   void router.push({ path: to.path, query: { ...to.query, from: 'live', h } })
 }
 
@@ -98,7 +98,7 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
             <template v-if="query(s)">
               <p class="how"><span>처리 방식</span>{{ query(s)!.how }}</p>
               <SqlBlock :code="full ? query(s)!.sql : query(s)!.sparql" :lang="full ? 'sql' : 'sparql'" :label="full ? '실행 쿼리 — SQL(SEM_MATCH)' : '실행 쿼리 — SPARQL'" :elapsed-ms="query(s)!.ms" max-height="320px">
-                <template #actions><button v-if="reopens(query(s)!)" type="button" class="go" @click="openIn(query(s)!.sparql)">{{ OPEN_IN.ontology.label }}<ArrowUpRight :size="13" :stroke-width="1.75" /></button></template>
+                <template #actions><button type="button" class="go" @click="openIn(query(s)!.sparql, depthOf(query(s)!))">{{ OPEN_IN.ontology.label }}<ArrowUpRight :size="13" :stroke-width="1.75" /></button></template>
               </SqlBlock>
               <button type="button" class="swap" @click="full = !full">{{ full ? 'SPARQL 보기' : 'SQL(SEM_MATCH) 전문 보기' }}</button>
               <div class="res">
