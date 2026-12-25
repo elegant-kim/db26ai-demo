@@ -6,6 +6,9 @@ import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
+import HandoffBar from '@/components/demo/HandoffBar.vue'
+import { useHandoff } from '@/composables/useHandoff'
+import { useRoute } from 'vue-router'
 import { errorMessage } from '@/lib/api'
 import { fmtMs, fmtNum } from '@/lib/format'
 import { runSparql, type GraphState, type SparqlResult } from '@/lib/docimpact'
@@ -17,6 +20,9 @@ const busy = ref(false)
 const error = ref('')
 const result = ref<SparqlResult | null>(null)
 const lines = computed(() => Math.min(18, Math.max(5, text.value.split('\n').length + 1)))
+// 라이브 데모에서 넘겨받은 SPARQL — 채우기만 한다
+const route = useRoute()
+const back = useHandoff('sparql', '/graph', () => route.query.sub === 'rdf' && route.query.part === 'sparql' && route.query.set === props.space, (v) => { text.value = v; result.value = null; error.value = '' })
 async function run() {
   if (busy.value || !text.value.trim()) return
   busy.value = true; error.value = ''
@@ -28,6 +34,7 @@ function onKey(e: KeyboardEvent) { if (e.key === 'Enter' && (e.metaKey || e.ctrl
 </script>
 
 <template>
+  <HandoffBar :back="back" />
   <Card title="SPARQL" :subtitle="state.collection.name" :icon="TerminalSquare">
     <div class="flex flex-wrap items-center gap-1.5 mb-3"><button v-for="e in state.examples" :key="e.title" type="button" class="chip" :disabled="busy" @click="pick(e.sparql)">{{ e.title }}</button></div>
     <textarea v-model="text" :rows="lines" spellcheck="false" maxlength="4000" aria-label="SPARQL" @keydown="onKey"></textarea>

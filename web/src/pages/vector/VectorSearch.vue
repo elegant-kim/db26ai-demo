@@ -17,6 +17,8 @@ import VectorAnswer from './VectorAnswer.vue'
 import VectorCards from './VectorCards.vue'
 import { SEARCH_MODES, type SearchMode } from '@/lib/vector'
 import { useSystemStore } from '@/stores/system'
+import HandoffBar from '@/components/demo/HandoffBar.vue'
+import { useHandoff } from '@/composables/useHandoff'
 import { useVectorStore, type VectorMessage } from '@/stores/vector'
 
 const v = useVectorStore()
@@ -48,6 +50,8 @@ watch(() => route.fullPath, async (full) => {
   const card = v.cards.find((c) => String(c.id) === id && c.available)
   if (card) void v.useCard(card)
 }, { immediate: true })
+// 라이브 데모에서 넘겨받은 검색 질의 — 입력줄에 채우기만 한다. 문서는 「전체」(그쪽은 문서 세트의 내규 전체를 찾는다)
+const back = useHandoff('question', '/vector', onSearch, (q) => { v.switchSession(-1); v.docId = null; v.input = q })
 useRunParam('/vector', () => {
   const q = route.query.q
   if (route.query.card !== undefined || typeof q !== 'string' || !q) return
@@ -71,6 +75,7 @@ const hasCards = computed(() => !readonly.value && v.cards.some((c) => c.availab
 
 <template>
   <div class="w-full flex flex-col gap-4">
+    <HandoffBar :back="back" />
     <div v-if="v.docsLoaded && !v.docs.length" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-warm-soft); border-left: 3px solid var(--accent-warm); color: var(--text-primary);">문서 없음 — 「적재」에서 PDF 업로드</div>
     <ErrorBox :message="v.configError" />
     <ErrorBox :message="v.docsError" title="문서 목록 조회 실패" />

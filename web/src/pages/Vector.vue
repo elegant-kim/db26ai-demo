@@ -5,6 +5,7 @@ import { Settings2, UploadCloud, Search, Wrench, type LucideIcon } from 'lucide-
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
 import RecentQueriesPanel from '@/components/demo/RecentQueriesPanel.vue'
+import LiveDemoLink from '@/components/demo/LiveDemoLink.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import VectorEnv from './vector/VectorEnv.vue'
 import VectorLoad from './vector/VectorLoad.vue'
@@ -32,7 +33,7 @@ watch(() => [route.path, route.query.sub] as const, ([p, q]) => { if (p !== '/ve
 <template>
   <div class="flex flex-col gap-5">
     <PageHeader menu="vector" desc="청킹 · 임베딩 · 검색 · RAG">
-      <template #actions><RecentQueriesPanel endpoint="/api/vector/recent-queries" hint="V$SQL 최근 10건 — VECTOR_DISTANCE · VECTOR_EMBEDDING · CONTAINS" /></template>
+      <template #actions><LiveDemoLink method="vector" /><RecentQueriesPanel endpoint="/api/vector/recent-queries" hint="V$SQL 최근 10건 — VECTOR_DISTANCE · VECTOR_EMBEDDING · CONTAINS" /></template>
     </PageHeader>
     <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as TabId)" />
     <KeepAlive>

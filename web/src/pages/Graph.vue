@@ -21,6 +21,7 @@ import SubTabs from '@/components/demo/SubTabs.vue'
 import Segmented from '@/components/demo/Segmented.vue'
 import Button from '@/components/ui/Button.vue'
 import RecentQueriesPanel from '@/components/demo/RecentQueriesPanel.vue'
+import LiveDemoLink from '@/components/demo/LiveDemoLink.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { useGraphStore } from '@/stores/graph'
 import { usePgxStore } from '@/stores/pgx'
@@ -145,6 +146,7 @@ watch([sub, kind, pgData], () => { if (!(kind.value === 'pg' && isOci.value && s
   <div class="flex flex-col gap-5">
     <PageHeader menu="graph" :title="head.title" :subtitle="head.subtitle" :desc="head.desc">
       <template #actions>
+        <LiveDemoLink v-if="kind === 'rdf'" method="ontology" :space="typeof route.query.set === 'string' ? route.query.set : undefined" />
         <RecentQueriesPanel v-if="kind === 'pg' && isOci" key="pg" endpoint="/api/env/recent-queries" hint="V$SQL 에서 ENV_GRAPH 관련 최근 10건" />
         <RecentQueriesPanel v-else-if="kind === 'pg'" :key="pgData" :endpoint="pgxRecentEndpoint(pgData)" :hint="`V$SQL 에서 ${pgxSet?.graph_name ?? '예제 그래프'} 관련 최근 10건`" />
         <RecentQueriesPanel v-else-if="kind === 'rdf'" key="rdf" endpoint="/api/rdf/recent-queries" hint="V$SQL 에서 SEM_MATCH · DEMO_RDF 관련 최근 10건" />

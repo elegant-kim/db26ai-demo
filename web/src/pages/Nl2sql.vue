@@ -5,6 +5,7 @@ import { MessageSquareText, Settings2, Table2, History, ThumbsUp, type LucideIco
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
 import RecentQueriesPanel from '@/components/demo/RecentQueriesPanel.vue'
+import LiveDemoLink from '@/components/demo/LiveDemoLink.vue'
 import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { useNl2sqlStore } from '@/stores/nl2sql'
@@ -36,6 +37,7 @@ onMounted(() => { void s.init(route.query.profile) })
   <div class="flex flex-col gap-5">
     <PageHeader menu="nl2sql" desc="DBMS_CLOUD_AI — 자연어에서 SQL 생성 · 실행">
       <template #actions>
+        <LiveDemoLink method="nlp" />
         <RecentQueriesPanel endpoint="/api/nl2sql/recent-queries" hint="V$SQL — DBMS_CLOUD_AI · SELECT AI 최근 10건" />
         <span class="text-xs" style="color: var(--text-muted);">AI 프로필</span>
         <div class="w-[260px]"><SearchableSelect :model-value="s.profile" :options="s.profileOptions" placeholder="AI 프로필" :searchable="false" @update:model-value="(v: string) => s.selectProfile(v)" /></div>

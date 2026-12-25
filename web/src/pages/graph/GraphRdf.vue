@@ -6,7 +6,7 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertTriangle, ArrowUpRight, Share2 } from 'lucide-vue-next'
+import { AlertTriangle, Share2 } from 'lucide-vue-next'
 import Segmented from '@/components/demo/Segmented.vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
@@ -72,8 +72,6 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
           <span>추론 {{ state.rulebase }} {{ state.inferred.exists ? `${fmtNum(state.inferred.triples)}건` : '없음' }}</span>
           <Badge v-if="state.graph_status !== 'READY'" tone="warm">{{ state.graph_status === 'BUILDING' ? '동기화 중' : '동기화 필요' }}</Badge>
         </template>
-        <span class="flex-1"></span>
-        <RouterLink :to="{ path: '/live', query: { demo: demo.key } }" class="inline-flex items-center gap-1" style="color: var(--accent-primary);">라이브 데모 <ArrowUpRight :size="13" :stroke-width="1.75" /></RouterLink>
       </template>
       <template v-else-if="r.meta">
         <span>{{ r.meta.desc }}</span>

@@ -11,6 +11,8 @@ import SearchableSelect from '@/components/ui/SearchableSelect.vue'
 import ChatThread from '@/components/demo/ChatThread.vue'
 import ChatComposer from '@/components/demo/ChatComposer.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
+import HandoffBar from '@/components/demo/HandoffBar.vue'
+import { useHandoff } from '@/composables/useHandoff'
 import ConversationPrompts from './ConversationPrompts.vue'
 import { useRunParam } from '@/composables/useRunParam'
 import Nl2sqlAnswer from './Nl2sqlAnswer.vue'
@@ -33,6 +35,8 @@ function applyAction() {
   if (typeof a === 'string' && ACTIONS.some((x) => x.value === a)) s.action = a as Action
 }
 onMounted(() => { applyAction(); void s.init(route.query.profile) })
+// 라이브 데모에서 넘겨받은 SQL — 「SQL 직접 실행」 줄에 채우기만 한다
+const back = useHandoff('sql', '/nl2sql', () => route.query.sub === 'ask', (v) => { s.sqlInput = v })
 useRunParam('/nl2sql', () => {
   const q = route.query.q
   applyAction()
@@ -77,6 +81,7 @@ function openCompare() {
 
 <template>
   <div class="w-full flex flex-col gap-4">
+    <HandoffBar :back="back" />
     <ErrorBox :message="s.lastError" mono />
 
     <div class="flex gap-4 items-start">
@@ -165,7 +170,7 @@ function openCompare() {
           <ChatComposer v-model="s.input" :icon="MessageSquareText" :busy="s.sending" :disabled="!s.profile" multiline placeholder="자연어로 질문하세요… (Enter 전송 · Shift+Enter 줄바꿈)" send-label="질문" @send="s.send(s.input)" />
           <!-- SQL 직접 실행 — 같은 부품, `>_` · mono · secondary 가 "여긴 SQL" -->
           <div class="flex items-center gap-2">
-            <ChatComposer v-model="s.sqlInput" class="flex-1 min-w-0" :icon="Terminal" :send-icon="Play" mono send-variant="secondary" :busy="s.sqlRunning" :disabled="!s.profile"
+            <ChatComposer v-model="s.sqlInput" class="flex-1 min-w-0" :icon="Terminal" :send-icon="Play" mono send-variant="secondary" :busy="s.sqlRunning" :disabled="!s.profile" :multiline="s.sqlInput.includes('\n')"
               placeholder="SELECT · SELECT AI <액션> <질문> (WITH 절 거부)" send-label="실행" @send="s.runSql(s.sqlInput)" />
             <Button variant="ghost" title="대화 비우기" :disabled="!s.asked" @click="s.clear()"><Eraser :size="14" :stroke-width="1.75" /></Button>
           </div>

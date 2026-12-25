@@ -42,10 +42,12 @@ async function copy() {
         <Badge v-if="badge" :tone="badgeTone">{{ badge }}</Badge>
         <Badge v-if="elapsedMs != null" tone="code" title="소요 시간">{{ fmtMs(elapsedMs) }}</Badge>
       </div>
+      <div class="flex items-center gap-1 shrink-0"><slot name="actions" />
       <button type="button" :aria-label="copied ? '복사됨' : '복사'" class="inline-flex items-center gap-1 text-xs px-2 py-1 rounded" style="color: var(--text-secondary);" :title="copied ? '복사됨' : '복사'" @click="copy">
         <component :is="copied ? Check : Copy" :size="13" :stroke-width="1.75" :style="{ color: copied ? 'var(--accent-positive)' : undefined }" />
         <span class="hidden sm:inline">{{ copied ? '복사됨' : '복사' }}</span>
       </button>
+      </div>
     </div>
     <pre class="sql-code m-0 overflow-auto" :style="{ background: 'var(--code-bg)', padding: '14px 16px', maxHeight, whiteSpace: lineNumbers ? 'pre' : 'pre-wrap', wordBreak: 'break-word' }" v-html="html"></pre>
   </div>

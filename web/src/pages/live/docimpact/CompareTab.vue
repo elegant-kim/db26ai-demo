@@ -43,7 +43,7 @@ watch(() => [route.path, route.query.demo, route.query.sub, route.query.q, route
   <div class="flex flex-col gap-5">
     <AskBar :store="s" @history="history = true" @open="open" />
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <MethodCard v-for="(m, i) in METHOD_IDS" :key="m" :no="i + 1" :method="m" :label="s.info?.methods[m] ?? m" :run="s.runs[m]" :active="s.active === m" :disabled="blocked"
+      <MethodCard v-for="(m, i) in METHOD_IDS" :key="m" :no="i + 1" :method="m" :label="s.info?.methods[m] ?? m" :run="s.runs[m]" :active="s.active === m" :disabled="blocked" :space="s.space"
         @select="s.active = m" @run="s.run(m)" @stop="s.stop(m)" />
     </div>
     <div v-if="s.runs[s.active].status !== 'idle'" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

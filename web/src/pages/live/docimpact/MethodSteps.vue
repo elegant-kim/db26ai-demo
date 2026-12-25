@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /** 처리 과정 — 단계마다 처리 방식, 실행한 쿼리(SQL · 벡터 SQL · SPARQL), 리턴 결과. 실행하는 동안 단계가 차례로 나타난다. */
 import { computed, ref, watch } from 'vue'
-import { Check, ChevronDown, ChevronRight, ListOrdered, X as XIcon } from 'lucide-vue-next'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, ListOrdered, X as XIcon } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Segmented from '@/components/demo/Segmented.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
+import { useHandoffStore, type HandoffKind } from '@/stores/handoff'
 import { fmtMs, fmtNum } from '@/lib/format'
 import type { GraphQuery, MethodId, Step } from '@/lib/docimpact'
 import type { DocImpactStore, MethodRun } from '@/stores/docimpact'
@@ -29,6 +31,25 @@ const key = (s: Step) => `${props.method}:${s.key}`
 const picked = ref<Record<string, string>>({})
 const query = (s: Step): GraphQuery | undefined => s.queries?.find((q) => q.key === picked.value[card.value]) ?? s.queries?.[0]
 const full = ref(false)
+
+// 쿼리를 그 기능의 메뉴에서 연다 — 쿼리는 넘김 저장소로, 돌아올 주소는 지금 화면
+const route = useRoute()
+const router = useRouter()
+const OPEN_IN: Record<MethodId, { label: string; kind: HandoffKind; path: string; query: Record<string, string> }> = {
+  nlp: { label: 'NL2SQL에서 열기', kind: 'sql', path: '/nl2sql', query: { sub: 'ask' } },
+  vector: { label: 'Vector Search에서 열기', kind: 'question', path: '/vector', query: { sub: 'search', mode: 'vector', rewrite: '0', rerank: '0' } },
+  ontology: { label: 'RDF에서 열기', kind: 'sparql', path: '/graph', query: { sub: 'rdf', set: props.store.space, part: 'sparql' } },
+}
+// 그 화면이 받는 모양만 — SQL 직접 실행은 SELECT 로 시작하는 문장, 검색 · RAG 는 검색 질의
+const handed = (s: Step) => (props.method === 'vector' ? s.query?.binds?.q?.[0] ?? '' : /^\s*select\b/i.test(s.query?.text ?? '') ? s.query!.text : '')
+// 깊이를 지정해 실행한 경로 질의는 SPARQL 화면(깊이 지정 없음)에서 제한 시간을 넘겨 링크를 두지 않는다
+const reopens = (q: GraphQuery) => !/ALL_MAX_PP_DEPTH\([1-9]/.test(q.sql)
+function openIn(text: string) {
+  const to = OPEN_IN[props.method]
+  const back = router.resolve({ path: '/live', query: { ...route.query, sub: 'compare' } }).fullPath
+  const h = useHandoffStore().put(to.kind, { text, back })
+  void router.push({ path: to.path, query: { ...to.query, from: 'live', h } })
+}
 
 /** 일치한 검색어를 표시해 나눈다 */
 function parts(text: string, terms: string[]): { t: string; hit: boolean }[] {
@@ -64,7 +85,9 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
           <p v-if="s.key === 'rewrite' && s.detail" class="quote">{{ s.detail }}</p>
           <div v-if="s.terms?.length" class="terms"><span>검색어</span><i v-for="t in s.terms" :key="t">{{ t }}</i></div>
 
-          <SqlBlock v-if="s.query" :code="s.query.text" :lang="s.query.lang === 'sparql' ? 'sparql' : 'sql'" label="실행 쿼리" :badge="s.query.model" badge-tone="info" max-height="300px" />
+          <SqlBlock v-if="s.query" :code="s.query.text" :lang="s.query.lang === 'sparql' ? 'sparql' : 'sql'" label="실행 쿼리" :badge="s.query.model" badge-tone="info" max-height="300px">
+            <template #actions><button v-if="handed(s)" type="button" class="go" @click="openIn(handed(s))">{{ OPEN_IN[method].label }}<ArrowUpRight :size="13" :stroke-width="1.75" /></button></template>
+          </SqlBlock>
           <div v-if="s.query?.binds?.q?.length" class="binds"><span>:q</span><ol><li v-for="(b, k) in s.query.binds.q" :key="k">{{ b }}</li></ol></div>
 
           <!-- 온톨로지 — 질의마다 SPARQL 과 리턴 결과 -->
@@ -74,7 +97,9 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
             </div>
             <template v-if="query(s)">
               <p class="how"><span>처리 방식</span>{{ query(s)!.how }}</p>
-              <SqlBlock :code="full ? query(s)!.sql : query(s)!.sparql" :lang="full ? 'sql' : 'sparql'" :label="full ? '실행 쿼리 — SQL(SEM_MATCH)' : '실행 쿼리 — SPARQL'" :elapsed-ms="query(s)!.ms" max-height="320px" />
+              <SqlBlock :code="full ? query(s)!.sql : query(s)!.sparql" :lang="full ? 'sql' : 'sparql'" :label="full ? '실행 쿼리 — SQL(SEM_MATCH)' : '실행 쿼리 — SPARQL'" :elapsed-ms="query(s)!.ms" max-height="320px">
+                <template #actions><button v-if="reopens(query(s)!)" type="button" class="go" @click="openIn(query(s)!.sparql)">{{ OPEN_IN.ontology.label }}<ArrowUpRight :size="13" :stroke-width="1.75" /></button></template>
+              </SqlBlock>
               <button type="button" class="swap" @click="full = !full">{{ full ? 'SPARQL 보기' : 'SQL(SEM_MATCH) 전문 보기' }}</button>
               <div class="res">
                 <div class="res-head">리턴 결과 <b>{{ fmtNum(query(s)!.count) }}건</b><span v-if="query(s)!.filter">{{ query(s)!.filter }} <b>{{ fmtNum(query(s)!.rows.length) }}건</b></span></div>
@@ -189,6 +214,7 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
 .tabs button b { margin-left: 6px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .tabs button.on { border-color: var(--accent-primary); background: var(--accent-primary-soft); color: var(--accent-primary); }
 .tabs button.on b { color: inherit; }
+.go { display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border: none; background: transparent; color: var(--accent-primary); font-size: 12px; white-space: nowrap; }
 .swap { align-self: flex-start; margin-top: -4px; padding: 0; border: none; background: transparent; color: var(--accent-primary); font-size: 12px; }
 .res { border: 1px solid var(--border-default); border-radius: var(--radius-control); overflow: hidden; }
 .res-head { padding: 6px 10px; font-size: 12px; font-weight: 500; color: var(--text-secondary); background: var(--bg-surface); border-bottom: 1px solid var(--border-default); }

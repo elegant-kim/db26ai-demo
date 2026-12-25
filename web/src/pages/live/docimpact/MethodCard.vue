@@ -1,15 +1,22 @@
 <script setup lang="ts">
 /** 방식 하나의 카드 — 실행 단추와, 실행한 뒤의 요약(개정 대상 · 연동 확인 · 응답 시간 · LLM 호출). 카드를 누르면 그 방식의 결과를 본다. */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Play, RotateCcw, Square } from 'lucide-vue-next'
+import { ArrowUpRight, Play, RotateCcw, Square } from 'lucide-vue-next'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import { fmtMs } from '@/lib/format'
 import { METHOD_TECH, type MethodId } from '@/lib/docimpact'
 import type { MethodRun } from '@/stores/docimpact'
 
-const props = defineProps<{ no: number; method: MethodId; label: string; run: MethodRun; active: boolean; disabled: boolean }>()
+const props = defineProps<{ no: number; method: MethodId; label: string; run: MethodRun; active: boolean; disabled: boolean; space: string }>()
 const emit = defineEmits<{ select: []; run: []; stop: [] }>()
+
+// 그 방식의 기능 메뉴
+const menu = computed(() => ({
+  nlp: { label: 'NL2SQL', to: { path: '/nl2sql', query: { sub: 'ask' } } },
+  vector: { label: 'Vector Search', to: { path: '/vector', query: { sub: 'search' } } },
+  ontology: { label: 'RDF', to: { path: '/graph', query: { sub: 'rdf', set: props.space } } },
+})[props.method])
 
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
@@ -31,6 +38,7 @@ const step = computed(() => Object.values(props.run.steps).flat().filter((x) => 
         <span class="no">{{ no }}</span>
         <span class="min-w-0"><span class="name">{{ label }}</span><span class="tech">{{ METHOD_TECH[method] }}</span></span>
       </button>
+      <RouterLink :to="menu.to" class="go" @click.stop>{{ menu.label }}<ArrowUpRight :size="12" :stroke-width="1.75" /></RouterLink>
       <Button v-if="run.status === 'running'" size="sm" variant="secondary" title="실행 중지" @click.stop="emit('stop')"><Square :size="12" :stroke-width="2" /> 중지</Button>
       <Button v-else size="sm" :variant="run.result ? 'secondary' : 'primary'" :disabled="disabled" @click.stop="emit('run')">
         <component :is="run.result ? RotateCcw : Play" :size="13" :stroke-width="2" /> {{ run.result ? '재실행' : '실행' }}
@@ -58,6 +66,7 @@ const step = computed(() => Object.values(props.run.steps).flat().filter((x) => 
 .method { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--bg-elevated); box-shadow: var(--shadow-card); cursor: pointer; transition: border-color 0.15s; }
 .method:hover { border-color: var(--border-strong); }
 .method.active { border-color: var(--accent-primary); box-shadow: inset 0 0 0 1px var(--accent-primary); }
+.go { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding-top: 4px; color: var(--accent-primary); font-size: 12px; white-space: nowrap; }
 .head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 0; border: none; background: transparent; text-align: left; }
 .no { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--bg-surface); color: var(--text-secondary); font-size: 13px; font-weight: 600; flex-shrink: 0; }
 .active .no { background: var(--accent-primary); color: var(--text-on-accent); }
