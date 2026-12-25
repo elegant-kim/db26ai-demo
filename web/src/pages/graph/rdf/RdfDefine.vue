@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * RDF › 정의 — 지금 그래프의 상태 + 만드는 문장 + 기본 예제 만들기 · 지우기.
+ * RDF › 정의 — 지금 그래프의 상태 + 만드는 문장 + 예제 생성 · 삭제.
  * 만들기는 수십 초(추론 그래프 하나에 10~20초) — 단계마다 서버가 알려 준다(SSE).
  */
 import { computed, ref } from 'vue'
@@ -43,13 +43,13 @@ function go(kind: 'recreate' | 'drop') {
       </div>
 
       <div class="mt-4 flex flex-wrap items-center gap-2">
-        <Button v-if="m && !m.ready" :busy="r.busy === 'create'" :disabled="!!r.busy && r.busy !== 'create'" @click="r.create()">기본 예제 만들기</Button>
+        <Button v-if="m && !m.ready" :busy="r.busy === 'create'" :disabled="!!r.busy && r.busy !== 'create'" @click="r.create()">예제 생성</Button>
         <template v-else-if="m">
-          <Button size="sm" variant="secondary" :busy="r.busy === 'create'" :disabled="!!r.busy && r.busy !== 'create'" @click="confirm = 'recreate'">다시 만들기</Button>
-          <Button size="sm" variant="danger" :busy="r.busy === 'drop'" :disabled="!!r.busy && r.busy !== 'drop'" @click="confirm = 'drop'">기본 예제 삭제</Button>
+          <Button size="sm" variant="secondary" :busy="r.busy === 'create'" :disabled="!!r.busy && r.busy !== 'create'" @click="confirm = 'recreate'">다시 생성</Button>
+          <Button size="sm" variant="danger" :busy="r.busy === 'drop'" :disabled="!!r.busy && r.busy !== 'drop'" @click="confirm = 'drop'">예제 삭제</Button>
         </template>
         <span class="text-xs" style="color: var(--text-muted);">
-          가상 규범 문서 5건 · 트리플 {{ m?.sample_triples ?? '—' }}건 · 생성 약 40초
+          {{ m?.desc }} · 트리플 {{ m?.sample_triples ?? '—' }}건 · 생성 약 40초
         </span>
       </div>
 
@@ -82,9 +82,9 @@ function go(kind: 'recreate' | 'drop') {
       </div>
     </Card>
 
-    <ConfirmModal :open="confirm !== ''" :title="confirm === 'drop' ? '기본 예제를 삭제할까요?' : '기본 예제를 다시 만들까요?'" :danger="confirm === 'drop'"
-      :confirm-label="confirm === 'drop' ? '삭제' : '다시 만들기'" @confirm="go(confirm as 'recreate' | 'drop')" @cancel="confirm = ''">
-      <template v-if="confirm === 'drop'">그래프 · 추론 그래프 2건 삭제(RDF 네트워크 유지). 삭제한 동안 「트리플」 · 「추론」 · 「SPARQL」 은 빈 화면. 복구: [기본 예제 만들기].</template>
+    <ConfirmModal :open="confirm !== ''" :title="confirm === 'drop' ? '예제를 삭제할까요?' : '예제를 다시 생성할까요?'" :danger="confirm === 'drop'"
+      :confirm-label="confirm === 'drop' ? '삭제' : '다시 생성'" @confirm="go(confirm as 'recreate' | 'drop')" @cancel="confirm = ''">
+      <template v-if="confirm === 'drop'">그래프 · 추론 그래프 2건 삭제(RDF 네트워크 유지). 삭제한 동안 「트리플」 · 「추론」 · 「SPARQL」 은 빈 화면. 복구: [예제 생성].</template>
       <template v-else>기존 그래프 삭제 후 재생성(약 40초). 그동안 다른 RDF 화면은 실패합니다.</template>
     </ConfirmModal>
   </div>

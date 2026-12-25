@@ -1,7 +1,6 @@
 <script setup lang="ts">
-/** 그림 — 리소스 4건과 「쓴다」 관계 3건을 노드와 간선으로. 색은 2D 구성도와 같은 분류 색. */
-import { CHAIN_EDGES, CHAIN_NODES } from '@/lib/graphCommon'
-import { FAMILY_COLOR, familyOf } from '@/lib/graphMap'
+/** 그림 — 과목 4건과 선수과목 3건을 노드와 간선으로. 원 안의 숫자는 테이블의 course_id 다(왼쪽 표의 행과 맞춰 본다). */
+import { CHAIN_EDGES, CHAIN_NODES, EXAMPLE } from '@/lib/graphCommon'
 import './figure.css'
 
 defineProps<{ label: string }>()
@@ -9,7 +8,7 @@ defineProps<{ label: string }>()
 const X = [80, 230, 380, 530]
 const Y = 56
 const R = 24
-const nodes = CHAIN_NODES.map((n, i) => ({ ...n, x: X[i], color: `var(${FAMILY_COLOR[familyOf(n.type)]})` }))
+const nodes = CHAIN_NODES.map((n, i) => ({ ...n, x: X[i], color: `var(${EXAMPLE.color[n.kind]})` }))
 const edges = CHAIN_EDGES.map((e, i) => ({ ...e, x1: X[i] + R + 4, x2: X[i + 1] - R - 7, mid: (X[i] + X[i + 1]) / 2 }))
 </script>
 
@@ -20,15 +19,15 @@ const edges = CHAIN_EDGES.map((e, i) => ({ ...e, x1: X[i] + R + 4, x2: X[i + 1] 
         <path d="M0 0 L10 5 L0 10 z" class="gcf-arrowhead" />
       </marker>
     </defs>
-    <g v-for="e in edges" :key="e.src">
+    <g v-for="e in edges" :key="e.id">
       <line :x1="e.x1" :y1="Y" :x2="e.x2" :y2="Y" class="gcf-edge" marker-end="url(#gcf-chain-arrow)" />
-      <text :x="e.mid" :y="Y - 9" text-anchor="middle" class="gcf-edge-label">{{ e.rel }}</text>
+      <text :x="e.mid" :y="Y - 9" text-anchor="middle" class="gcf-edge-label">{{ e.label }}</text>
     </g>
-    <g v-for="n in nodes" :key="n.name">
+    <g v-for="n in nodes" :key="n.id">
       <circle :cx="n.x" :cy="Y" :r="R" class="gcf-node" :style="{ stroke: n.color }" />
-      <text :x="n.x" :y="Y + 4" text-anchor="middle" class="gcf-short" :style="{ fill: n.color }">{{ n.short }}</text>
+      <text :x="n.x" :y="Y + 5" text-anchor="middle" class="gcf-short" :style="{ fill: n.color }">{{ n.id }}</text>
       <text :x="n.x" :y="Y + 46" text-anchor="middle" class="gcf-name">{{ n.name }}</text>
-      <text :x="n.x" :y="Y + 62" text-anchor="middle" class="gcf-sub">{{ n.typeLabel }}</text>
+      <text :x="n.x" :y="Y + 62" text-anchor="middle" class="gcf-sub">{{ n.category }}</text>
     </g>
   </svg>
 </template>

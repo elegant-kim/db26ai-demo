@@ -1,64 +1,123 @@
 <script setup lang="ts">
 /**
- * 공통 › 예제 둘러보기 — 결론 → 샘플 환경의 건수 → 「쓴다」 관계의 그림 → RDF 기본 예제 → 보는 순서(바로가기). 글은 TOUR.
- * 건수와 그림은 지금 DB 의 샘플 환경에서 읽는다(source=sample — 가상 회사). 읽기만 한다.
+ * 공통 › 예제 둘러보기 — 결론 → 예제 다섯의 카드(Property Graph 셋 · RDF 둘) → 화면 구성(바로가기). 글은 TOUR.
+ * 카드의 글은 정적이고, 건수 · 대표 질문 · 실행할 질의의 번호만 지금 서버에서 읽는다(읽기만 한다 — 예제를 만들거나 지우지 않는다).
+ * OCI 환경은 샘플(source=sample — 가상 회사)의 건수만 읽는다.
  */
 import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, Boxes, Map as MapIcon, Milestone, Share2 } from 'lucide-vue-next'
+import { ArrowRight, Milestone } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
+import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
-import Stat from '@/components/ui/Stat.vue'
-import LoadingBlock from '@/components/ui/LoadingBlock.vue'
-import { REL_LABEL, getEnvOverview, getGraphFull, type EnvGraphData, type EnvOverview } from '@/lib/graph'
-import { getRdfMeta, type RdfMeta } from '@/lib/rdf'
+import { REL_LABEL, getEnvOverview, type EnvOverview } from '@/lib/graph'
+import { getRdfExamples, getRdfMeta, type RdfExamples, type RdfMeta } from '@/lib/rdf'
+import { getLiveDemos, type LiveDemo } from '@/lib/live'
 import { fmtNum } from '@/lib/format'
-import { RDF_EXAMPLE, TOUR, type TourStep } from '@/lib/graphCommon'
+import { RDF_EXAMPLE, TOUR, type TourCard, type TourLink, type TourStep } from '@/lib/graphCommon'
+import { getQueries, getSets, type CxQuery, type CxSet } from './commonApi'
 import CommonLead from './CommonLead.vue'
-import CommonFigure from './CommonFigure.vue'
-import FigUses from './FigUses.vue'
 
 const emit = defineEmits<{ go: [Record<string, string>] }>()
+const L = TOUR.labels
 
+const sets = ref<Record<string, CxSet>>({})
+const setsFail = ref(false)
+const queries = ref<Record<string, CxQuery[]>>({})
 const ov = ref<EnvOverview | null>(null)
 const ovFail = ref(false)
-const full = ref<EnvGraphData | null>(null)
-const fullFail = ref(false)
 const meta = ref<RdfMeta | null>(null)
 const metaFail = ref(false)
+const examples = ref<RdfExamples | null>(null)
+const demos = ref<LiveDemo[] | null>(null)
 
 onMounted(() => {
+  void getSets().then((list) => { sets.value = Object.fromEntries(list.map((s) => [s.id, s])) }).catch(() => { setsFail.value = true })
+  for (const c of TOUR.cards) {
+    if (!c.questionKeys) continue
+    void getQueries(c.id).then((list) => { queries.value = { ...queries.value, [c.id]: list } }).catch(() => { /* 정적 질문을 그대로 보인다 */ })
+  }
   void getEnvOverview('sample', null).then((d) => { ov.value = d }).catch(() => { ovFail.value = true })
-  void getGraphFull('sample', null, { include_system: false, include_compartment: false }).then((d) => { full.value = d }).catch(() => { fullFail.value = true })
   void getRdfMeta().then((d) => { meta.value = d }).catch(() => { metaFail.value = true })
+  void getRdfExamples().then((d) => { examples.value = d }).catch(() => { /* 정적 질문을 그대로 보인다 */ })
+  void getLiveDemos().then((d) => { demos.value = d.demos ?? [] }).catch(() => { demos.value = [] })
 })
 
-const e = TOUR.env
-const stats = computed(() => {
-  const o = ov.value
-  if (!o) return []
-  return [
-    { label: e.stats.resources, value: fmtNum(o.totals.resources), hint: e.hints.resources },
-    { label: e.stats.relations, value: fmtNum(o.relations.total), hint: e.hints.relations },
-    { label: e.stats.projects, value: fmtNum(o.projects.length), hint: e.hints.projects },
-    { label: e.stats.types, value: fmtNum(o.totals.types), hint: e.hints.types },
-  ]
-})
-const relMax = computed(() => Math.max(1, ...(ov.value?.relations.by_type ?? []).map((r) => r.count)))
-const projectNames = computed<Record<string, string>>(() => Object.fromEntries((ov.value?.projects ?? []).map((p) => [p.project_key, p.name])))
+interface Chip { label: string; value: string }
+interface CardView { sub: string; chips: Chip[]; nodesLive: string; edgesLive: string; questions: string[]; links: TourLink[]; note: string }
+const n = (v: number) => `${fmtNum(v)}${L.unit}`
 
-const inferred = (rb: string) => meta.value?.inferred.find((i) => i.rulebase === rb)
-const rdfStats = computed(() => {
-  const m = meta.value
-  if (!m || !m.graph) return []
-  return [
-    { label: TOUR.rdf.stats.triples, value: m.triples },
-    { label: TOUR.rdf.stats.rdfs, value: inferred('RDFS')?.triples ?? null },
-    { label: TOUR.rdf.stats.owl, value: inferred('OWLPRIME')?.triples ?? null },
-  ].filter((s) => s.value !== null && s.value !== undefined)
-})
+/** 그래프가 있는 문서 세트 — RDF 의 데이터 고르기에 나오는 것과 같은 조건 */
+const docDemo = computed(() => (demos.value ?? []).find((d) => d.kind === 'docimpact' && d.space && d.graph) ?? null)
+
+function view(c: TourCard): CardView {
+  const v: CardView = { sub: '', chips: [], nodesLive: '', edgesLive: '', questions: c.questions, links: c.links.filter((l) => !l.runKey), note: '' }
+  if (c.id === 'social' || c.id === 'bank') {
+    const s = sets.value[c.id]
+    const qs = queries.value[c.id] ?? []
+    const asked = (c.questionKeys ?? []).map((k) => qs.find((q) => q.key === k)?.question).filter((x): x is string => !!x)
+    if (asked.length) v.questions = asked
+    if (setsFail.value) v.note = L.fail
+    if (s && !s.exists) {
+      v.note = L.missing
+      v.links = [{ label: TOUR.pg[0].label, query: { sub: 'pg', data: c.id, part: 'define' }, primary: true }]
+    } else {
+      if (s) {
+        v.chips = [{ label: L.count.nodes, value: fmtNum(s.counts.nodes) }, { label: L.count.edges, value: fmtNum(s.counts.edges) }]
+        v.nodesLive = s.kinds.nodes.map((k) => `${k.label} ${fmtNum(k.n)}`).join(' · ')
+        v.edgesLive = s.kinds.edges.map((k) => `${k.label} ${fmtNum(k.n)}`).join(' · ')
+      }
+      // 실행 단추는 그 질의의 번호를 알 때만
+      v.links = c.links.flatMap((l) => {
+        if (!l.runKey) return [l]
+        const q = qs.find((x) => x.key === l.runKey)
+        return q ? [{ ...l, query: { ...l.query, run: String(q.index) } }] : []
+      })
+    }
+  } else if (c.id === 'oci') {
+    const o = ov.value
+    if (ovFail.value) v.note = L.fail
+    if (o) {
+      v.chips = [{ label: L.count.resources, value: fmtNum(o.totals.resources) }, { label: L.count.relations, value: fmtNum(o.relations.total) }]
+      v.edgesLive = [...o.relations.by_type].sort((a, b) => b.count - a.count).slice(0, 3).map((r) => `${REL_LABEL[r.rel_type] ?? r.rel_type} ${fmtNum(r.count)}`).join(' · ')
+    }
+  } else if (c.id === 'family') {
+    const m = meta.value
+    v.sub = m?.desc || RDF_EXAMPLE.desc
+    if (metaFail.value) v.note = L.fail
+    if (m && !m.graph) {
+      v.note = L.rdfMissing
+      v.links = [{ label: TOUR.rdfSteps[0].label, query: TOUR.rdfSteps[0].query, primary: true }]
+    } else if (m) {
+      const inf = (rb: string) => m.inferred.find((i) => i.rulebase === rb && i.exists)
+      v.chips = [{ label: L.count.triples, value: n(m.triples) }]
+      const rdfs = inf('RDFS')
+      const owl = inf('OWLPRIME')
+      if (rdfs) v.chips.push({ label: L.count.rdfs, value: n(rdfs.triples) })
+      if (owl) v.chips.push({ label: L.count.owl, value: n(owl.triples) })
+    }
+    const asked = TOUR.familyQuestions.map((i) => examples.value?.infer.find((q) => q.index === i)?.title).filter((x): x is string => !!x)
+    if (asked.length) v.questions = asked
+  } else {
+    const d = docDemo.value
+    if (d?.space) {
+      v.sub = d.label
+      v.chips = [{ label: L.count.state, value: d.graph ?? '' }]
+      v.links = c.links.map((l) => ({ ...l, query: { ...l.query, set: d.space as string } }))
+    } else {
+      v.links = []
+      if (demos.value) v.note = L.docMissing
+    }
+  }
+  return v
+}
+const views = computed<Record<string, CardView>>(() => Object.fromEntries(TOUR.cards.map((c) => [c.id, view(c)])))
+const sections = [
+  { model: 'pg', title: TOUR.pgTitle, note: TOUR.pgNote, cards: TOUR.cards.filter((c) => c.model === 'pg') },
+  { model: 'rdf', title: TOUR.rdfTitle, note: TOUR.rdfNote, cards: TOUR.cards.filter((c) => c.model === 'rdf') },
+]
 const groups: { title: string; note: string; steps: TourStep[] }[] = [
-  { title: TOUR.pgTitle, note: TOUR.pgNote, steps: TOUR.pg },
-  { title: TOUR.rdfTitle, note: RDF_EXAMPLE.desc, steps: TOUR.rdfSteps },
+  { title: TOUR.pgTitle, note: TOUR.pgOrderNote, steps: TOUR.pg },
+  { title: TOUR.rdfTitle, note: TOUR.rdfOrderNote, steps: TOUR.rdfSteps },
 ]
 </script>
 
@@ -66,63 +125,45 @@ const groups: { title: string; note: string; steps: TourStep[] }[] = [
   <div class="flex flex-col gap-5">
     <CommonLead :lead="TOUR.lead" />
 
-    <Card :title="e.title" :subtitle="e.subtitle" :icon="Boxes">
-      <LoadingBlock v-if="!ov && !ovFail" />
-      <p v-if="ovFail" class="gc-caption">{{ e.fail }}</p>
-      <template v-if="ov">
-        <div class="grid grid-cols-2 xl:grid-cols-4 gap-3">
-          <Stat v-for="s in stats" :key="s.label" :label="s.label" :value="s.value" :hint="s.hint" />
-        </div>
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-x-8 gap-y-5 mt-5">
-          <section class="min-w-0">
-            <h4 class="gc-sub-title">{{ e.projectsTitle }}</h4>
-            <ul class="gc-bars">
-              <li v-for="p in ov.projects" :key="p.project_key">
-                <span class="gc-bar-name">{{ p.name }}</span>
-                <span class="gc-bar-track"><span class="gc-bar-fill" :style="{ width: `${(p.resources / Math.max(1, ov.totals.resources)) * 100}%` }"></span></span>
-                <span class="gc-bar-num">{{ fmtNum(p.resources) }}</span>
-              </li>
-            </ul>
-          </section>
-          <section class="min-w-0">
-            <h4 class="gc-sub-title">{{ e.relationsTitle }}</h4>
-            <ul class="gc-bars">
-              <li v-for="r in ov.relations.by_type" :key="r.rel_type">
-                <span class="gc-bar-name"><code>{{ r.rel_type }}</code> <span class="gc-bar-ko">{{ REL_LABEL[r.rel_type] ?? '' }}</span></span>
-                <span class="gc-bar-track"><span class="gc-bar-fill" :style="{ width: `${(r.count / relMax) * 100}%` }"></span></span>
-                <span class="gc-bar-num">{{ fmtNum(r.count) }}</span>
-              </li>
-            </ul>
-          </section>
-        </div>
-      </template>
-    </Card>
+    <section v-for="s in sections" :key="s.model" class="min-w-0">
+      <h3 class="gc-sec-title">{{ s.title }} <span class="gc-sec-note">{{ s.note }}</span></h3>
+      <div class="gc-cards" :class="s.model === 'pg' ? 'gc-cards-3' : 'gc-cards-2'">
+        <article v-for="c in s.cards" :key="c.id" class="gc-ex">
+          <header class="gc-ex-head">
+            <Badge :tone="c.model === 'pg' ? 'primary' : 'info'">{{ c.role }}</Badge>
+            <h4 class="gc-ex-name">{{ c.name }}</h4>
+            <span v-if="views[c.id].sub" class="gc-ex-sub">{{ views[c.id].sub }}</span>
+          </header>
+          <p class="gc-ex-what">{{ c.what }}</p>
+          <dl class="gc-ex-kv">
+            <dt>{{ L.nodes }}</dt>
+            <dd>{{ c.nodes }}<span v-if="views[c.id].nodesLive" class="gc-ex-live">{{ views[c.id].nodesLive }}</span></dd>
+            <dt>{{ L.edges }}</dt>
+            <dd>{{ c.edges }}<span v-if="views[c.id].edgesLive" class="gc-ex-live">{{ views[c.id].edgesLive }}</span></dd>
+          </dl>
+          <div class="gc-ex-q-title">{{ L.questions }}</div>
+          <ul class="gc-ex-q">
+            <li v-for="q in views[c.id].questions" :key="q">{{ q }}</li>
+          </ul>
+          <footer class="gc-ex-foot">
+            <div class="gc-ex-chips">
+              <span v-for="ch in views[c.id].chips" :key="ch.label" class="gc-ex-chip"><span class="gc-ex-chip-label">{{ ch.label }}</span><span class="gc-ex-chip-value">{{ ch.value }}</span></span>
+              <span v-if="views[c.id].note" class="gc-ex-note">{{ views[c.id].note }}</span>
+            </div>
+            <div class="gc-ex-links">
+              <Button v-for="l in views[c.id].links" :key="l.label" :variant="l.primary ? 'secondary' : 'ghost'" size="sm" :aria-label="`${c.name} ${l.label}`" @click="emit('go', l.query)">
+                {{ l.label }} <ArrowRight :size="14" :stroke-width="1.75" />
+              </Button>
+            </div>
+          </footer>
+        </article>
+      </div>
+    </section>
 
-    <Card :title="TOUR.map.title" :subtitle="TOUR.map.subtitle" :icon="MapIcon">
-      <template #actions>
-        <Button variant="secondary" size="sm" @click="emit('go', { sub: 'pg', part: 'explore' })">{{ TOUR.pg[1].label }} <ArrowRight :size="14" :stroke-width="1.75" /></Button>
-      </template>
-      <LoadingBlock v-if="!full && !fullFail" />
-      <p v-if="fullFail" class="gc-caption">{{ TOUR.map.fail }}</p>
-      <CommonFigure v-if="full" :caption="TOUR.map.caption">
-        <FigUses :nodes="full.nodes" :edges="full.edges" :rel="TOUR.map.rel" :label="TOUR.map.aria" :project-names="projectNames" />
-      </CommonFigure>
-    </Card>
-
-    <Card :title="TOUR.rdf.title" :subtitle="RDF_EXAMPLE.desc" :icon="Share2">
-      <template #actions>
-        <Button variant="secondary" size="sm" @click="emit('go', { sub: 'rdf', part: 'define' })">RDF › {{ TOUR.rdfSteps[0].label }} <ArrowRight :size="14" :stroke-width="1.75" /></Button>
-      </template>
-      <LoadingBlock v-if="!meta && !metaFail" />
-      <p v-if="metaFail" class="gc-caption">{{ TOUR.rdf.fail }}</p>
-      <template v-if="meta">
-        <div v-if="rdfStats.length" class="grid grid-cols-3 gap-3">
-          <Stat v-for="s in rdfStats" :key="s.label" :label="s.label" :value="`${fmtNum(s.value as number)}건`" size="md" />
-        </div>
-        <p v-else class="gc-caption" style="margin-top: 0;">{{ TOUR.rdf.missing }}</p>
-        <p class="gc-caption">{{ TOUR.rdf.more }}</p>
-      </template>
-    </Card>
+    <div class="gc-tour-notes">
+      <p>{{ TOUR.courseNote }}</p>
+      <p>{{ TOUR.sourceNote }}</p>
+    </div>
 
     <Card :title="TOUR.orderTitle" :subtitle="TOUR.orderSubtitle" :icon="Milestone">
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-x-8 gap-y-6">
@@ -145,18 +186,41 @@ const groups: { title: string; note: string; steps: TourStep[] }[] = [
 </template>
 
 <style scoped>
-.gc-caption { margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+.gc-sec-title { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.gc-sec-note { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .gc-sub-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .gc-sub-note { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
 
-.gc-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.gc-bars li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) 36px; align-items: center; gap: 10px; font-size: 13px; }
-.gc-bar-name { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gc-bar-name code { font-family: var(--font-mono); font-size: 12px; }
-.gc-bar-ko { font-size: 12px; color: var(--text-muted); }
-.gc-bar-track { height: 8px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border-default); overflow: hidden; }
-.gc-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent-primary); min-width: 2px; }
-.gc-bar-num { text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
+.gc-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 1100px) {
+  .gc-cards-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gc-cards-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.gc-ex {
+  display: flex; flex-direction: column; min-width: 0; padding: 16px 18px;
+  background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+}
+.gc-ex-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.gc-ex-name { margin: 0; font-size: 17px; font-weight: 600; color: var(--text-primary); }
+.gc-ex-sub { font-size: 12px; color: var(--text-muted); }
+.gc-ex-what { margin: 8px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--text-secondary); }
+.gc-ex-kv { margin: 12px 0 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+.gc-ex-kv dt { color: var(--text-muted); white-space: nowrap; }
+.gc-ex-kv dd { margin: 0; color: var(--text-primary); line-height: 1.5; }
+.gc-ex-live { display: block; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); }
+.gc-ex-q-title { margin-top: 12px; font-size: 12px; color: var(--text-muted); }
+.gc-ex-q { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gc-ex-q li { padding-left: 10px; border-left: 2px solid var(--accent-primary); font-size: 13.5px; line-height: 1.5; color: var(--text-primary); }
+.gc-ex-foot { margin-top: auto; padding-top: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.gc-ex-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gc-ex-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border-default); font-size: 12px; }
+.gc-ex-chip-label { color: var(--text-muted); }
+.gc-ex-chip-value { font-family: var(--font-mono); font-weight: 600; color: var(--text-primary); }
+.gc-ex-note { font-size: 12px; color: var(--text-muted); }
+.gc-ex-links { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+
+.gc-tour-notes { display: flex; flex-direction: column; gap: 4px; }
+.gc-tour-notes p { margin: 0; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
 
 .gc-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .gc-order li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-default); }

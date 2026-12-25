@@ -36,7 +36,10 @@ router.beforeEach((to) => {
     const { sub: _old, ...rest } = to.query
     return { path: '/productivity', query: { ...rest, sub: 'oci', part: sub } }
   }
-  if (to.path === '/graph' && typeof sub === 'string' && GRAPH_OLD_SUBS[sub]) return { path: '/graph', query: { ...to.query, sub: 'pg', part: GRAPH_OLD_SUBS[sub] } }
+  if (to.path === '/graph' && typeof sub === 'string' && GRAPH_OLD_SUBS[sub]) return { path: '/graph', query: { ...to.query, sub: 'pg', data: 'oci', part: GRAPH_OLD_SUBS[sub] } }
+  // 2026-12-25: Property Graph 의 기본 데이터는 예제(SNS)다 — OCI 환경에만 있는 값(출처 · 노드 · 보기 · 질문)을 든 주소는 그쪽으로
+  if (to.path === '/graph' && sub === 'pg' && !to.query.data && (to.query.source || to.query.focus || to.query.view || to.query.part === 'ask'))
+    return { path: '/graph', query: { ...to.query, data: 'oci' } }
   // 2026-12-24: 라이브 데모의 「문서 › RDF 그래프」 는 Graph › RDF 의 「문서 온톨로지」 가 됐다
   if (to.path === '/live' && sub === 'docs' && to.query.part === 'graph')
     return { path: '/graph', query: { sub: 'rdf', part: 'define', set: LIVE_FALLBACK.find((d) => d.key === to.query.demo)?.space ?? 'own' } }

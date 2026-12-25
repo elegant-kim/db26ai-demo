@@ -34,7 +34,7 @@ const sourceOptions = computed(() => (o.meta?.sources ?? []).filter((s) => s.ava
 const realInfo = computed(() => o.meta?.sources.find((s) => s.id === 'real') ?? null)
 /** [그래프] — Property Graph 의 그래프 탐색으로, 같은 출처로 넘어가 그 리소스를 펼친다 */
 function explore(id: string) {
-  void router.push({ path: '/graph', query: { sub: 'pg', part: 'explore', source: o.source, focus: id } })
+  void router.push({ path: '/graph', query: { sub: 'pg', data: 'oci', part: 'explore', source: o.source, focus: id } })
 }
 </script>
 

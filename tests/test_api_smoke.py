@@ -1473,7 +1473,7 @@ class TestRdf:
         own = {(x["s"]["v"], x["p"]["v"], x["o"]["v"]) for x in a["rows"]}
         assert r["total"] > 0 and not own & {(x["s"]["v"], x["p"]["v"], x["o"]["v"]) for x in r["rows"]}, "추론 그래프에는 새로 생긴 것만 있다"
         assert client.get("/api/rdf/triples", params={"source": "RDFS", "vocab": True, "size": 1}).json()["total"] > r["total"]
-        q = client.get("/api/rdf/triples", params={"q": "정보교류", "size": 200}).json()
+        q = client.get("/api/rdf/triples", params={"q": ":doyun", "size": 200}).json()
         assert 0 < q["total"] < a["total"]
         assert client.get("/api/rdf/triples", params={"source": "nope"}).status_code == 400
         assert client.get("/api/rdf/triples", params={"set": "nope"}).status_code == 400
@@ -1505,12 +1505,19 @@ class TestRdf:
         assert client.post("/api/rdf/infer/compare", json={"index": 99}).status_code == 400
 
     def test_SPARQL_실행과_거르기(self, client, meta):
-        d = client.post("/api/rdf/sparql", json={"query": "SELECT ?c WHERE { ?c :basedOn+ :extA_c45 }", "rulebase": "RDFS", "translate": True}).json()
-        assert d["ok"] and d["columns"] == ["c"] and sorted(r[0]["short"] for r in d["rows"]) == [":intB_c12", ":intC_c5", ":intD_c3"]
+        from app import rdf
+        for ex in rdf.SPARQL_EXAMPLES:
+            d = client.post("/api/rdf/sparql", json={"query": ex["sparql"], "rulebase": ex["rulebase"]}).json()
+            assert d["ok"] and d["count"] > 0, (ex["title"], d.get("error"))
+        d = client.post("/api/rdf/sparql", json={"query": "SELECT ?a WHERE { :seojun (:hasMother|:hasFather)+ ?a }", "translate": True}).json()
+        assert d["ok"] and d["columns"] == ["a"]
+        assert sorted(r[0]["short"] for r in d["rows"]) == [":cheolsu", ":jihyun", ":minho", ":okbun", ":sunja", ":yeongsu"]
         assert "translated_sql" in d and "SELECT" in d["translated_sql"].upper()
-        k = client.post("/api/rdf/sparql", json={"query": 'SELECT ?x ?l WHERE { ?x rdfs:label ?l FILTER(CONTAINS(STR(?l), "정보")) }'}).json()
-        assert k["ok"] and k["count"] >= 3 and all(r[1]["kind"] == "literal" for r in k["rows"])
-        assert client.post("/api/rdf/sparql", json={"query": "ASK { :intB_c12 :basedOn :extA_c45 }"}).json()["ok"]
+        k = client.post("/api/rdf/sparql", json={"query": 'SELECT ?x ?l WHERE { ?x rdfs:label ?l FILTER(CONTAINS(STR(?l), "서")) }'}).json()
+        assert k["ok"] and k["count"] == 2 and all(r[1]["kind"] == "literal" for r in k["rows"])
+        y = client.post("/api/rdf/sparql", json={"query": "SELECT ?p ?y WHERE { ?p :birthYear ?y FILTER(?y >= 1990) }"}).json()
+        assert y["ok"] and y["count"] == 6, "타입 있는 리터럴(xsd:integer)은 수로 비교된다"
+        assert client.post("/api/rdf/sparql", json={"query": "ASK { :seojun :hasMother :jihyun }"}).json()["ok"]
         for bad in ("INSERT DATA { :a :b :c }", "SELECT ?s WHERE { ?s ?p ?o } ; DROP GRAPH <x>", ""):
             assert client.post("/api/rdf/sparql", json={"query": bad}).status_code == 400
         assert client.post("/api/rdf/sparql", json={"query": "SELECT ?s WHERE { ?s ?p ?o }", "rulebase": "X"}).status_code == 400
@@ -1543,3 +1550,169 @@ class TestRdf:
         assert (after["triples"], [i["triples"] for i in after["inferred"]]) == (before["triples"], [i["triples"] for i in before["inferred"]])
         assert client.post("/api/rdf/sample/drop", json={"set": "pytest"}).json()["dropped"] == []
         assert client.post("/api/rdf/sample/create", json={"set": "nope"}).status_code == 400
+
+
+class TestPgx:
+    """③ Graph › Property Graph 의 예제 세트(2026-12-25) — SNS · 계좌 이체 · 대학 수강.
+
+    시연용 세트(GX_*)는 읽기만 한다 — 만들고 지우는 것은 `test: true` 의 PYTEST_GX_* 한 벌로. 답의 기준은 시드에서 파이썬으로
+    계산한 것(`tests/test_balance_pgx.py` 의 `reference`)이다.
+    """
+
+    SETS = ("social", "bank", "course")
+
+    def test_recent_queries(self, client):
+        """실행 쿼리 확인 — 그 세트의 그래프를 읽은 문장만, 시연용 조회에는 테스트 전용 그래프가 섞이지 않는다."""
+        assert client.get("/api/pgx/graph", params={"set": "social"}).status_code == 200
+        d = client.get("/api/pgx/recent-queries", params={"set": "social"}).json()
+        assert d["success"] is True and d["row_count"] == len(d["data"]) >= 1 and "v$sql" in d["sql_executed"], d
+        assert d["columns"][:2] == ["SQL_ID", "SQL_TEXT"]
+        assert all("GX_SNS_GRAPH" in r["SQL_TEXT"].upper() or len(r["SQL_TEXT"]) == 200 for r in d["data"])
+        assert not any("PYTEST_GX_" in r["SQL_TEXT"].upper() for r in d["data"])
+        assert client.get("/api/pgx/recent-queries", params={"set": "nope"}).status_code == 400
+
+    @pytest.fixture
+    def meta(self, client):
+        r = client.get("/api/pgx/meta")
+        d = r.json()
+        assert r.status_code == 200 and d["success"] is True, d
+        return {s["id"]: s for s in d["sets"]}
+
+    @staticmethod
+    def _check_set(client, set_id: str, test: bool) -> None:
+        """그 세트의 그래프가 시드와 같고, 대표 질의마다 SQL/PGQ = JOIN = 기준 답 = 기대 건수이며 강조가 기준과 같다."""
+        from test_balance_pgx import reference
+
+        from app import pgx
+        gs = pgx.SETS[set_id]
+        seed = pgx.seed_graph(gs)
+        g = client.get("/api/pgx/graph", params={"set": set_id, "test": test}).json()
+        assert g["success"] and g["truncated"] is False and "GRAPH_TABLE" in g["sql"], g.get("error")
+        assert g["nodes"] == seed["nodes"] and g["edges"] == seed["edges"], f"[{set_id}] DB 의 그래프가 시드와 다르다 — 「다시 생성」"
+        assert {k["kind"]: k["n"] for k in g["kinds"]["nodes"] + g["kinds"]["edges"]} == pgx.seed_counts(gs)["by_label"]
+        qs = client.get("/api/pgx/queries", params={"set": set_id, "test": test}).json()["queries"]
+        assert [q["key"] for q in qs] == [q.key for q in gs.queries]
+        for q in qs:
+            where = f"[{set_id}/{q['key']}]"
+            d = client.post("/api/pgx/compare", json={"set": set_id, "query_index": q["index"], "test": test}).json()
+            assert d["success"] and not d.get("pgq_error") and not d.get("sql_error"), f"{where} {d.get('pgq_error') or d.get('sql_error') or d.get('error')}"
+            assert d["pgq_data"] == d["sql_data"], f"{where} SQL/PGQ 와 JOIN 의 결과가 다르다"
+            assert d["pgq_columns"] == d["sql_columns"] and len(d["pgq_data"]) == q["expect"], f"{where} {len(d['pgq_data'])}건, 기대 {q['expect']}건"
+            assert d["label"] == q["title"] and d["why"] == q["what"] and d["pgq_plan"] and d["sql_plan"], where
+            assert "GRAPH_TABLE" in d["pgq_query"] and "GRAPH_TABLE" not in d["sql_query"], where
+            ref = reference(set_id, q["key"])
+            assert [{k: row[k] for k in ref[0]} for row in d["pgq_data"]] == ref, f"{where} 시드에서 계산한 답과 다르다"
+            r = client.post("/api/pgx/run", json={"set": set_id, "index": q["index"], "test": test}).json()
+            assert r["success"] and r["rows"] == d["pgq_data"] and r["row_count"] == r["expect"] == q["expect"], where
+            assert r["columns"] == d["pgq_columns"] and r["sql_executed"] == q["pgq"], where
+            assert list(r["column_labels"]) == r["columns"] and all(r["column_labels"][c] != c for c in r["columns"]), f"{where} 열의 보일 이름"
+            assert r["highlight"] == pgx.highlight(gs, gs.queries[q["index"]], ref, seed), f"{where} 강조할 노드 · 간선이 기준과 다르다"
+            assert r["highlight"]["nodes"] and r["highlight"]["edges"], where
+
+    def test_세트의_정의(self, meta):
+        from app import pgx
+        assert list(meta) == list(self.SETS) and [meta[s]["hidden"] for s in self.SETS] == [False, False, True]
+        for sid, s in meta.items():
+            gs = pgx.SETS[sid]
+            assert s["graph_name"] == f"GX_{gs.code}_GRAPH" and all(t["table"].startswith(f"GX_{gs.code}_") for t in s["tables"])
+            assert s["seed"] == pgx.seed_counts(gs) and s["queries"] == len(gs.queries)
+            assert "CREATE PROPERTY GRAPH" in s["ddl"] and s["statements"][-1]["key"] == "graph" and s["statements"][-1]["sql"] == s["ddl"]
+            assert [t["role"] for t in s["tables"]] == ["vertex"] * len(gs.vertices) + ["edge"] * len(gs.edges)
+            assert all(k["label"] and k["props"] is not None for k in s["kinds"]["nodes"] + s["kinds"]["edges"])
+            if s["exists"]:
+                assert s["stale"] is False and s["reason"] is None and s["counts"] == s["seed"], f"[{sid}] 옛 판으로 만든 세트 — 「다시 생성」"
+            else:
+                assert s["reason"] and s["counts"]["nodes"] == 0
+
+    @pytest.mark.parametrize("set_id", SETS)
+    def test_대표_질의는_PGQ와_JOIN이_같은_답이다(self, client, meta, set_id):
+        """이 화면의 주장 — 같은 질문을 두 방식으로. 한쪽이 오류이거나 줄이 다르면 비교가 아니다."""
+        if not meta[set_id]["exists"]:
+            pytest.skip(f"{meta[set_id]['label']} 예제가 없다 — Graph › Property Graph › 정의에서 생성한다")
+        self._check_set(client, set_id, test=False)
+
+    def test_심어_둔_패턴을_찾는다(self, client, meta):
+        if not meta["bank"]["exists"]:
+            pytest.skip("계좌 이체 예제가 없다")
+        d = client.post("/api/pgx/run", json={"set": "bank", "index": 0}).json()
+        assert d["key"] == "cycle" and sorted({r["HOPS"] for r in d["rows"]}) == [3, 4, 5], "순환 거래 — 길이가 다른 고리 셋"
+        assert len(d["highlight"]["edges"]) == 12 and len(d["highlight"]["nodes"]) == 12
+        assert d["rows"][0]["ROUTE"].endswith(d["rows"][0]["START_HOLDER"]), "돈이 출발 계좌로 돌아온다"
+        f = client.post("/api/pgx/run", json={"set": "bank", "index": 3}).json()
+        assert f["key"] == "funnel" and [r["SENDERS"] for r in f["rows"]] == [7, 5]
+
+    def test_펼치기는_이웃_한_단계다(self, client, meta):
+        if not meta["social"]["exists"]:
+            pytest.skip("SNS 예제가 없다")
+        d = client.post("/api/pgx/expand", json={"set": "social", "id": "person:30"}).json()
+        assert d["success"] and d["node"]["label"] == "소은결" and d["binds"] == {"key": 30} and ":key" in d["sql_executed"]
+        assert {(n["direction"], n["edge_kind"]) for n in d["neighbors"]} == {("OUT", "follows"), ("OUT", "wrote"), ("IN", "follows")}
+        assert len([n for n in d["neighbors"] if n["edge_kind"] == "follows"]) == 8, "팔로우 5 + 팔로워 3 — 무리 사이의 다리"
+        ids = {n["id"] for n in d["nodes"]}
+        assert all(n["id"] in ids for n in d["neighbors"]) and len(d["edges"]) == len(d["neighbors"])
+        post = client.post("/api/pgx/expand", json={"set": "social", "id": "post:3"}).json()
+        assert [n["label"] for n in post["neighbors"] if n["edge_kind"] == "wrote"] == ["문태오"], "게시글 테이블이 간선(작성)이기도 하다"
+
+    def test_질의_목록은_예제가_없어도_준다(self, client):
+        for sid in self.SETS:
+            d = client.get("/api/pgx/queries", params={"set": sid}).json()
+            assert d["success"] and 4 <= len(d["queries"]) <= 5
+            assert all(q["title"] and q["question"] and q["what"] and q["expect"] > 0 and "{T}" not in q["pgq"] + q["sql"] for q in d["queries"])
+        one = [q for q in client.get("/api/pgx/queries", params={"set": "course"}).json()["queries"] if q["key"] == "one_statement"]
+        assert len(one) == 1 and all(w in one[0]["pgq"] for w in ("GRAPH_TABLE", "JOIN", "JSON_OBJECT", "VECTOR_DISTANCE"))
+
+    def test_잘못된_요청은_400이다(self, client, meta):
+        assert client.get("/api/pgx/graph", params={"set": "nope"}).status_code == 400
+        assert client.get("/api/pgx/queries", params={"set": "ENV_GRAPH"}).status_code == 400
+        for path in ("/api/pgx/setup", "/api/pgx/drop"):
+            r = client.post(path, json={"set": "env"})
+            assert r.status_code == 400 and r.json()["success"] is False, "모르는 세트는 만들지도 삭제하지도 않는다"
+        some = next((s for s in self.SETS if meta[s]["exists"]), None)
+        if some:
+            kind = meta[some]["kinds"]["nodes"][0]["kind"]
+            for body in ({"id": f"{kind}:1 OR 1=1"}, {"id": f"{kind}:999999"}, {"id": "nope:1"}, {"id": ""}):
+                r = client.post("/api/pgx/expand", json={"set": some, **body})
+                assert r.status_code == 400 and r.json()["success"] is False, body
+            assert client.post("/api/pgx/run", json={"set": some, "index": 99}).status_code == 400
+            assert client.post("/api/pgx/compare", json={"set": some, "query_index": -1}).status_code == 400
+        assert client.post("/api/pgx/run", json={"set": "bank", "index": "x"}).status_code == 422
+
+    def test_테스트_세트를_만들고_삭제한다_시연용은_그대로다(self, client):
+        import json as _json
+
+        from app import pgx
+
+        def state(test: bool) -> dict:
+            return {s["id"]: (s["exists"], s["counts"]) for s in client.get("/api/pgx/meta", params={"test": test}).json()["sets"]}
+
+        before = state(False)
+        try:
+            for sid in self.SETS:
+                gs = pgx.SETS[sid]
+                with client.stream("POST", "/api/pgx/setup", json={"set": sid, "test": True}) as r:
+                    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+                    events, ev = [], None
+                    for line in r.iter_lines():
+                        if line.startswith("event:"):
+                            ev = line[6:].strip()
+                        elif line.startswith("data:"):
+                            events.append((ev, _json.loads(line[5:])))
+                assert events[-1][0] == "done", events[-1]
+                done = events[-1][1]
+                assert done["test"] is True and done["meta"]["exists"] and done["meta"]["counts"] == pgx.seed_counts(gs)
+                assert done["meta"]["graph_name"] == f"PYTEST_GX_{gs.code}_GRAPH"
+                keys = [d["key"] for e, d in events if e == "step" and d["status"] == "done" and d["key"] != "drop"]
+                assert keys == [s["key"] for s in pgx.statements(gs, test=True)], keys
+                made = [d["sql"] for e, d in events if e == "step" and d["status"] == "done"]
+                assert all(f"pytest_gx_{gs.code.lower()}_" in sql for sql in made), "테스트는 PYTEST_GX_ 로 시작하는 것만 만든다"
+                self._check_set(client, sid, test=True)
+        finally:
+            dropped = {sid: client.post("/api/pgx/drop", json={"set": sid, "test": True}).json() for sid in self.SETS}
+        for sid, d in dropped.items():
+            assert d["success"] and len(d["dropped"]) == len(pgx.SETS[sid].tables) + 1, d
+            assert all("pytest_gx_" in sql for sql in d["dropped"]), d["dropped"]
+        assert all(not exists for exists, _ in state(True).values())
+        assert state(False) == before, "시연용 세트는 그대로다"
+        gone = client.get("/api/pgx/graph", params={"set": "course", "test": True})
+        assert gone.status_code == 400 and "예제" in gone.json()["error"], "없는 예제를 읽으면 400 과 까닭"
+        assert client.post("/api/pgx/drop", json={"set": "course", "test": True}).json()["dropped"] == []

@@ -94,7 +94,7 @@ onMounted(async () => {
 useRunParam('/graph', async () => {
   await ready
   if (view.value === '3d' && g.nodeList.length <= 8) { await g.full(); setTimeout(() => g3.value?.fit(), 1800) }
-}, () => route.query.sub !== 'rdf' && (route.query.part ?? 'explore') === 'explore' && !route.query.focus && !route.query.source)
+}, () => route.query.sub === 'pg' && route.query.data === 'oci' && (route.query.part ?? 'explore') === 'explore' && !route.query.focus && !route.query.source)
 watch(() => [g.source, g.mask], async () => { if (navigating) return; project.value = ''; await g.seed(); if (view.value === '2d') await ensureFull() })
 
 // ── 그리기 규칙: 색 = 프로젝트, 크기 = 종류의 무게, 선 색 = 관계 종류 ──
@@ -211,7 +211,7 @@ const impactByHop = computed(() => {
 
     <!-- 오른쪽: 고른 노드 · 실행한 SQL/PGQ -->
     <div class="flex flex-col gap-5">
-      <Card title="방금 실행한 SQL/PGQ" :subtitle="g.lastQuery ? g.lastQuery.title : '노드 선택 전'" compact>
+      <Card title="실행한 SQL/PGQ" :subtitle="g.lastQuery ? g.lastQuery.title : '노드 선택 전'" compact>
         <template v-if="g.lastQuery">
           <SqlBlock :code="g.lastQuery.sql" label="SQL/PGQ" badge="GRAPH_TABLE" :elapsed-ms="g.lastQuery.elapsedMs" max-height="230px" />
           <div class="mt-1.5 text-xs flex flex-wrap gap-x-3" style="color: var(--text-muted);">

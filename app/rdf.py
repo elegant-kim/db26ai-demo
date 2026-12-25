@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 NET = "DEMO_RDF"                       # RDF 네트워크 — 부속 오브젝트가 `DEMO_RDF#…` 이름으로 생긴다
 TABLESPACE = "DATA"
-NS = "https://db26ai.example/reg#"     # 표본 · 문서 온톨로지의 이름 공간
+NS = "https://db26ai.example/family#"  # 기본 예제의 이름 공간(접두어 `:`) — 문서 온톨로지는 app/di_* 의 것을 따로 쓴다
 RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 RDFS_NS = "http://www.w3.org/2000/01/rdf-schema#"
 OWL_NS = "http://www.w3.org/2002/07/owl#"
@@ -54,7 +54,7 @@ class GraphSet:
 
 
 SETS = {
-    "sample": GraphSet("sample", "기본 예제", "RDF_SAMPLE", "지어낸 규범 문서 몇 건 — 문서 종류의 계층 · 조항 · 근거 관계. 문서 없이 RDF 를 소개할 때 쓴다"),
+    "sample": GraphSet("sample", "기본 예제", "RDF_SAMPLE", "가상 가족 관계 — 14명 · 4세대"),
     # 통합 테스트 전용 — 테스트는 이것만 만들고 지운다(Mac 과 운영이 같은 DB 라 표본 그래프를 건드리지 않는다)
     "pytest": GraphSet("pytest", "테스트", "PYTEST_RDF", "통합 테스트 전용", test=True),
 }
@@ -66,81 +66,90 @@ def get_set(key: str) -> GraphSet:
     return SETS[key]
 
 
-# ── 기본 예제(표본 그래프) — 전부 지어낸 것이다 ─────────────────────────────────────────
+# ── 기본 예제(가족 관계) — 전부 지어낸 것이다 ────────────────────────────────────────────
 def _i(name: str) -> str:
     return f"<{NS}{name}>"
 
 
 _SUB, _SPO, _TYPE, _LABEL = f"<{RDFS_NS}subClassOf>", f"<{RDFS_NS}subPropertyOf>", f"<{RDF_NS}type>", f"<{RDFS_NS}label>"
-_DOM, _RNG = f"<{RDFS_NS}domain>", f"<{RDFS_NS}range>"
+_INV, _TRANS, _SYM = f"<{OWL_NS}inverseOf>", f"<{OWL_NS}TransitiveProperty>", f"<{OWL_NS}SymmetricProperty>"
 
 
 def _ko(text: str) -> str:
     return '"' + text.replace('"', "'") + '"@ko'
 
 
+def _int(value: int) -> str:
+    return f'"{int(value)}"^^<{XSD_NS}integer>'
+
+
+# (IRI, 이름, 종류, 태어난 해, 어머니, 아버지) — 어머니 · 아버지만 적는다. 부모 · 조상 · 자녀는 추론이 만든다
+_PEOPLE = [
+    ("cheolsu", "박철수", "Man", 1937, "", ""), ("okbun", "한옥분", "Woman", 1940, "", ""),
+    ("yeongsu", "김영수", "Man", 1938, "", ""), ("sunja", "이순자", "Woman", 1941, "", ""),
+    ("minho", "김민호", "Man", 1963, "sunja", "yeongsu"), ("jihyun", "박지현", "Woman", 1965, "okbun", "cheolsu"),
+    ("mikyung", "김미경", "Woman", 1966, "sunja", "yeongsu"), ("sunghoon", "정성훈", "Man", 1964, "", ""),
+    ("seojun", "김서준", "Man", 1990, "jihyun", "minho"), ("seoyeon", "김서연", "Woman", 1993, "jihyun", "minho"),
+    ("haneul", "정하늘", "Woman", 1992, "mikyung", "sunghoon"), ("yujin", "최유진", "Woman", 1991, "", ""),
+    ("doyun", "김도윤", "Man", 2018, "yujin", "seojun"), ("jia", "김지아", "Woman", 2021, "yujin", "seojun"),
+]
+# 대칭 관계는 한쪽 방향만 적는다
+_SPOUSES = [("cheolsu", "okbun"), ("yeongsu", "sunja"), ("minho", "jihyun"), ("sunghoon", "mikyung"), ("seojun", "yujin")]
+_SIBLINGS = [("minho", "mikyung"), ("seojun", "seoyeon"), ("doyun", "jia")]
+
 SAMPLE_TRIPLES: list[tuple[str, str, str]] = [
-    # 문서 종류의 계층
-    (_i("ExternalNorm"), _SUB, _i("Norm")), (_i("InternalNorm"), _SUB, _i("Norm")),
-    (_i("Law"), _SUB, _i("ExternalNorm")), (_i("SupervisoryRegulation"), _SUB, _i("ExternalNorm")), (_i("AssociationStandard"), _SUB, _i("ExternalNorm")),
-    (_i("InternalRegulation"), _SUB, _i("InternalNorm")), (_i("InternalGuideline"), _SUB, _i("InternalNorm")), (_i("InternalManual"), _SUB, _i("InternalNorm")),
-    (_i("Norm"), _LABEL, _ko("규범")), (_i("ExternalNorm"), _LABEL, _ko("외부 규범")), (_i("InternalNorm"), _LABEL, _ko("내부 규범")),
-    (_i("AssociationStandard"), _LABEL, _ko("협회 표준기준")), (_i("InternalRegulation"), _LABEL, _ko("내부 규정")),
-    (_i("InternalGuideline"), _LABEL, _ko("내부 지침")), (_i("InternalManual"), _LABEL, _ko("업무 매뉴얼")),
+    # 종류의 계층
+    (_i("Man"), _SUB, _i("Person")), (_i("Woman"), _SUB, _i("Person")),
+    (_i("Person"), _LABEL, _ko("사람")), (_i("Man"), _LABEL, _ko("남자")), (_i("Woman"), _LABEL, _ko("여자")),
     # 관계의 계층과 규칙
-    (_i("delegatedBy"), _SPO, _i("basedOn")), (_i("cites"), _SPO, _i("basedOn")),
-    (_i("basedOn"), _TYPE, f"<{OWL_NS}TransitiveProperty>"),
-    (_i("basedOn"), _LABEL, _ko("근거한다")), (_i("delegatedBy"), _LABEL, _ko("위임받았다")), (_i("cites"), _LABEL, _ko("인용한다")),
-    (_i("partOf"), _DOM, _i("Clause")), (_i("partOf"), _RNG, _i("Norm")), (_i("Clause"), _LABEL, _ko("조항")),
-    # 주제의 계층
-    (_i("TopicInfoBarrier"), _i("broader"), _i("TopicConflict")), (_i("TopicConflict"), _i("broader"), _i("TopicInternalControl")),
-    (_i("TopicInfoBarrier"), _LABEL, _ko("정보교류차단")), (_i("TopicConflict"), _LABEL, _ko("이해상충 관리")), (_i("TopicInternalControl"), _LABEL, _ko("내부통제")),
-    # 문서 다섯 건
-    (_i("docExtA"), _TYPE, _i("AssociationStandard")), (_i("docExtA"), _LABEL, _ko("표준기준(예시)")),
-    (_i("docIntB"), _TYPE, _i("InternalRegulation")), (_i("docIntB"), _LABEL, _ko("내부통제규정(예시)")),
-    (_i("docIntC"), _TYPE, _i("InternalGuideline")), (_i("docIntC"), _LABEL, _ko("정보교류차단 지침(예시)")),
-    (_i("docIntD"), _TYPE, _i("InternalManual")), (_i("docIntD"), _LABEL, _ko("운용부서 업무 매뉴얼(예시)")),
-    (_i("docIntX"), _TYPE, _i("InternalGuideline")), (_i("docIntX"), _LABEL, _ko("임직원 매매 지침(예시)")),
-    # 조항과 근거 관계 — 외부 조항 ← 규정 ← 지침 ← 매뉴얼 로 한 줄, 그리고 주제만 같은 조항 하나
-    (_i("extA_c45"), _i("partOf"), _i("docExtA")), (_i("extA_c45"), _i("hasTopic"), _i("TopicInfoBarrier")), (_i("extA_c45"), _LABEL, _ko("표준기준 제45조(정보교류의 차단)")),
-    (_i("intB_c12"), _i("partOf"), _i("docIntB")), (_i("intB_c12"), _i("basedOn"), _i("extA_c45")), (_i("intB_c12"), _LABEL, _ko("내부통제규정 제12조(정보교류 차단)")),
-    (_i("intC_c5"), _i("partOf"), _i("docIntC")), (_i("intC_c5"), _i("delegatedBy"), _i("intB_c12")), (_i("intC_c5"), _LABEL, _ko("정보교류차단 지침 제5조(차단 대상 정보)")),
-    (_i("intD_c3"), _i("partOf"), _i("docIntD")), (_i("intD_c3"), _i("cites"), _i("intC_c5")), (_i("intD_c3"), _LABEL, _ko("업무 매뉴얼 3.2(정보 요청 절차)")),
-    (_i("intX_c1"), _i("partOf"), _i("docIntX")), (_i("intX_c1"), _i("hasTopic"), _i("TopicConflict")), (_i("intX_c1"), _LABEL, _ko("임직원 매매 지침 제1조(목적)")),
+    (_i("hasMother"), _SPO, _i("hasParent")), (_i("hasFather"), _SPO, _i("hasParent")), (_i("hasParent"), _SPO, _i("hasAncestor")),
+    (_i("hasAncestor"), _TYPE, _TRANS), (_i("hasChild"), _INV, _i("hasParent")),
+    (_i("hasSpouse"), _TYPE, _SYM), (_i("hasSibling"), _TYPE, _SYM),
+    *[(_i(name), _LABEL, _ko(label)) for name, label in (
+        ("hasMother", "어머니"), ("hasFather", "아버지"), ("hasParent", "부모"), ("hasAncestor", "조상"),
+        ("hasChild", "자녀"), ("hasSpouse", "배우자"), ("hasSibling", "형제자매"))],
+    # 사람
+    *[t for iri, name, kind, born, mother, father in _PEOPLE for t in (
+        (_i(iri), _TYPE, _i(kind)), (_i(iri), _LABEL, _ko(name)), (_i(iri), _i("birthYear"), _int(born)),
+        *([(_i(iri), _i("hasMother"), _i(mother))] if mother else []),
+        *([(_i(iri), _i("hasFather"), _i(father))] if father else []))],
+    *[(_i(x), _i("hasSpouse"), _i(y)) for x, y in _SPOUSES],
+    *[(_i(x), _i("hasSibling"), _i(y)) for x, y in _SIBLINGS],
 ]
 
-# 추론 전후 비교 — 같은 SPARQL 을 규칙 없이 · 규칙과 함께. 건수는 표본 그래프의 것(테스트가 지킨다)
+# 추론 전후 비교 — 같은 SPARQL 을 규칙 없이 · 규칙과 함께. 건수는 기본 예제의 것(테스트가 지킨다)
 INFER_QUERIES = [
-    {"title": "내부 규범에 속하는 문서는?", "rule": "상위 종류 (rdfs:subClassOf)", "rulebase": "RDFS",
-     "what": "문서에는 「내부 지침」 · 「업무 매뉴얼」 같은 종류만 적혀 있다. 「내부 지침은 내부 규범의 하위 종류」 라는 규칙이 있어, 추론을 켜면 「내부 규범」 으로 물어도 나온다.",
-     "sparql": "SELECT ?doc ?label WHERE { ?doc rdf:type :InternalNorm . ?doc rdfs:label ?label }", "plain": 0, "inferred": 4},
-    {"title": "어느 조항이 무엇에 근거하나?", "rule": "상위 관계 (rdfs:subPropertyOf)", "rulebase": "RDFS",
-     "what": "관계는 「근거한다」 · 「위임받았다」 · 「인용한다」 셋으로 적혀 있다. 뒤의 둘이 「근거한다」 의 하위 관계라서, 추론을 켜면 한 관계로 묻는다.",
-     "sparql": "SELECT ?clause ?base WHERE { ?clause :basedOn ?base }", "plain": 1, "inferred": 3},
-    {"title": "표준기준 제45조가 바뀌면 영향 받는 조항은?", "rule": "전이 (owl:TransitiveProperty)", "rulebase": "OWLPRIME",
-     "what": "지침은 규정에, 매뉴얼은 지침에 근거한다 — 외부 조항을 직접 인용한 것은 규정 하나뿐이다. 「근거한다」 가 전이 관계라서, 추론을 켜면 몇 단계 아래의 조항까지 한 번에 나온다.",
-     "sparql": "SELECT ?clause ?label WHERE { ?clause :basedOn :extA_c45 . ?clause rdfs:label ?label }", "plain": 1, "inferred": 3},
-    {"title": "조항은 무엇인가?", "rule": "정의역 (rdfs:domain)", "rulebase": "RDFS",
-     "what": "어느 것도 「조항」 이라고 적지 않았다. 「~의 일부(partOf)를 가진 것은 조항」 이라는 규칙에서, 추론이 종류를 만들어 낸다.",
-     "sparql": "SELECT ?c WHERE { ?c rdf:type :Clause }", "plain": 0, "inferred": 5},
+    {"title": "사람은 누구?", "rule": "상위 종류 (rdfs:subClassOf)", "rulebase": "RDFS",
+     "what": "입력: 남자 · 여자. 규칙: 남자 · 여자 ⊂ 사람",
+     "sparql": "SELECT ?person ?name WHERE { ?person rdf:type :Person . ?person rdfs:label ?name }", "plain": 0, "inferred": 14},
+    {"title": "김서준의 부모는?", "rule": "상위 관계 (rdfs:subPropertyOf)", "rulebase": "RDFS",
+     "what": "입력: 어머니 · 아버지. 규칙: 어머니 · 아버지 ⊂ 부모",
+     "sparql": "SELECT ?parent ?name WHERE { :seojun :hasParent ?parent . ?parent rdfs:label ?name }", "plain": 0, "inferred": 2},
+    {"title": "김도윤의 조상은?", "rule": "전이 (owl:TransitiveProperty)", "rulebase": "OWLPRIME",
+     "what": "입력: 어머니 · 아버지. 규칙: 부모 ⊂ 조상, 조상은 전이 관계",
+     "sparql": "SELECT ?ancestor ?name WHERE { :doyun :hasAncestor ?ancestor . ?ancestor rdfs:label ?name }", "plain": 0, "inferred": 8},
+    {"title": "이순자의 자녀는?", "rule": "역관계 (owl:inverseOf)", "rulebase": "OWLPRIME",
+     "what": "입력: 자녀 쪽의 어머니. 규칙: 자녀는 부모의 역관계",
+     "sparql": "SELECT ?child ?name WHERE { :sunja :hasChild ?child . ?child rdfs:label ?name }", "plain": 0, "inferred": 2},
 ]
 
 # SPARQL 화면의 예시
 SPARQL_EXAMPLES = [
     {"title": "전부 보기 (20건)", "rulebase": "", "sparql": "SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 20"},
-    {"title": "문서와 그 종류의 이름", "rulebase": "", "sparql": "SELECT ?doc ?kind WHERE { ?d rdf:type ?k . ?d rdfs:label ?doc . ?k rdfs:label ?kind }"},
-    {"title": "여러 단계를 경로로 묻기 (:basedOn+)", "rulebase": "RDFS",
-     "sparql": "SELECT ?clause WHERE { ?clause :basedOn+ :extA_c45 }"},
-    {"title": "「정보」 가 든 이름 찾기 (FILTER)", "rulebase": "",
-     "sparql": 'SELECT ?x ?label WHERE { ?x rdfs:label ?label FILTER(CONTAINS(STR(?label), "정보")) }'},
-    {"title": "주제의 위쪽까지 — 이해상충 관리에 속한 조항", "rulebase": "",
-     "sparql": "SELECT ?clause ?topic WHERE { ?clause :hasTopic ?t . ?t :broader* :TopicConflict . ?t rdfs:label ?topic }"},
+    {"title": "이름과 태어난 해 (1990년 이후)", "rulebase": "",
+     "sparql": "SELECT ?name ?year WHERE { ?p rdfs:label ?name . ?p :birthYear ?year FILTER(?year >= 1990) }"},
+    {"title": "여러 단계를 경로로 묻기 (어머니 | 아버지)+", "rulebase": "",
+     "sparql": "SELECT ?name WHERE { :doyun (:hasMother|:hasFather)+ ?a . ?a rdfs:label ?name }"},
+    {"title": "「서」 가 든 이름 찾기 (FILTER)", "rulebase": "",
+     "sparql": 'SELECT ?x ?name WHERE { ?x rdfs:label ?name FILTER(CONTAINS(STR(?name), "서")) }'},
+    {"title": "김미경의 형제자매 (대칭 관계)", "rulebase": "OWLPRIME",
+     "sparql": "SELECT ?name WHERE { :mikyung :hasSibling ?s . ?s rdfs:label ?name }"},
 ]
 
 
 # ── 작은 도구 ───────────────────────────────────────────────────────────────
 def short(value: str | None) -> str:
-    """IRI 를 짧은 이름으로(`:intB_c12`, `rdfs:label`). 모르는 이름 공간은 그대로."""
+    """IRI 를 짧은 이름으로(`:doyun`, `rdfs:label`). 모르는 이름 공간은 그대로."""
     if not value:
         return ""
     for pre, ns in PREFIXES:
@@ -150,7 +159,7 @@ def short(value: str | None) -> str:
 
 
 def expand(text: str) -> str:
-    """화면에 보이는 짧은 이름(`:intB_c12`, `rdfs:label`)을 온 IRI 로 — 트리플 표의 검색어. 그 밖의 글은 그대로."""
+    """화면에 보이는 짧은 이름(`:doyun`, `rdfs:label`)을 온 IRI 로 — 트리플 표의 검색어. 그 밖의 글은 그대로."""
     for pre, ns in PREFIXES:
         if text.startswith(pre) and re.fullmatch(r"[\w.-]+", text[len(pre):]):
             return ns + text[len(pre):]
@@ -445,6 +454,7 @@ def build_graph(asserted: list[tuple], inferred: list[tuple], rulebase: str = ""
     truncated = False
     rdf_type, sub_class, sub_prop = RDF_NS + "type", RDFS_NS + "subClassOf", RDFS_NS + "subPropertyOf"
     domain, rng, label = RDFS_NS + "domain", RDFS_NS + "range", RDFS_NS + "label"
+    inverse = OWL_NS + "inverseOf"
 
     def node(iri: str) -> dict:
         if iri not in nodes:
@@ -477,6 +487,8 @@ def build_graph(asserted: list[tuple], inferred: list[tuple], rulebase: str = ""
             elif p == sub_class:
                 classes.update((s, o))
             elif p == sub_prop:
+                properties.update((s, o))
+            elif p == inverse:
                 properties.update((s, o))
             elif p in (domain, rng):
                 properties.add(s)

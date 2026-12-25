@@ -1,32 +1,44 @@
 <script setup lang="ts">
-/** 공통 › 왜 그래프인가 — 결론 한 문장 → 같은 데이터의 두 관점 → 용어 → 단계가 늘 때 → 근거. 글은 lib/graphCommon.ts 의 WHY. */
-import { onMounted, ref } from 'vue'
+/**
+ * 공통 › 왜 그래프인가 — 결론 한 문장 → 같은 데이터의 두 관점 → 용어 → 단계가 늘 때 → 근거. 글은 lib/graphCommon.ts 의 WHY.
+ * 예제는 대학 수강(설명 전용). 그림과 표는 정적이고, 두 문장만 서버에서 읽는다 — 들어올 때 실행하는 질의는 없다.
+ */
+import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, BookA, Rows3, TrendingUp } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
+import LoadingBlock from '@/components/ui/LoadingBlock.vue'
+import Segmented from '@/components/demo/Segmented.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
-import { getPgqQueries, type PgqQueryDef } from '@/lib/graph'
-import { CHAIN_EDGES, CHAIN_NODES, WHY } from '@/lib/graphCommon'
+import { fmtNum } from '@/lib/format'
+import { EXAMPLE, WHY } from '@/lib/graphCommon'
+import { getQueries, lineCount, type CxQuery } from './commonApi'
 import CommonLead from './CommonLead.vue'
 import CommonFigure from './CommonFigure.vue'
 import CommonPoints from './CommonPoints.vue'
 import CommonCompare from './CommonCompare.vue'
+import CommonMiniTable from './CommonMiniTable.vue'
 import FigChain from './FigChain.vue'
 import FigVocab from './FigVocab.vue'
 
 const emit = defineEmits<{ go: [Record<string, string>] }>()
+const h = WHY.hops
 
-// 2단계 질문의 두 문장 — 정본은 서버의 비교 예시(app/envgraph.py). 여기에 옮겨 적지 않고 읽어 온다
-const sample = ref<PgqQueryDef | null>(null)
+// 단계별 두 문장 — 정본은 서버의 예제 세트(대표 질의). 여기에 옮겨 적지 않고 읽어 온다
+const queries = ref<CxQuery[]>([])
+const loading = ref(true)
 const failed = ref(false)
+const picked = ref(h.pickDefault)
 onMounted(async () => {
   try {
-    const list = await getPgqQueries()
-    sample.value = list.find((q) => q.index === WHY.hops.liveIndex) ?? null
-    failed.value = !sample.value
-  } catch { failed.value = true }
+    queries.value = await getQueries(EXAMPLE.set)
+    failed.value = !h.picks.some((p) => queries.value.some((q) => q.key === p.key))
+  } catch { failed.value = true } finally { loading.value = false }
 })
+const options = computed(() => h.picks.filter((p) => queries.value.some((q) => q.key === p.key)).map((p) => ({ value: p.key, label: p.label })))
+const sample = computed(() => queries.value.find((q) => q.key === picked.value) ?? queries.value.find((q) => options.value.some((o) => o.value === q.key)) ?? null)
+const withLines = (label: string, code: string) => `${label} · ${lineCount(code)}${h.linesUnit}`
 </script>
 
 <template>
@@ -43,20 +55,7 @@ onMounted(async () => {
         <div class="min-w-0">
           <div class="gc-side-title">{{ WHY.views.tableSide }}</div>
           <div class="flex flex-col gap-3">
-            <div class="gc-mini-wrap">
-              <table class="gc-mini">
-                <caption>{{ WHY.views.resourceTable }}</caption>
-                <thead><tr><th scope="col">display_name</th><th scope="col">resource_type</th></tr></thead>
-                <tbody><tr v-for="n in CHAIN_NODES" :key="n.name"><td>{{ n.name }}</td><td>{{ n.type }}</td></tr></tbody>
-              </table>
-            </div>
-            <div class="gc-mini-wrap">
-              <table class="gc-mini">
-                <caption>{{ WHY.views.relationTable }}</caption>
-                <thead><tr><th scope="col">src</th><th scope="col">rel_type</th><th scope="col">dst</th></tr></thead>
-                <tbody><tr v-for="e in CHAIN_EDGES" :key="e.src"><td>{{ e.src }}</td><td>{{ e.rel }}</td><td>{{ e.dst }}</td></tr></tbody>
-              </table>
-            </div>
+            <CommonMiniTable v-for="t in WHY.views.tables" :key="t.caption" :table="t" />
           </div>
         </div>
         <div class="min-w-0">
@@ -86,17 +85,22 @@ onMounted(async () => {
       <CommonCompare :data="WHY.hops.table" :accent="1" />
       <div class="mt-5">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div>
-            <span class="text-sm font-semibold" style="color: var(--text-primary);">{{ WHY.hops.liveTitle }}</span>
-            <span class="text-xs ml-2" style="color: var(--text-muted);">{{ sample ? sample.label : '' }} · {{ WHY.hops.liveNote }}</span>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span class="text-sm font-semibold" style="color: var(--text-primary);">{{ h.liveTitle }}</span>
+            <Segmented v-if="options.length" size="sm" :options="options" :model-value="sample?.key ?? ''" :aria-label="h.pickAria" @update:model-value="(v: string) => (picked = v)" />
           </div>
-          <Button variant="secondary" size="sm" @click="emit('go', { sub: 'pg', part: 'pgq', run: '1' })">{{ WHY.hops.go }} <ArrowRight :size="14" :stroke-width="1.75" /></Button>
+          <Button variant="secondary" size="sm" @click="emit('go', h.goQuery)">{{ h.go }} <ArrowRight :size="14" :stroke-width="1.75" /></Button>
         </div>
-        <div v-if="sample" class="grid grid-cols-1 xl:grid-cols-2 gap-3">
-          <SqlBlock :code="sample.sql" :label="WHY.hops.sqlLabel" max-height="300px" />
-          <SqlBlock :code="sample.pgq" :label="WHY.hops.pgqLabel" max-height="300px" />
-        </div>
-        <p v-if="failed" class="gc-caption">{{ WHY.hops.liveFail }}</p>
+        <LoadingBlock v-if="loading" />
+        <template v-else-if="sample">
+          <p class="gc-live-q"><Badge tone="primary">{{ sample.title }}</Badge><span>{{ sample.question }}</span><span class="gc-live-n">{{ h.resultLabel }} {{ fmtNum(sample.expect) }}건</span></p>
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
+            <SqlBlock :code="sample.sql" :label="withLines(h.sqlLabel, sample.sql)" max-height="580px" />
+            <SqlBlock :code="sample.pgq" :label="withLines(h.pgqLabel, sample.pgq)" max-height="580px" />
+          </div>
+          <p class="gc-caption">{{ h.liveNote }}</p>
+        </template>
+        <p v-else-if="failed" class="gc-caption">{{ h.liveFail }}</p>
       </div>
     </Card>
 
@@ -110,13 +114,8 @@ onMounted(async () => {
 .gc-q-item { display: inline-flex; align-items: center; gap: 6px; }
 .gc-side-title { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
 .gc-caption { margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
-.gc-mini-wrap { overflow-x: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); }
-.gc-mini { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
-.gc-mini caption { caption-side: top; text-align: left; padding: 6px 10px; font-family: inherit; font-size: 11.5px; color: var(--text-muted); background: var(--bg-surface); border-bottom: 1px solid var(--border-default); }
-.gc-mini th, .gc-mini td { padding: 5px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-default); }
-.gc-mini th { font-weight: 600; color: var(--text-secondary); }
-.gc-mini td { color: var(--text-primary); }
-.gc-mini tbody tr:last-child td { border-bottom: 0; }
+.gc-live-q { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--text-primary); }
+.gc-live-n { font-size: 12px; color: var(--text-muted); }
 .gc-map { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border-default); border-radius: var(--radius-control); }
 .gc-map li { display: flex; align-items: center; gap: 10px; padding: 7px 12px; font-size: 13px; color: var(--text-muted); border-bottom: 1px solid var(--border-default); }
 .gc-map li:last-child { border-bottom: 0; }

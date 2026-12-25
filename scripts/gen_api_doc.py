@@ -20,6 +20,7 @@ GROUPS = [
     ("② AI Vector Search — 테이블 관리", ["/vector/drop-tables", "/vector/create-tables", "/vector/table-definition", "/vector/table-data", "/vector/table-indexes"]),
     ("② 임베딩 · ONNX 모델", ["/vector/embedding-config", "/vector/onnx-models"]),
     ("③ Graph › Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)", ["/env/"]),
+    ("③ Graph › Property Graph 예제 — SNS · 계좌 이체 · 대학 수강", ["/pgx/"]),
     ("③ Graph › RDF — 기본 예제 · 그래프 · 트리플 · 추론 · SPARQL", ["/rdf/"]),
     ("④ JSON Relational Duality", ["/duality/"]),
     ("⑤ 개발생산성 향상", ["/productivity/"]),

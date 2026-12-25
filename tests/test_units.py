@@ -701,10 +701,12 @@ class TestOciMonitorMove:
     def test_기능_지도_링크는_있는_서브탭만_가리킨다(self):
         from urllib.parse import parse_qs, urlparse
 
+        from app import pgx
         from app.feature_registry import FEATURES
         # 2026-12-17: /graph 는 [Property Graph | RDF] 가 서브탭이고 옛 서브탭은 그 안쪽 나눔(part)이다. 라이브 데모는 데모마다 서브탭이 다르다
         subs = {"/graph": {"common", "pg", "rdf"}, "/productivity": {"lockfree", "priority", "oci"}}
         common_parts = {"why", "models", "oracle", "tour"}           # 2026-12-25 「공통」
+        graph_data = {"social", "bank", "oci"}
         graph_parts = {"define", "explore", "ask", "pgq"}
         rdf_parts = {"define", "explore", "triples", "infer", "sparql"}
         impact = {"impact": {"items", "changes", "gaps", "order", "conflicts"}, "compare": set(), "docs": {"list", "model", "graph"}}
@@ -719,6 +721,13 @@ class TestOciMonitorMove:
                 assert q.get("part") in common_parts, f"{f['name']} → {f['path']}: 공통에 없는 안쪽 나눔"
             if url.path == "/graph" and q.get("sub") == "pg" and "part" in q:
                 assert q["part"] in graph_parts, f"{f['name']} → {f['path']}: 없는 안쪽 나눔"
+            if url.path == "/graph" and q.get("sub") == "pg":
+                # 2026-12-25 데이터 셋 — 빠뜨리면 SNS 예제가 열린다. 「질문」 과 직접 입력은 OCI 환경에만
+                assert q.get("data") in graph_data, f"{f['name']} → {f['path']}: data 가 없거나 틀렸다"
+                if q.get("part") == "ask" or "input" in q:
+                    assert q["data"] == "oci", f"{f['name']} → {f['path']}: OCI 환경에만 있는 화면"
+                if q["data"] != "oci" and q.get("part") == "explore" and "run" in q:
+                    assert int(q["run"]) < len(pgx.SETS[q["data"]].queries), f"{f['name']} → {f['path']}: 없는 대표 질의"
             if url.path == "/graph" and q.get("sub") == "rdf":
                 assert q.get("part") in rdf_parts, f"{f['name']} → {f['path']}: RDF 에 없는 안쪽 나눔"
             if url.path == "/live" and "sub" in q:
@@ -780,7 +789,7 @@ class TestRdfModule:
 
     def test_이름을_짧게_줄인다(self):
         from app import rdf
-        assert rdf.short(rdf.NS + "intB_c12") == ":intB_c12"
+        assert rdf.short(rdf.NS + "doyun") == ":doyun"
         assert rdf.short(rdf.RDFS_NS + "label") == "rdfs:label" and rdf.short(rdf.RDF_NS + "type") == "rdf:type"
         assert rdf.short("http://other.example/x") == "http://other.example/x" and rdf.short(None) == ""
 
@@ -806,11 +815,12 @@ class TestRdfModule:
         assert len(rdf.SAMPLE_TRIPLES) == len(set(rdf.SAMPLE_TRIPLES)), "겹친 트리플이 있다"
         for s, p, o in rdf.SAMPLE_TRIPLES:
             assert s.startswith("<") and s.endswith(">") and p.startswith("<") and p.endswith(">")
-            assert (o.startswith("<") and o.endswith(">")) or o.endswith('"@ko'), o
-        # 추론 비교가 기대는 것 — 직접 인용은 한 건, 그 아래는 하위 관계로만 적혀 있다
-        based = [t for t in rdf.SAMPLE_TRIPLES if t[1] == f"<{rdf.NS}basedOn>" and t[2].startswith(f"<{rdf.NS}") and "Transitive" not in t[2]]
-        assert len(based) == 1
-        assert not [t for t in rdf.SAMPLE_TRIPLES if t[2] == f"<{rdf.NS}Clause>" and t[1].endswith("type>")], "조항이라고 직접 적으면 정의역 추론이 보이지 않는다"
+            assert (o.startswith("<") and o.endswith(">")) or o.endswith('"@ko') or o.endswith(f"^^<{rdf.XSD_NS}integer>"), o
+        assert len(rdf.SAMPLE_TRIPLES) == 85
+        # 추론 비교가 기대는 것 — 부모 · 조상 · 자녀 · 「사람」 은 적지 않는다(추론이 만든다)
+        derived = {f"<{rdf.NS}{name}>" for name in ("hasParent", "hasAncestor", "hasChild")}
+        assert not [t for t in rdf.SAMPLE_TRIPLES if t[1] in derived]
+        assert not [t for t in rdf.SAMPLE_TRIPLES if t[2] == f"<{rdf.NS}Person>" and t[1].endswith("type>")]
 
     def test_만드는_문장과_예시(self):
         from app import rdf

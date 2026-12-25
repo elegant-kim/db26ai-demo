@@ -1,5 +1,5 @@
 """③ Graph › RDF › 그래프 탐색 — 트리플을 노드 · 간선으로 바꾸는 순수 함수(DB · 서버 없이)."""
-from app.rdf import NS, OWL_NS, RDF_NS, RDFS_NS, build_graph, expand, vocab_filter
+from app.rdf import NS, OWL_NS, RDF_NS, RDFS_NS, SAMPLE_TRIPLES, XSD_NS, build_graph, expand, vocab_filter
 
 TYPE, SUB, SPO, DOM, LABEL = RDF_NS + "type", RDFS_NS + "subClassOf", RDFS_NS + "subPropertyOf", RDFS_NS + "domain", RDFS_NS + "label"
 
@@ -49,10 +49,12 @@ def test_kind_class_property_resource():
         uri(x("p3"), DOM, x("Dom")),
         uri(x("p2"), TYPE, OWL_NS + "TransitiveProperty"),
         uri(x("doc"), x("rel"), x("other")),
+        uri(x("p4"), OWL_NS + "inverseOf", x("p5")),
     ], [])
     kinds = {n["short"]: n["kind"] for n in g["nodes"]}
     assert kinds == {":doc": "resource", ":other": "resource", ":Kind": "class", ":Top": "class", ":Dom": "class",
-                     "owl:TransitiveProperty": "class", ":p1": "property", ":p2": "property", ":p3": "property"}
+                     "owl:TransitiveProperty": "class", ":p1": "property", ":p2": "property", ":p3": "property",
+                     ":p4": "property", ":p5": "property"}
     assert by_id(g)[x("doc")]["types"] == [x("Kind")]
 
 
@@ -76,3 +78,16 @@ def test_expand_short_name():
     assert expand("rdfs:label") == LABEL
     for text in ("intB", "정보 교류", "표준: 내용", "http://a/b", ":"):
         assert expand(text) == text
+
+
+def test_sample_family_graph():
+    rows = []
+    for s_, p_, o_ in SAMPLE_TRIPLES:
+        if o_.startswith("<"):
+            rows.append(uri(s_[1:-1], p_[1:-1], o_[1:-1]))
+        else:
+            rows.append((s_[1:-1], p_[1:-1], o_.split('"')[1], "TL" if XSD_NS in o_ else "PL@", None if XSD_NS in o_ else "ko"))
+    g = build_graph(rows, [])
+    assert len(g["edges"]) + sum(len(n["literals"]) for n in g["nodes"]) == len(SAMPLE_TRIPLES) == 85
+    people = [n for n in g["nodes"] if n["kind"] == "resource" and n["types"]]
+    assert sum(any(a["p"] == ":birthYear" for a in n["literals"]) for n in people) == 14

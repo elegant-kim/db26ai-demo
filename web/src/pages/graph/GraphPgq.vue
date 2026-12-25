@@ -27,7 +27,7 @@ const INPUTS = [{ value: 'example', label: '예시' }, { value: 'custom', label:
 const { sub: input, set: setInput } = useSubTab<'example' | 'custom'>(['example', 'custom'], 'example', 'input', '/graph')
 // `?run=1` 이면 한 번 실행한다 — 기능 지도 딥링크·헤드리스 캡처·시연용 (설계서 05 §3.3)
 useRunParam('/graph', () => { void g.loadPgq().then(() => { if (input.value === 'example' && !g.currentCompare) void g.compare() }) },
-  () => route.query.sub !== 'rdf' && route.query.part === 'pgq')
+  () => route.query.sub === 'pg' && route.query.data === 'oci' && route.query.part === 'pgq')
 watch(() => [g.source, g.mask], () => { void g.loadPgq(true) })
 
 const options = computed(() => g.compareQueries.map((q) => ({ value: String(q.index), label: q.label })))

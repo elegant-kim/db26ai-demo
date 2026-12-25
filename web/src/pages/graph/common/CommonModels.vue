@@ -1,16 +1,22 @@
 <script setup lang="ts">
-/** 공통 › Property Graph 와 RDF — 결론 → 한 가지 사실의 두 표기 → 비교 표 → 추론 → 고르는 기준 → 근거. 글은 MODELS. */
+/**
+ * 공통 › Property Graph 와 RDF — 결론 → 한 가지 사실의 두 표기 → 비교 표 → 추론 → 고르는 기준 → 근거. 글은 MODELS.
+ * 예제는 대학 수강(설명 전용). RDF 쪽의 그림은 도식이다 — 실행은 RDF › 추론(가족 관계 예제)에서 한다.
+ */
 import { ArrowRight, Columns2, GitFork, PenLine, Sparkles } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
-import { MODELS, RDF_EXAMPLE } from '@/lib/graphCommon'
+import Button from '@/components/ui/Button.vue'
+import { BASIS_LABEL, MODELS, RDF_EXAMPLE } from '@/lib/graphCommon'
 import CommonLead from './CommonLead.vue'
 import CommonFigure from './CommonFigure.vue'
 import CommonPoints from './CommonPoints.vue'
 import CommonCompare from './CommonCompare.vue'
+import CommonMiniTable from './CommonMiniTable.vue'
 import FigFactPg from './FigFactPg.vue'
 import FigFactRdf from './FigFactRdf.vue'
 
+const emit = defineEmits<{ go: [Record<string, string>] }>()
 const f = MODELS.fact
 const inf = MODELS.infer
 </script>
@@ -24,13 +30,7 @@ const inf = MODELS.infer
         <div class="min-w-0">
           <div class="gc-model-head"><span class="gc-model-name">{{ f.pgTitle }}</span><span class="gc-model-unit">{{ f.pgUnit }}</span></div>
           <CommonFigure><FigFactPg :label="f.pgAria" /></CommonFigure>
-          <div v-for="t in f.pgRows" :key="t.caption" class="gc-tri-wrap">
-            <table class="gc-tri">
-              <caption>{{ t.caption }}</caption>
-              <thead><tr><th v-for="h in t.head" :key="h" scope="col">{{ h }}</th></tr></thead>
-              <tbody><tr v-for="r in t.rows" :key="r.join(' ')"><td v-for="(c, i) in r" :key="i">{{ c }}</td></tr></tbody>
-            </table>
-          </div>
+          <CommonMiniTable v-for="t in f.pgRows" :key="t.caption" :table="t" class="gc-fact-table" />
           <p class="gc-caption">{{ f.pgNote }}</p>
         </div>
         <div class="min-w-0">
@@ -55,24 +55,30 @@ const inf = MODELS.infer
     </Card>
 
     <Card :title="inf.title" :subtitle="inf.subtitle" :icon="Sparkles">
+      <template #actions>
+        <Button variant="secondary" size="sm" @click="emit('go', inf.goQuery)">{{ inf.go }} <ArrowRight :size="14" :stroke-width="1.75" /></Button>
+      </template>
       <CommonFigure :caption="inf.caption">
-        <div class="gc-inf" role="img" :aria-label="inf.aria">
-          <div class="gc-inf-box">
-            <div class="gc-inf-label">{{ inf.givenLabel }}</div>
-            <div v-for="t in inf.given" :key="t.join(' ')" class="gc-inf-triple"><span v-for="(x, i) in t" :key="i">{{ x }}</span></div>
-          </div>
-          <div class="gc-inf-op" aria-hidden="true">+</div>
-          <div class="gc-inf-box gc-inf-rule">
-            <div class="gc-inf-label">{{ inf.ruleLabel }}</div>
-            <div class="gc-inf-ruletext">{{ inf.rule }}</div>
-          </div>
-          <div class="gc-inf-op" aria-hidden="true"><ArrowRight :size="20" :stroke-width="1.75" /></div>
-          <div class="gc-inf-box gc-inf-new">
-            <div class="gc-inf-label">{{ inf.derivedLabel }}</div>
-            <div class="gc-inf-triple"><span v-for="(x, i) in inf.derived" :key="i">{{ x }}</span></div>
+        <div class="gc-inf-list" role="img" :aria-label="inf.aria">
+          <div v-for="c in inf.cases" :key="c.key" class="gc-inf">
+            <div class="gc-inf-box">
+              <div class="gc-inf-label">{{ inf.givenLabel }}</div>
+              <div v-for="t in c.given" :key="t.join(' ')" class="gc-inf-triple"><span v-for="(x, i) in t" :key="i">{{ x }}</span></div>
+            </div>
+            <div class="gc-inf-op" aria-hidden="true">+</div>
+            <div class="gc-inf-box gc-inf-rule">
+              <div class="gc-inf-label">{{ inf.ruleLabel }} <code class="gc-inf-rb">{{ c.rulebase }}</code></div>
+              <div class="gc-inf-ruletext">{{ c.rule }}</div>
+            </div>
+            <div class="gc-inf-op" aria-hidden="true"><ArrowRight :size="20" :stroke-width="1.75" /></div>
+            <div class="gc-inf-box gc-inf-new">
+              <div class="gc-inf-label">{{ inf.derivedLabel }}</div>
+              <div class="gc-inf-triple"><span v-for="(x, i) in c.derived" :key="i">{{ x }}</span></div>
+            </div>
           </div>
         </div>
       </CommonFigure>
+      <p class="gc-measured"><Badge tone="warm">{{ BASIS_LABEL.measured }}</Badge><span>{{ inf.measured }}</span></p>
     </Card>
 
     <Card :title="MODELS.chooseTitle" :icon="GitFork">
@@ -94,15 +100,16 @@ const inf = MODELS.infer
 .gc-model-name { font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .gc-model-unit { font-size: 12px; color: var(--text-muted); }
 .gc-caption { margin: 10px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+.gc-fact-table { margin-top: 10px; }
 .gc-tri-wrap { margin-top: 10px; overflow-x: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); }
 .gc-tri { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
-.gc-tri caption { caption-side: top; text-align: left; padding: 6px 10px; font-size: 11.5px; color: var(--text-muted); border-bottom: 1px solid var(--border-default); }
 .gc-tri th, .gc-tri td { padding: 5px 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border-default); }
 .gc-tri th { font-family: inherit; font-weight: 600; color: var(--text-secondary); background: var(--bg-surface); }
 .gc-tri td { color: var(--text-primary); }
 .gc-tri tbody tr:last-child td { border-bottom: 0; }
 .gc-tri-vocab td { color: var(--text-secondary); font-style: italic; }
 
+.gc-inf-list { display: flex; flex-direction: column; gap: 14px; }
 .gc-inf { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center; gap: 10px; }
 .gc-inf-box { flex: 1 1 230px; max-width: 380px; padding: 10px 14px; border-radius: var(--radius-control); background: var(--bg-elevated); border: 1px solid var(--border-strong); min-width: 0; }
 .gc-inf-rule { flex: 0 1 240px; border-style: dashed; }
@@ -111,6 +118,8 @@ const inf = MODELS.infer
 .gc-inf-new .gc-inf-label { color: var(--accent-positive); }
 .gc-inf-triple { display: flex; flex-wrap: wrap; gap: 2px 12px; font-family: var(--font-mono); font-size: 12px; line-height: 1.8; color: var(--text-primary); }
 .gc-inf-ruletext { font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+.gc-inf-rb { margin-left: 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--accent-info-soft); color: var(--accent-info); }
+.gc-measured { margin: 10px 0 0; display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.6; color: var(--text-secondary); }
 .gc-inf-op { flex: none; display: flex; align-items: center; font-size: 18px; font-weight: 600; color: var(--text-muted); }
 
 .gc-choose { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

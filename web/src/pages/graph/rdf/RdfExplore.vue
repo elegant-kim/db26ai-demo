@@ -28,6 +28,7 @@ const canvas = ref<InstanceType<typeof RdfCanvas> | null>(null)
 const showTypes = ref(false)
 const selectedId = ref<string | null>(null)
 const failed = ref('')
+const only = ref<string | null>(null)      // 추론 간선의 술어 — null 은 자동(많으면 하나만)
 
 const RULES = [
   { value: '', label: '원본' },
@@ -40,7 +41,8 @@ onMounted(() => { void r.loadGraph() })
 watch(() => r.rev, () => { selectedId.value = null; void r.loadGraph() })
 
 const g = computed(() => r.graph)
-const view = computed(() => (g.value ? buildView(g.value, showTypes.value) : null))
+const view = computed(() => (g.value ? buildView(g.value, showTypes.value, only.value) : null))
+watch(() => g.value?.rulebase, () => { only.value = null })
 const byId = computed(() => new Map((g.value?.nodes ?? []).map((n) => [n.id, n])))
 const node = computed(() => (selectedId.value ? byId.value.get(selectedId.value) ?? null : null))
 const name = (id: string) => byId.value.get(id)?.label ?? id
@@ -57,7 +59,7 @@ function pick(id: string) {
 }
 const neighbor = (e: RdfGraphEdge, out: boolean) => (out ? e.o : e.s)
 function reset() {
-  selectedId.value = null; showTypes.value = false
+  selectedId.value = null; showTypes.value = false; only.value = null
   void r.loadGraph('')
   canvas.value?.fit()
 }
@@ -82,6 +84,14 @@ function openTriples() {
           원본 {{ fmtNum(g.counts.asserted) }}건<template v-if="g.rulebase"> · <strong :style="{ color: `var(${INFERRED_COLOR})` }">추론으로 더해진 간선 {{ fmtNum(g.counts.inferred) }}건</strong></template>
           · 표시 {{ fmtNum(view.edges.length) }}<template v-if="view.hidden"> · 감춤 {{ fmtNum(view.hidden) }}</template><template v-if="view.loops"> · 자기 참조 {{ fmtNum(view.loops) }}</template>
         </span>
+      </div>
+
+      <div v-if="view && view.inferredPreds.length > 1" class="mb-3 flex flex-wrap items-center gap-1.5">
+        <span class="text-xs mr-1" style="color: var(--text-muted);">추론 간선</span>
+        <button type="button" class="chip" :class="{ on: view.only === '' }" :aria-pressed="view.only === ''" @click="only = ''">전체</button>
+        <button v-for="x in view.inferredPreds" :key="x.p" type="button" class="chip font-mono" :class="{ on: view.only === x.p }" :aria-pressed="view.only === x.p" @click="only = x.p">
+          {{ x.p }} {{ fmtNum(x.n) }}
+        </button>
       </div>
 
       <ErrorBox class="mb-3" :message="r.graphError || failed"><Button size="sm" variant="ghost" :busy="r.graphLoading" @click="r.loadGraph()">다시 조회</Button></ErrorBox>

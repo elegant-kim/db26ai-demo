@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** RDF 값의 표 — 이름(IRI)은 짧게(`:intB_c12`), 글은 따옴표 없이 + 언어 표시. `new` 가 붙은 줄은 추론으로 더 나온 것. */
+/** RDF 값의 표 — 이름(IRI)은 짧게(`:doyun`), 글은 따옴표 없이 + 언어 표시. `new` 가 붙은 줄은 추론으로 더 나온 것. */
 import type { RdfTerm } from '@/lib/rdf'
 
 withDefaults(defineProps<{ columns: string[]; rows: RdfTerm[][]; maxHeight?: string; emptyText?: string; newLabel?: string }>(),

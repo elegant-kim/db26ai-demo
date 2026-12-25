@@ -40,7 +40,7 @@ function set(v: CommonPartId, scroll = false) {
   void router.replace({ query: { ...route.query, sub: 'common', part: v } })
   if (scroll) void nextTick(() => top.value?.scrollIntoView({ block: 'start' }))
 }
-/** 다른 서브탭의 화면으로 — 주소 규칙은 Graph.vue 의 것(`sub` · `part` · `run`) */
+/** 다른 서브탭의 화면으로 — 주소 규칙은 Graph.vue 의 것(`sub` · `data` · `set` · `part` · `run`) */
 function go(query: Record<string, string>) {
   void router.push({ path: '/graph', query })
 }
@@ -55,7 +55,7 @@ const next = () => COMMON_PARTS[index() + 1]
     <Segmented :options="COMMON_PARTS.map((p) => ({ value: p.id, label: p.label }))" :model-value="part" @update:model-value="(v: string) => set(v as CommonPartId)" />
 
     <CommonWhy v-if="part === 'why'" @go="go" />
-    <CommonModels v-else-if="part === 'models'" />
+    <CommonModels v-else-if="part === 'models'" @go="go" />
     <CommonOracle v-else-if="part === 'oracle'" @go="go" />
     <CommonTour v-else @go="go" />
 

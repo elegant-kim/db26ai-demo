@@ -1,6 +1,6 @@
 /**
  * ③ Graph › RDF (2026-12-17). API 는 /api/rdf/{…}, 정본은 app/rdf.py.
- * 값 하나(Term) = 이름(IRI) · 글(literal) · 빈 노드 — 화면은 `short`(`:intB_c12` · `rdfs:label`)로 보이고 원래 값은 title 로.
+ * 값 하나(Term) = 이름(IRI) · 글(literal) · 빈 노드 — 화면은 `short`(`:doyun` · `rdfs:label`)로 보이고 원래 값은 title 로.
  */
 import { api } from './api'
 

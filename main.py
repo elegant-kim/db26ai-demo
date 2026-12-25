@@ -19,6 +19,7 @@ from app.routers import envgraph as envgraph_router
 from app.routers import live as live_router
 from app.routers import nl2sql as nl2sql_router
 from app.routers import perf as perf_router
+from app.routers import pgx as pgx_router
 from app.routers import productivity as productivity_router
 from app.routers import rdf as rdf_router
 from app.routers import vector as vector_router
@@ -69,6 +70,7 @@ app.mount("/guide-img", StaticFiles(directory=str(BASE_DIR / "docs" / "guides" /
 app.include_router(api_router)
 app.include_router(envgraph_router.router)   # ④ Property Graph = OCI 환경 그래프 (2026-11-28, 옛 /api/graph 대체)
 app.include_router(rdf_router.router)     # ④ Graph › RDF — 표본 그래프 · 트리플 · 추론 비교 · SPARQL (2026-12-17)
+app.include_router(pgx_router.router)     # ③ Graph › Property Graph 의 예제 세트 — SNS · 계좌 이체 · 대학 수강 (2026-12-25)
 app.include_router(productivity_router.router)
 app.include_router(duality_router.router)
 app.include_router(awr_router.router)
