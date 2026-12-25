@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 문서변경 영향도 (자연어)질의 — 자연어 질문 → 26ai 기능별 실행 → 결과 비교 → 답변과 처리 과정(실행한 쿼리 · 리턴 결과).
+ * 문서변경 영향도 (자연어)질의 — 자연어 질문 → 26ai 기능별 실행 → 결과 비교 → 처리 과정과 답변(실행한 쿼리 · 리턴 결과).
  * 결과 비교는 둘 이상 실행했을 때, 실행이 끝난 뒤에 보인다 — 도는 동안에는 지금 도는 방식의 과정이 바로 아래에 있어야 한다.
  * 주소: `&q=<질문>` 은 입력줄에 넣고 `&run=1` 이면 질의 분석까지, `&runs=1,2,3` 은 저장된 실행 결과를 연다(네트워크가 없을 때의 예비).
  */
@@ -53,12 +53,12 @@ watch(() => [route.path, route.query.demo, route.query.sub, route.query.q, route
     </section>
     <CompareTable v-show="compared" :store="s" @open="open" />
     <section v-if="s.runs[s.active].status !== 'idle'" class="flex flex-col gap-3">
-      <StepHead :no="compared ? 4 : 3" title="답변과 처리 과정">
+      <StepHead :no="compared ? 4 : 3" title="처리 과정과 답변">
         <span class="which" role="group" aria-label="방식"><button v-for="m in METHOD_IDS" :key="m" type="button" :class="{ on: s.active === m }" :aria-pressed="s.active === m" :disabled="s.runs[m].status === 'idle'" @click="s.active = m">{{ s.info?.methods[m] ?? m }}</button></span>
       </StepHead>
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <MethodAnswer :key="s.active" class="lg:col-span-5 lg:sticky lg:top-4" :store="s" :method="s.active" :run="s.runs[s.active]" @open="open" />
-        <MethodSteps class="lg:col-span-7 min-w-0" :store="s" :method="s.active" :run="s.runs[s.active]" @open="open" />
+        <MethodAnswer :key="s.active" class="lg:order-2 lg:col-span-5 lg:sticky lg:top-4" :store="s" :method="s.active" :run="s.runs[s.active]" @open="open" />
+        <MethodSteps class="lg:order-1 lg:col-span-7 min-w-0" :store="s" :method="s.active" :run="s.runs[s.active]" @open="open" />
       </div>
     </section>
     <RunHistory v-if="history" :store="s" @close="history = false" />

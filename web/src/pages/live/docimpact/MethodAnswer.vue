@@ -29,7 +29,7 @@ const shown = <T,>(list: T[], key: string) => (opened.value[key] || !long(list) 
 </script>
 
 <template>
-  <Card title="답변" :icon="MessageSquareText">
+  <Card title="답변" :icon="MessageSquareText" class="answer-card">
     <template #actions>
       <template v-if="r">
         <Badge v-if="run.saved">저장된 결과 {{ fmtDateTime(run.saved) }}</Badge>
@@ -81,6 +81,9 @@ const shown = <T,>(list: T[], key: string) => (opened.value[key] || !long(list) 
 </template>
 
 <style scoped>
+/* 좁은 폭에서는 머리의 표시가 다음 줄로 */
+.answer-card :deep(> header) { flex-wrap: wrap; }
+.answer-card :deep(> header > div:last-child) { flex-shrink: 1; flex-wrap: wrap; }
 .text { margin: 0 0 12px; font-size: 14.5px; line-height: 1.7; color: var(--text-primary); white-space: pre-wrap; }
 .one + .one { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-default); }
 .card-name { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
