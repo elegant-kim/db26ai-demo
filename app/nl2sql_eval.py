@@ -21,6 +21,7 @@ from app.database import connect_standalone
 from app.di_nlsql import _TOKEN, tidy
 from app.redact import redact
 from app.select_ai import run_select_ai
+from app.sqlsafe import ident
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,12 @@ BUSY_MESSAGE = "정확도 측정이 이미 실행 중입니다."
 # 중지한 측정에서 이미 나간 호출을 마저 받고 접속을 닫는 태스크 — 참조를 쥐고 있어야 도중에 수거되지 않는다
 _closing: set[asyncio.Task] = set()
 
-# 표본 세트 — SH 스키마. 2026-12-25 이 DB 에서 실행해 확인했다(정답 행 수 1 · 4 · 4 · 5 · 19 · 3 · 4).
+# 측정용 프로필(scripts/seed_eval_profiles.py 가 만든다) — 모델 둘 × 설정 셋. 다른 것은 annotations 와 Few-shot 뿐이다
+EVAL_PREFIX = "EVAL_SH_"
+EVAL_MODELS = {"GPT": "OCI_SH_GPTOSS", "LLAMA": "OCI_SH_PROFILE"}          # 이름 조각 → 속성을 복사할 기준 프로필
+EVAL_VARIANTS = {"BASE": (False, False), "ANNO": (True, False), "FEW": (True, True)}   # (annotations, Few-shot)
+
+# 표본 세트 — SH 스키마. 2026-12-25 이 DB 에서 실행해 확인했다(정답 행 수 1 · 4 · 4 · 5 · 19 · 3 · 4 · 1 · 3 · 1 · 1 · 1 · 1).
 # 열은 질문이 달라고 한 것만 둔다: 정답에 열이 많을수록 맞는 답이 「열이 모자라다」 로 틀린다.
 SAMPLE_SET = [
     {"question": "전체 고객 수를 알려줘", "sql": "SELECT COUNT(*) AS customers FROM customers"},
@@ -62,7 +68,97 @@ SAMPLE_SET = [
     {"question": "2001년 분기별 매출액을 알려줘. 분기(YYYY-QQ)와 매출액을 보여줘",
      "sql": "SELECT t.calendar_quarter_desc, SUM(s.amount_sold) AS amount FROM sales s JOIN times t ON t.time_id = s.time_id "
             "WHERE t.calendar_year = 2001 GROUP BY t.calendar_quarter_desc"},
+    {"question": "간접 판매 채널에서 나온 매출액 합계를 알려줘",
+     "sql": "SELECT SUM(s.amount_sold) AS amount FROM sales s JOIN channels ch ON ch.channel_id = s.channel_id WHERE ch.channel_class = 'Indirect'"},
+    {"question": "프로모션이 적용된 판매만 놓고 프로모션 대분류별 매출액을 알려줘",
+     "sql": "SELECT p.promo_category, SUM(s.amount_sold) AS amount FROM sales s JOIN promotions p ON p.promo_id = s.promo_id "
+            "WHERE p.promo_category <> 'NO PROMOTION' GROUP BY p.promo_category"},
+    {"question": "여성 고객이 구매한 금액은 모두 얼마야?",
+     "sql": "SELECT SUM(s.amount_sold) AS amount FROM sales s JOIN customers c ON c.cust_id = s.cust_id WHERE c.cust_gender = 'F'"},
+    {"question": "지금 유효 상태인 고객은 몇 명이야?",
+     "sql": "SELECT COUNT(*) AS customers FROM customers WHERE cust_valid = 'A'"},
+    {"question": "2000년 4분기에 팔린 수량은 모두 몇 개야?",
+     "sql": "SELECT SUM(s.quantity_sold) AS quantity FROM sales s JOIN times t ON t.time_id = s.time_id WHERE t.calendar_quarter_desc = '2000-04'"},
+    {"question": "2000 회계연도 매출액을 알려줘",
+     "sql": "SELECT SUM(s.amount_sold) AS amount FROM sales s JOIN times t ON t.time_id = s.time_id WHERE t.fiscal_year = 2000"},
 ]
+
+# FEW 프로필에 등록하는 Few-shot 예시 — 측정 세트에 없는 질문으로, 같은 종류의 표기 · 조인을 보인다(행 모양은 app/fewshot 의 register_rows)
+FEWSHOT_EXAMPLES = [
+    {"question": "직접 판매 채널에서 팔린 수량 합계를 알려줘",
+     "sql": "SELECT SUM(s.quantity_sold) AS quantity FROM sales s JOIN channels ch ON ch.channel_id = s.channel_id WHERE ch.channel_class = 'Direct'",
+     "note": "직접 · 간접 구분은 channels.channel_class (Direct, Indirect, Others)"},
+    {"question": "TV 프로모션이 적용된 판매의 매출액을 알려줘",
+     "sql": "SELECT SUM(s.amount_sold) AS amount FROM sales s JOIN promotions p ON p.promo_id = s.promo_id WHERE p.promo_category = 'TV'",
+     "note": "프로모션 대분류는 promotions.promo_category, 프로모션이 없는 판매는 'NO PROMOTION'"},
+    {"question": "남성 고객은 몇 명이야?",
+     "sql": "SELECT COUNT(*) AS customers FROM customers WHERE cust_gender = 'M'",
+     "note": "성별 코드 cust_gender: M, F"},
+    {"question": "유효하지 않은 상태의 고객 중 남성은 몇 명이야?",
+     "sql": "SELECT COUNT(*) AS customers FROM customers WHERE cust_valid = 'I' AND cust_gender = 'M'",
+     "note": "고객 유효 상태 cust_valid: A = 유효, I = 비유효"},
+    {"question": "소득이 30,000 미만인 고객 수를 알려줘",
+     "sql": "SELECT COUNT(*) AS customers FROM customers WHERE cust_income_level = 'A: Below 30,000'",
+     "note": "cust_income_level 의 값은 구간 글자와 범위를 함께 쓴다"},
+    {"question": "1999년 2분기 매출액을 알려줘",
+     "sql": "SELECT SUM(s.amount_sold) AS amount FROM sales s JOIN times t ON t.time_id = s.time_id WHERE t.calendar_quarter_desc = '1999-02'",
+     "note": "분기 표기 calendar_quarter_desc: YYYY-0Q"},
+    {"question": "1999 회계연도의 회계 분기별 판매 수량을 알려줘",
+     "sql": "SELECT t.fiscal_quarter_desc, SUM(s.quantity_sold) AS quantity FROM sales s JOIN times t ON t.time_id = s.time_id "
+            "WHERE t.fiscal_year = 1999 GROUP BY t.fiscal_quarter_desc",
+     "note": "회계 기간은 times.fiscal_year · fiscal_quarter_desc (달력 연도와 다르다)"},
+    {"question": "1998년 국가 지역별 매출액을 알려줘",
+     "sql": "SELECT co.country_region, SUM(s.amount_sold) AS amount FROM sales s JOIN customers c ON c.cust_id = s.cust_id "
+            "JOIN countries co ON co.country_id = c.country_id JOIN times t ON t.time_id = s.time_id WHERE t.calendar_year = 1998 GROUP BY co.country_region",
+     "note": "판매의 국가는 sales → customers → countries"},
+]
+
+
+def eval_profile_name(model_key: str, variant: str) -> str:
+    return f"{EVAL_PREFIX}{model_key}_{variant}"
+
+
+def _flag(value) -> bool:
+    return str(value or "").strip().lower() == "true"
+
+
+def describe_profile(name: str, attrs: dict, fewshot: int | None) -> dict:
+    """화면에 보일 프로필의 설정 값."""
+    return {"name": name, "model": str(attrs.get("model") or ""), "annotations": _flag(attrs.get("annotations")),
+            "comments": _flag(attrs.get("comments")), "fewshot": fewshot, "eval": name.startswith("EVAL_")}
+
+
+async def profile_settings(pool, names: list[str]) -> list[dict]:
+    """프로필마다 모델 · annotations · comments · Few-shot 건수. 건수는 그 프로필의 피드백 벡터 인덱스에서 센다(못 읽으면 None)."""
+    attrs: dict[str, dict] = {n: {} for n in names}
+    counts: dict[str, int | None] = {}
+    async with pool.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT profile_name, attribute_name, DBMS_LOB.SUBSTR(attribute_value, 1000, 1) FROM user_cloud_ai_profile_attributes "
+                              "WHERE attribute_name IN ('model', 'annotations', 'comments')")
+            for profile, key, value in await cur.fetchall():
+                if profile in attrs:
+                    attrs[profile][key] = value
+            try:
+                await cur.execute("SELECT index_name FROM user_cloud_vector_indexes")
+                indexes = {r[0] for r in await cur.fetchall()}
+            except Exception as e:
+                logger.warning("[eval] 벡터 인덱스 목록 조회 실패: %s", _first(e))
+                indexes = None
+            for n in names:
+                index = f"{n.upper()}_FEEDBACK_VECINDEX"
+                if indexes is None:
+                    counts[n] = None
+                elif index not in indexes:
+                    counts[n] = 0
+                else:
+                    try:
+                        await cur.execute(f'SELECT COUNT(*) FROM "{ident(index)}$VECTAB"')
+                        counts[n] = int((await cur.fetchone())[0])
+                    except Exception as e:
+                        logger.warning("[eval] Few-shot 건수 조회 실패 %s: %s", n, _first(e))
+                        counts[n] = None
+    return [describe_profile(n, attrs[n], counts.get(n)) for n in names]
 
 
 def limits() -> dict:

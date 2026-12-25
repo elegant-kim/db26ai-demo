@@ -5,7 +5,9 @@ import { postSse, type SseHandler } from '@/composables/useSse'
 export type Verdict = 'match' | 'match_subset_cols' | 'mismatch' | 'exec_error' | 'gen_error' | 'truncated'
 export interface EvalItem { question: string; sql: string }
 export interface EvalLimits { questions: number; repeats: number; profiles: number; calls: number; rows: number }
-export interface EvalMeta { success: boolean; limits: EvalLimits; sample: EvalItem[]; template_url: string }
+/** 프로필의 설정 값 — fewshot 은 등록 건수(못 읽으면 null), eval 은 측정용(EVAL_*). */
+export interface EvalProfile { name: string; model: string; annotations: boolean; comments: boolean; fewshot: number | null; eval: boolean }
+export interface EvalMeta { success: boolean; limits: EvalLimits; sample: EvalItem[]; template_url: string; profiles: EvalProfile[] | null }
 export interface EvalTruth { index: number; rows: number | null; error?: string | null }
 export interface EvalStep { profile: string; index: number; run: number; verdict: Verdict; gen_ms: number | null; run_ms: number | null; rows: number | null; sql: string; error?: string }
 export interface EvalSample { columns: string[]; rows: unknown[][] }
@@ -20,6 +22,9 @@ export interface EvalDone {
 export const VERDICT_LABEL: Record<Verdict, string> = { match: '정답', match_subset_cols: '열 초과 정답', mismatch: '오답', exec_error: '실행 오류', gen_error: '생성 실패', truncated: '비교 불가' }
 export const VERDICT_COLOR: Record<Verdict, string> = { match: 'var(--accent-positive)', match_subset_cols: 'var(--accent-info)', mismatch: 'var(--accent-negative)', exec_error: 'var(--accent-warm)', gen_error: 'var(--text-muted)', truncated: 'var(--border-strong)' }
 export const isCorrect = (v: Verdict) => v === 'match' || v === 'match_subset_cols'
+export const annotationText = (p: EvalProfile) => (p.annotations ? '켬' : '끔')
+export const fewshotText = (p: EvalProfile) => (p.fewshot == null ? '—' : `${p.fewshot}건`)
+export const settingText = (p: EvalProfile) => `${p.model || '—'} · Annotation ${annotationText(p)} · Few-shot ${fewshotText(p)}`
 
 export const getEvalMeta = () => api.get<EvalMeta>('/api/nl2sql/eval/meta').then((r) => r.data)
 export const runEval = (items: EvalItem[], profiles: string[], repeats: number, onEvent: SseHandler, signal?: AbortSignal) =>
@@ -64,20 +69,24 @@ const csvCell = (v: unknown) => {
   if (/^[=+\-@]/.test(s)) s = `'${s}`
   return `"${s.replace(/"/g, '""')}"`
 }
-export function toCsv(items: EvalItem[], steps: EvalStep[]): string {
-  const head = ['질문', '프로필', '회차', '판정', '문장', '생성 시간(ms)', '실행 시간(ms)', '리턴 행 수', '오류']
+export function toCsv(items: EvalItem[], steps: EvalStep[], settings: EvalProfile[] = []): string {
+  const setting = (name: string) => {
+    const p = settings.find((x) => x.name === name)
+    return p ? [p.model, annotationText(p), fewshotText(p)] : ['', '', '']
+  }
+  const head = ['질문', '프로필', '모델', 'Annotation', 'Few-shot', '회차', '판정', '문장', '생성 시간(ms)', '실행 시간(ms)', '리턴 행 수', '오류']
   const lines = [...steps].sort((a, b) => a.index - b.index || a.profile.localeCompare(b.profile) || a.run - b.run)
-    .map((s) => [items[s.index]?.question, s.profile, s.run, VERDICT_LABEL[s.verdict], s.sql, s.gen_ms, s.run_ms, s.rows, s.error].map(csvCell).join(','))
+    .map((s) => [items[s.index]?.question, s.profile, ...setting(s.profile), s.run, VERDICT_LABEL[s.verdict], s.sql, s.gen_ms, s.run_ms, s.rows, s.error].map(csvCell).join(','))
   return '\uFEFF' + [head.map(csvCell).join(','), ...lines].join('\r\n')
 }
 
 const md = (v: unknown) => String(v ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ')
-export function toMarkdown(items: EvalItem[], profiles: { name: string; model: string }[], steps: EvalStep[], truth: EvalTruth[], repeats: number, at: string): string {
+export function toMarkdown(items: EvalItem[], profiles: { name: string; model: string; setting?: EvalProfile }[], steps: EvalStep[], truth: EvalTruth[], repeats: number, at: string): string {
   const out = ['# NL2SQL 정확도 측정', '', `- 측정 일시: ${at}`, `- 질문 ${items.length}개 · 반복 ${repeats}회 · 호출 ${steps.length}회`, '',
-    '| 프로필 | 모델 | 정답률 | 정답 / 전체 | 열 초과 정답 | 오답 | 실행 오류 | 생성 실패 | 생성 시간 가운데값(ms) |', '|---|---|---|---|---|---|---|---|---|']
+    '| 프로필 | 모델 | Annotation | Few-shot | 정답률 | 정답 / 전체 | 열 초과 정답 | 오답 | 실행 오류 | 생성 실패 | 생성 시간 가운데값(ms) |', '|---|---|---|---|---|---|---|---|---|---|---|']
   for (const p of profiles) {
     const s = profileSummary(steps, p.name)
-    out.push(`| ${md(p.name)} | ${md(p.model)} | ${s.rate == null ? '—' : `${s.rate}%`} | ${s.correct} / ${s.total} | ${s.subset} | ${s.mismatch} | ${s.execError} | ${s.genError} | ${s.genMedian ?? '—'} |`)
+    out.push(`| ${md(p.name)} | ${md(p.model)} | ${p.setting ? annotationText(p.setting) : '—'} | ${p.setting ? fewshotText(p.setting) : '—'} | ${s.rate == null ? '—' : `${s.rate}%`} | ${s.correct} / ${s.total} | ${s.subset} | ${s.mismatch} | ${s.execError} | ${s.genError} | ${s.genMedian ?? '—'} |`)
   }
   out.push('', `| # | 질문 | 정답 행 수 | ${profiles.map((p) => md(p.name)).join(' | ')} |`, `|---|---|---|${profiles.map(() => '---|').join('')}`)
   items.forEach((it, i) => {

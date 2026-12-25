@@ -3,6 +3,8 @@ import asyncio
 from datetime import datetime
 from decimal import Decimal
 
+import pytest
+
 from app import nl2sql_eval as ev
 
 
@@ -140,3 +142,44 @@ class TestRun:
 
         n = asyncio.run(main())
         assert n == len(calls) <= 6
+
+
+class TestProfiles:
+    def test_측정용_프로필은_모델_둘과_설정_셋(self):
+        names = [ev.eval_profile_name(m, v) for m in ev.EVAL_MODELS for v in ev.EVAL_VARIANTS]
+        assert len(set(names)) == 6 and all(n.startswith("EVAL_SH_") for n in names)
+        assert ev.EVAL_VARIANTS == {"BASE": (False, False), "ANNO": (True, False), "FEW": (True, True)}
+
+    def test_설정_값(self):
+        d = ev.describe_profile("EVAL_SH_GPT_FEW", {"model": "m", "annotations": "true"}, 8)
+        assert d == {"name": "EVAL_SH_GPT_FEW", "model": "m", "annotations": True, "comments": False, "fewshot": 8, "eval": True}
+        d = ev.describe_profile("OCI_SH_PROFILE", {}, None)
+        assert d["annotations"] is False and d["fewshot"] is None and d["eval"] is False
+
+    def test_Few_shot_예시와_측정_세트는_겹치지_않는다(self):
+        def key(s):
+            return "".join(s.split()).rstrip("?.")
+
+        asked = {key(x["question"]) for x in ev.SAMPLE_SET}
+        given = [key(x["question"]) for x in ev.FEWSHOT_EXAMPLES]
+        assert not asked & set(given) and len(set(given)) == len(given) and 6 <= len(given) <= 10
+        assert not {key(x["sql"]) for x in ev.SAMPLE_SET} & {key(x["sql"]) for x in ev.FEWSHOT_EXAMPLES}
+
+    def test_세트의_문장은_실행을_허용하는_SELECT(self):
+        assert 12 <= len(ev.SAMPLE_SET) <= 14
+        assert all(ev.classify_sql(x["sql"])[0] == "ok" for x in ev.SAMPLE_SET + ev.FEWSHOT_EXAMPLES)
+
+
+@pytest.mark.integration
+def test_표본의_정답_SQL_과_예시_SQL_이_실행된다(client):
+    for x in ev.SAMPLE_SET + ev.FEWSHOT_EXAMPLES:
+        d = client.post("/api/execute-sql", json={"sql": x["sql"]}).json()
+        assert d.get("success"), (x["question"], d.get("error"))
+
+
+@pytest.mark.integration
+def test_meta_의_프로필_설정과_머리의_목록(client):
+    meta = client.get("/api/nl2sql/eval/meta").json()
+    listed = [p["profile_name"] for p in client.get("/api/profiles").json()["profiles"]]
+    assert not [n for n in listed if n.startswith("EVAL_")]
+    assert all({"name", "model", "annotations", "comments", "fewshot", "eval"} == set(p) for p in meta["profiles"])

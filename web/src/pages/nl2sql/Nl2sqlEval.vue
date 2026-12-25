@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 「정확도 측정」 서브탭 — 세트 → 설정 → 실행 → 결과. 결과는 브라우저에만 남는다. */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Upload, FileDown, Play, Square, Download, ChevronDown, ChevronRight, ListChecks, Settings2, BarChart3 } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
@@ -11,7 +11,7 @@ import EmptyState from '@/components/demo/EmptyState.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
 import { fmtDateTime, fmtMs, fmtNum } from '@/lib/format'
 import { TEMPLATE_URL } from '@/lib/fewshot'
-import { VERDICT_COLOR, VERDICT_LABEL, cellOf, download, profileSummary, toCsv, toMarkdown, type Verdict } from '@/lib/nl2sqlEval'
+import { VERDICT_COLOR, VERDICT_LABEL, cellOf, download, profileSummary, settingText, toCsv, toMarkdown, type Verdict } from '@/lib/nl2sqlEval'
 import { useNl2sqlEvalStore } from '@/stores/nl2sqlEval'
 import { useNl2sqlStore } from '@/stores/nl2sql'
 import EvalDetail from './eval/EvalDetail.vue'
@@ -24,15 +24,24 @@ const open = ref<Record<number, boolean>>({})
 const showSql = ref<Record<number, boolean>>({})
 
 onMounted(() => { void s.init(route.query.profile); void e.loadMeta() })
+onActivated(() => { void e.loadMeta() })
 // 고른 프로필이 없으면 페이지 머리의 프로필
 watch(() => s.profile, (p) => { if (p && !e.profiles.length && !e.running) e.profiles = [p] }, { immediate: true })
 
 function onFile(ev: Event) { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) void e.load(f); (ev.target as HTMLInputElement).value = '' }
 function onDrop(ev: DragEvent) { const f = ev.dataTransfer?.files?.[0]; if (f && !e.running) void e.load(f) }
-const profileNames = computed(() => s.profileOptions.map((o) => o.value))
+// 측정용 프로필의 차례 — 모델마다 BASE → ANNO → FEW(이름의 끝 낱말)
+const STAGES = ['BASE', 'ANNO', 'FEW']
+const stage = (name: string) => { const k = STAGES.indexOf(name.split('_').pop() ?? ''); return (k < 0 ? STAGES.length : k) + (name.includes('LLAMA') ? 10 : 0) }
+// 측정용(EVAL_*) 묶음을 위에. 설정을 읽지 못하면 머리의 프로필 목록을 이름만 보인다
+const groups = computed(() => {
+  const all = e.options ?? s.profileOptions.map((o) => ({ name: o.value, model: '', annotations: false, comments: false, fewshot: null, eval: false }))
+  return [{ label: '측정용', rows: all.filter((p) => p.eval).sort((a, b) => stage(a.name) - stage(b.name) || a.name.localeCompare(b.name)) }, { label: '그 외', rows: all.filter((p) => !p.eval) }].filter((g) => g.rows.length)
+})
 
 const run = computed(() => e.run)
-const models = computed(() => (run.value?.profiles ?? []).map((name) => ({ name, model: run.value?.done?.profiles.find((p) => p.name === name)?.model ?? '' })))
+const settingOf = (name: string) => run.value?.settings?.find((p) => p.name === name)
+const models = computed(() => (run.value?.profiles ?? []).map((name) => ({ name, setting: settingOf(name), model: run.value?.done?.profiles.find((p) => p.name === name)?.model || settingOf(name)?.model || '' })))
 const summaries = computed(() => models.value.map((p) => ({ ...p, ...profileSummary(run.value!.steps, p.name) })))
 const rows = computed(() => (run.value?.items ?? []).map((it, i) => {
   const truth = run.value!.truth.find((t) => t.index === i)
@@ -42,7 +51,7 @@ const percent = computed(() => (run.value?.total ? Math.round((run.value.steps.l
 const verdicts = Object.keys(VERDICT_LABEL) as Verdict[]
 
 const stamp = () => (run.value?.at ?? '').replace(/[-:]/g, '').slice(0, 15)
-function csv() { download(`nl2sql_eval_${stamp()}.csv`, toCsv(run.value!.items, run.value!.steps), 'text/csv;charset=utf-8') }
+function csv() { download(`nl2sql_eval_${stamp()}.csv`, toCsv(run.value!.items, run.value!.steps, run.value!.settings), 'text/csv;charset=utf-8') }
 function markdown() {
   const r = run.value!
   download(`nl2sql_eval_${stamp()}.md`, toMarkdown(r.items, models.value, r.steps, r.truth, r.repeats, fmtDateTime(r.at)), 'text/markdown;charset=utf-8')
@@ -80,12 +89,20 @@ function markdown() {
 
     <Card title="설정" :icon="Settings2">
       <div class="flex flex-col gap-3">
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-col gap-2">
           <span class="label">프로필 {{ e.profiles.length }} / {{ e.limits.profiles }}</span>
-          <label v-for="p in profileNames" :key="p" class="chip" :class="{ on: e.profiles.includes(p) }">
-            <input type="checkbox" :checked="e.profiles.includes(p)" :disabled="e.running || (!e.profiles.includes(p) && e.profiles.length >= e.limits.profiles)" @change="e.toggleProfile(p)" />
-            <span class="font-mono text-xs">{{ p }}</span>
-          </label>
+          <div v-for="g in groups" :key="g.label" class="flex flex-col gap-1.5">
+            <span class="label">{{ g.label }}</span>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-1.5">
+              <label v-for="p in g.rows" :key="p.name" class="chip" :class="{ on: e.profiles.includes(p.name) }">
+                <input type="checkbox" :checked="e.profiles.includes(p.name)" :disabled="e.running || (!e.profiles.includes(p.name) && e.profiles.length >= e.limits.profiles)" @change="e.toggleProfile(p.name)" />
+                <span class="flex flex-col min-w-0">
+                  <span class="font-mono text-xs break-all">{{ p.name }}</span>
+                  <span v-if="e.options" class="text-[11px]" style="color: var(--text-muted);">{{ settingText(p) }}</span>
+                </span>
+              </label>
+            </div>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <label class="inline-flex items-center gap-2"><span class="label">반복 횟수</span>
@@ -117,7 +134,7 @@ function markdown() {
       <div class="flex flex-col gap-4">
         <div class="grid gap-3 grid-cols-1" :class="summaries.length > 1 ? (summaries.length > 2 ? 'lg:grid-cols-3' : 'lg:grid-cols-2') : ''">
           <div v-for="p in summaries" :key="p.name" class="rounded-md p-3 flex flex-col gap-2" style="border: 1px solid var(--border-default);">
-            <div class="flex flex-wrap items-baseline gap-2"><span class="font-mono text-sm font-semibold" style="color: var(--text-primary);">{{ p.name }}</span><span v-if="p.model" class="text-[11px]" style="color: var(--text-muted);">{{ p.model }}</span></div>
+            <div class="flex flex-wrap items-baseline gap-2"><span class="font-mono text-sm font-semibold" style="color: var(--text-primary);">{{ p.name }}</span><span v-if="p.setting || p.model" class="text-[11px]" style="color: var(--text-muted);">{{ p.setting ? settingText({ ...p.setting, model: p.model }) : p.model }}</span></div>
             <div class="flex flex-wrap gap-5">
               <Stat label="정답률" :value="p.rate == null ? '—' : `${p.rate}%`" />
               <Stat label="정답 / 전체" :value="`${p.correct} / ${p.total}`" />
@@ -178,6 +195,6 @@ function markdown() {
 .row td { border-top: 1px solid var(--border-default); }
 .label { font-size: 12px; color: var(--text-muted); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 9999px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 9999px; border: 1px solid var(--border-default); color: var(--text-secondary); cursor: pointer; }
+.chip { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border-default); color: var(--text-secondary); cursor: pointer; }
 .chip.on { border-color: var(--accent-primary); background: var(--accent-primary-soft); color: var(--text-primary); }
 </style>

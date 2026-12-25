@@ -2,12 +2,12 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { errorMessage } from '@/lib/api'
 import { parseFewshot } from '@/lib/fewshot'
-import { getEvalMeta, runEval, type EvalDone, type EvalItem, type EvalLimits, type EvalStep, type EvalTruth } from '@/lib/nl2sqlEval'
+import { getEvalMeta, runEval, type EvalDone, type EvalItem, type EvalLimits, type EvalProfile, type EvalStep, type EvalTruth } from '@/lib/nl2sqlEval'
 
 const KEY = 'db26ai.nl2sql.eval'
 
 /** 마지막 측정 1건 — 브라우저에만 남는다. */
-interface Run { at: string; items: EvalItem[]; profiles: string[]; repeats: number; total: number; truth: EvalTruth[]; steps: EvalStep[]; done: EvalDone | null; stopped: boolean }
+interface Run { at: string; items: EvalItem[]; profiles: string[]; repeats: number; total: number; truth: EvalTruth[]; steps: EvalStep[]; done: EvalDone | null; stopped: boolean; settings?: EvalProfile[] }
 
 function loadRun(): Run | null {
   try {
@@ -26,6 +26,7 @@ export const useNl2sqlEvalStore = defineStore('nl2sqlEval', () => {
   const repeats = ref(run.value?.repeats ?? 3)
   const limits = ref<EvalLimits>({ questions: 50, repeats: 5, profiles: 3, calls: 300, rows: 5000 })
   const sample = ref<EvalItem[]>([])
+  const options = ref<EvalProfile[] | null>(null)
   const parsing = ref(false)
   const running = ref(false)
   const startedAt = ref(0)
@@ -43,9 +44,16 @@ export const useNl2sqlEvalStore = defineStore('nl2sqlEval', () => {
     return ''
   })
 
+  // Few-shot 건수와 프로필은 바뀔 수 있어 들어올 때마다 다시 읽는다
   async function loadMeta() {
-    if (sample.value.length) return
-    try { const m = await getEvalMeta(); limits.value = m.limits; sample.value = m.sample } catch (e) { error.value = errorMessage(e) }
+    try {
+      const m = await getEvalMeta()
+      limits.value = m.limits; sample.value = m.sample
+      if (m.profiles) {
+        options.value = m.profiles
+        if (!running.value) profiles.value = profiles.value.filter((p) => m.profiles!.some((x) => x.name === p))
+      }
+    } catch (e) { error.value = errorMessage(e) }
   }
   function useSample() { items.value = sample.value.map((x) => ({ ...x })); source.value = '표본 세트'; skipped.value = 0; error.value = null }
   async function load(file: File) {
@@ -68,7 +76,7 @@ export const useNl2sqlEvalStore = defineStore('nl2sqlEval', () => {
   }
   async function start() {
     if (running.value || blocked.value) return
-    const next: Run = { at: new Date().toISOString(), items: items.value.map((x) => ({ ...x })), profiles: [...profiles.value], repeats: repeats.value, total: calls.value, truth: [], steps: [], done: null, stopped: false }
+    const next: Run = { at: new Date().toISOString(), items: items.value.map((x) => ({ ...x })), profiles: [...profiles.value], repeats: repeats.value, total: calls.value, truth: [], steps: [], done: null, stopped: false, settings: (options.value ?? []).filter((p) => profiles.value.includes(p.name)).map((p) => ({ ...p })) }
     const previous = run.value
     run.value = next
     const live = run.value
@@ -100,6 +108,6 @@ export const useNl2sqlEvalStore = defineStore('nl2sqlEval', () => {
   }
   function stop() { abort?.abort() }
 
-  return { run, items, source, skipped, profiles, repeats, limits, sample, parsing, running, elapsedSec, error, calls, blocked,
+  return { run, items, source, skipped, profiles, repeats, limits, sample, parsing, running, elapsedSec, error, calls, blocked, options,
     loadMeta, useSample, load, toggleProfile, start, stop }
 })

@@ -17,7 +17,7 @@ from app.database import get_pool
 from app.feedback import FEEDBACK_TYPES, delete_feedback, feedback_status, list_feedback, submit_feedback
 from app.fewshot import TEMPLATE_CSV, parse_file, purge_profile_feedback, register_rows, validate_rows
 from app.nl2sql_eval import BUSY_MESSAGE as EVAL_BUSY
-from app.nl2sql_eval import EVAL_LOCK, SAMPLE_SET, check_request, limits, run_eval
+from app.nl2sql_eval import EVAL_LOCK, SAMPLE_SET, check_request, limits, profile_settings, run_eval
 from app.presets import create_preset, delete_preset, list_presets, update_preset
 from app.presets import validate as validate_preset
 from app.profiles import (
@@ -748,8 +748,16 @@ async def profile_drop(profile_name: str):
 
 @router.get("/nl2sql/eval/meta")
 async def nl2sql_eval_meta():
-    """정확도 측정의 한도 · 표본 세트 · 템플릿 주소."""
-    return {"success": True, "limits": limits(), "sample": SAMPLE_SET, "template_url": "/api/nl2sql/fewshot/template"}
+    """정확도 측정의 한도 · 표본 세트 · 템플릿 주소 · 프로필마다의 설정(측정용 EVAL_* 포함, DB 를 읽지 못하면 null)."""
+    profiles = None
+    pool = await get_pool()
+    if pool is not None:
+        try:
+            names = [p["profile_name"] for p in await list_profiles(pool, include_eval=True)]
+            profiles = await profile_settings(pool, names)
+        except Exception as e:
+            logger.warning("정확도 측정: 프로필 설정 조회 실패: %s", redact(str(e)))
+    return {"success": True, "limits": limits(), "sample": SAMPLE_SET, "template_url": "/api/nl2sql/fewshot/template", "profiles": profiles}
 
 
 @router.post("/nl2sql/eval/run")
@@ -765,7 +773,7 @@ async def nl2sql_eval_run(req: NlEvalRequest):
     if EVAL_LOCK.locked():
         return JSONResponse(status_code=409, content={"success": False, "error": EVAL_BUSY})
     try:
-        known = {p["profile_name"] for p in await list_profiles(pool)}
+        known = {p["profile_name"] for p in await list_profiles(pool, include_eval=True)}
     except Exception as e:
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
     unknown = [p for p in profiles if p not in known]

@@ -193,7 +193,7 @@ async def run_select_ai(pool, prompt: str, action: str, profile_name: str, conve
                     "model": model, "profile_name": profile}
 
 
-async def list_profiles(pool) -> list:
+async def list_profiles(pool, include_eval: bool = False) -> list:
     """이 스키마의 AI 프로필 — NL2SQL 셀렉트·기본 프로필 해석·헬스 건수.
 
     2026-11-28: DBA_CLOUD_AI_PROFILES 를 owner 없이 읽어 같은 DB 의 다른 스키마(PAF 실습 SAILAB_*) 프로필까지 셀렉트에 떴다 —
@@ -201,6 +201,7 @@ async def list_profiles(pool) -> list:
     앱 chat 전용 프로필(settings.OCI_CHAT_PROFILE — object_list 없음, RAG·AWR 용)은 NL2SQL 에 쓰면 안 되니 뺀다.
     ③ 질문 탭 전용 프로필(ENV_*, app/envask.py)도 뺀다 — 실제 OCI 환경 표를 읽는데 NL2SQL 탭은 결과를 가리지 않는다(2026-11-30).
     Property Graph 예제의 질문용 프로필(GX_* · PYTEST_GX_*, app/pgxask.py)도 뺀다 — object_list 가 그래프라 NL2SQL 의 질문에는 맞지 않는다.
+    정확도 측정용 프로필(EVAL_*, scripts/seed_eval_profiles.py)은 측정 화면(include_eval)에만 나온다.
     """
     from app.config import settings
     async with pool.acquire() as conn:
@@ -209,7 +210,8 @@ async def list_profiles(pool) -> list:
                                  "WHERE profile_name <> :chat AND profile_name NOT LIKE 'ENV\\_%' ESCAPE '\\' "
                                  "AND profile_name NOT LIKE 'GX\\_%' ESCAPE '\\' AND profile_name NOT LIKE 'PYTEST\\_GX\\_%' ESCAPE '\\' ORDER BY profile_name",
                                  {"chat": settings.OCI_CHAT_PROFILE})
-            return [{"profile_name": row[0], "status": row[1]} for row in await cursor.fetchall()]
+            return [{"profile_name": row[0], "status": row[1]} for row in await cursor.fetchall()
+                    if include_eval or not str(row[0]).startswith("EVAL_")]
 
 
 async def set_profile(pool, profile_name: str) -> dict:
