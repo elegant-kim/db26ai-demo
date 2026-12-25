@@ -8,16 +8,20 @@
   그래서 여기서는 같은 커넥션에서 `SET_PROFILE` → `SELECT AI showsql <질문>` 을 한 번 돌려(LLM 1회, 이미 매핑돼 있으면 생략) 문장을 만든 뒤
   `sql_text` 오버로드로 FEEDBACK 한다. 다른 커넥션에서도 sql_text 로 찾는다.
 - 저장 단위는 **질문 텍스트**(`$VECTAB.CONTENT`) — 같은 질문에 다시 add 하면 한 행이 갱신된다. 수정 API 는 없으니 수정 = delete 후 add.
+- **`positive` 는 `response` 를 버리고 LLM 이 그 순간 만든 SQL 을 저장한다. 넘긴 SQL 이 그대로 저장되는 것은 `negative` + `response`**
+  (2026-12-25 실측, §6). 그래서 「이 질문의 정답은 이 SQL」(고친 SQL · Few-shot · 시나리오 ③)은 negative 로 부르고(`oracle_type`),
+  등록 뒤 저장된 문장을 다시 읽어 견준다(`add_feedback`). negative 로 넣은 SQL 도 showprompt 의 예시에 그대로 실린다.
 - 프롬프트 주입: showprompt 끝에 "Here are examples of previous successful queries for similar questions" + [{user_prompt, sql_query}] 로 붙는다(2-C 의 diff 앵커).
 """
 from __future__ import annotations
 
+import json
 import logging
 import time
 
 from app.ai_log import _rows
 from app.select_ai import _lob_to_str
-from app.sqlsafe import literal
+from app.sqlsafe import ident, literal
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +74,47 @@ async def _ensure_mapped(cur, statement: str) -> str:
     return row[0] if row else ""
 
 
+def clean_sql(sql: str | None) -> str:
+    """등록할 SQL — 앞뒤 공백과 끝의 세미콜론을 뗀다."""
+    return (sql or "").strip().rstrip(";").strip()
+
+
+def oracle_type(feedback_type: str, corrected_sql: str = "") -> str:
+    """FEEDBACK 에 넘길 feedback_type. 정답 SQL 이 있으면 negative — positive 는 response 를 저장하지 않는다."""
+    return "negative" if corrected_sql else feedback_type
+
+
+class FeedbackNotStored(RuntimeError):
+    pass
+
+
+async def stored_response(cur, profile: str, statement: str) -> str | None:
+    """피드백 벡터 표에 저장된 그 문장의 SQL. 행이 없으면 None."""
+    await cur.execute(f'SELECT attributes FROM "{ident(profile, "프로필")}_FEEDBACK_VECINDEX$VECTAB"')
+    for (value,) in await cur.fetchall():
+        value = await _lob_to_str(value)
+        attrs = value if isinstance(value, dict) else json.loads(value or "{}")
+        if attrs.get("sql_text") == statement:
+            return attrs.get("response")
+    return None
+
+
+async def add_feedback(cur, profile: str, statement: str, feedback_type: str, corrected_sql: str = "", content: str = "") -> None:
+    """FEEDBACK add. 정답 SQL 을 줬으면 저장된 문장을 다시 읽어 같은지 확인한다 — 다르면 그 항목을 삭제하고 FeedbackNotStored."""
+    await cur.execute("""BEGIN DBMS_CLOUD_AI.FEEDBACK(profile_name => :p, sql_text => :t, feedback_type => :ft,
+                         response => :resp, feedback_content => :fc, operation => 'add'); END;""",
+                      {"p": profile, "t": statement, "ft": oracle_type(feedback_type, corrected_sql),
+                       "resp": corrected_sql or None, "fc": content or None})
+    if not corrected_sql:
+        return
+    stored = await stored_response(cur, profile, statement)
+    if (stored or "").strip() == corrected_sql:
+        return
+    await cur.execute("BEGIN DBMS_CLOUD_AI.FEEDBACK(profile_name => :p, sql_text => :t, operation => 'delete'); END;",
+                      {"p": profile, "t": statement})
+    raise FeedbackNotStored("등록한 SQL 과 저장된 SQL 이 다릅니다 — 저장된 SQL: " + (stored or "(없음)")[:200])
+
+
 def feedback_call_text(profile: str, statement: str, feedback_type: str, corrected_sql: str = "", content: str = "") -> str:
     """등록 때 실행하는 DBMS_CLOUD_AI.FEEDBACK 호출문 — 화면에 보이는 용도(실행은 bind 로 한다)."""
     args = [f"profile_name     => '{literal(profile)}'", f"sql_text         => '{literal(statement)}'", f"feedback_type    => '{literal(feedback_type)}'"]
@@ -89,6 +134,8 @@ async def submit_feedback(pool, log_id: int, feedback_type: str, feedback_conten
         raise ValueError("feedback_type 은 positive/negative 만 됩니다.")
     if source not in SOURCES:
         source = "INLINE"
+    corrected_sql = clean_sql(corrected_sql)
+    feedback_type = oracle_type(feedback_type, corrected_sql)
     t0 = time.time()
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
@@ -111,9 +158,7 @@ async def submit_feedback(pool, log_id: int, feedback_type: str, feedback_conten
                     await cur.execute("BEGIN DBMS_CLOUD_AI.FEEDBACK(profile_name => :p, sql_text => :t, operation => 'delete'); END;", {"p": profile, "t": statement})
                     await cur.execute("DELETE FROM ai_feedback_log WHERE log_id = :id", {"id": int(log_id)})
                 sql_id = await _ensure_mapped(cur, statement)
-                await cur.execute("""BEGIN DBMS_CLOUD_AI.FEEDBACK(profile_name => :p, sql_text => :t, feedback_type => :ft,
-                                     response => :resp, feedback_content => :fc, operation => 'add'); END;""",
-                                  {"p": profile, "t": statement, "ft": feedback_type, "resp": corrected_sql or None, "fc": feedback_content or None})
+                await add_feedback(cur, profile, statement, feedback_type, corrected_sql, feedback_content)
                 out = cur.var(int)
                 await cur.execute("""INSERT INTO ai_feedback_log (log_id, profile_name, conversation_id, question, generated_sql, sql_id, feedback_type,
                                      feedback_content, corrected_sql, source, updated_at)

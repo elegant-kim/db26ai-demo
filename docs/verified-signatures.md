@@ -85,6 +85,17 @@ SELECT table_name, privilege FROM user_tab_privs WHERE table_name IN ('DBMS_CLOU
 
 **앱 설계 귀결**(`app/feedback.py`): 피드백 저장 시 같은 커넥션에서 `SET_PROFILE` → 문장이 매핑돼 있지 않으면 `SELECT AI showsql <질문>` 1회 실행(LLM) → `sql_text` 오버로드 FEEDBACK → `AI_FEEDBACK_LOG` INSERT, 실패 시 rollback. 채택 근거는 이 표.
 
+**feedback_type 과 저장되는 SQL (2026-12-25, `OCI_SH_GPTOSS` 를 복사한 전용 프로필에서 실측 — 확인 뒤 삭제)**
+
+| 확인 | 결과 |
+|---|---|
+| `positive` + `response => 우리 SQL` | `$VECTAB.ATTRIBUTES.response` 에 **우리 SQL 이 아니라 LLM 이 만든 SQL** 이 저장된다(response 는 버려진다) |
+| `negative` + `response => 우리 SQL` | 우리 SQL 이 글자 그대로(여러 줄 포함) 저장되고, showprompt 의 「previous successful queries」 예시에 `sql_query` 로 실린다. `feedback_content` 는 예시에 없다 |
+| 같은 문장에 `negative` + `response` 를 다시 add | delete 없이 그 1행이 새 SQL 로 바뀐다(positive 로 들어간 행 위에도) |
+| `negative` 에 `response` 도 `feedback_content` 도 없음 | `ORA-20000: Either response or feedback_content must be provided for negative feedback` |
+
+앱: 정답 SQL 을 주는 등록(고친 SQL · Few-shot · 시나리오 ③)은 `negative` 로 부르고 저장된 문장을 다시 읽어 확인한다(`app/feedback.add_feedback`). 👍(SQL 없음)만 `positive`.
+
 **모델 id (2026-09-30, 이 키·무료 등급)**: `gemini-2.5-pro` → 404 "no longer available to new users" · `gemini-pro-latest`/`gemini-3.1-pro-preview` → 429(무료 등급 할당량 0) · `gemini-2.5-flash`/`gemini-flash-latest`/**`gemini-3.8-flash`**(채택, 프로필·기본값) → 200. Pro 계열은 결제 연결 뒤에만 의미가 있다. 목록에는 3-flash-preview · 3.1-flash-lite · 3.5/3.6/3.7/3.8-flash · 3.1-pro-preview 도 있다.
 
 ## 8. DBMS_CLOUD_AI_AGENT 실측 (2026-09-30)

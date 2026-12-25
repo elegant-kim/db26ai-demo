@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from app import accuracy, select_ai
+from app import accuracy, feedback, select_ai
 from app.ai_log import mark_deleted_profiles
 from app.feedback import feedback_call_text
 
@@ -103,3 +103,34 @@ def test_SSE_어댑터는_done_을_한_번만_실패해도_error_앞에_보낸�
     assert text.count("event: done") == 1 and "event: row" in text and '"total": 1' in text
     text = asyncio.run(read(fail))
     assert text.count("event: done") == 1 and text.index("event: done") < text.index("event: error")
+
+
+class _FeedbackCursor:
+    """FEEDBACK 호출을 받아 두고, 벡터 표에는 `keeps` 로 바꾼 SQL 을 저장한 것처럼 답한다."""
+
+    def __init__(self, keeps=lambda sql: sql):
+        self.keeps, self.calls, self.rows = keeps, [], []
+
+    async def execute(self, sql, binds=None):
+        self.calls.append((sql, binds or {}))
+        if "operation => 'add'" in sql:
+            self.rows = [({"sql_text": binds["t"], "response": self.keeps(binds["resp"])},)]
+
+    async def fetchall(self):
+        return self.rows
+
+
+def test_정답_SQL_은_negative_로_넣는다():
+    assert feedback.oracle_type("positive", "SELECT 1 FROM dual") == "negative"
+    assert feedback.oracle_type("positive", "") == "positive"
+    assert feedback.clean_sql("  SELECT 1 FROM dual ;\n") == "SELECT 1 FROM dual"
+    cur = _FeedbackCursor()
+    asyncio.run(feedback.add_feedback(cur, "P", "SELECT AI showsql q", "positive", "SELECT 1 FROM dual"))
+    assert cur.calls[0][1]["ft"] == "negative" and cur.calls[0][1]["resp"] == "SELECT 1 FROM dual"
+
+
+def test_저장된_문장이_다르면_삭제하고_실패():
+    cur = _FeedbackCursor(keeps=lambda _sql: "SELECT 2 FROM dual")
+    with pytest.raises(feedback.FeedbackNotStored):
+        asyncio.run(feedback.add_feedback(cur, "P", "SELECT AI showsql q", "negative", "SELECT 1 FROM dual"))
+    assert "operation => 'delete'" in cur.calls[-1][0]

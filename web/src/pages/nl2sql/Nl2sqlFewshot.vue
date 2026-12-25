@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 「피드백 · Few-shot」 서브탭 (PoC 2-A, 2026-09-30) — 고객이 만든 (질문, SQL, 설명) 파일을 positive 피드백으로 일괄 등록.
+ * 「피드백 · Few-shot」 서브탭 (PoC 2-A, 2026-09-30) — 고객이 만든 (질문, SQL, 설명) 파일을 정답 SQL 피드백으로 일괄 등록.
  * 업로드 → 미리보기 → 검증(EXPLAIN PLAN) → 등록(SSE, 행당 SELECT AI 1회라 수 초씩) → 실패만 재시도. 아래는 등록된 피드백 목록 + 개별/전체 삭제.
  */
 import { computed, onMounted, ref, watch } from 'vue'
@@ -32,6 +32,8 @@ async function doRemove() { const id = removing.value; removing.value = null; if
 const mq = ref(''); const msql = ref(''); const mnote = ref('')
 function addManual() { if (f.addManual(mq.value, msql.value, mnote.value)) { mq.value = ''; msql.value = ''; mnote.value = '' } }
 const purging = ref(false)
+// 일괄 등록 · 시나리오의 정답 SQL 은 FEEDBACK 에 negative + response 로 들어간다(positive 는 SQL 을 저장하지 않는다) — 목록에서는 나쁜 평가가 아니다
+const liked = (r: { FEEDBACK_TYPE: string; SOURCE: string; HAS_CORRECTED: number }) => r.FEEDBACK_TYPE === 'positive' || (!!r.HAS_CORRECTED && (r.SOURCE === 'FEWSHOT' || r.SOURCE === 'SCENARIO'))
 onMounted(() => { void s.init(route.query.profile).then(() => f.loadFeedback(s.profile)) })
 watch(() => s.profile, (p) => { if (p && f.feedbackFor !== p) void f.loadFeedback(p) })
 
@@ -53,7 +55,7 @@ async function doPurge() { purging.value = true; await f.purge(s.profile); purgi
     <ErrorBox :message="f.error" mono />
 
     <!-- ① 파일 → 미리보기 → 검증 → 등록 -->
-    <Card title="Few-shot 일괄 등록" subtitle="(질문, 정답 SQL, 설명) → positive 피드백 일괄 등록" :icon="Upload">
+    <Card title="Few-shot 일괄 등록" subtitle="(질문, 정답 SQL, 설명) → FEEDBACK 일괄 등록" :icon="Upload">
       <template #actions>
         <a :href="TEMPLATE_URL" class="inline-flex items-center gap-1 text-xs" style="color: var(--accent-primary);"><FileDown :size="13" :stroke-width="1.75" /> 템플릿 CSV</a>
         <Badge tone="code">{{ s.profile || '—' }}</Badge>
@@ -125,7 +127,7 @@ async function doPurge() { purging.value = true; await f.purge(s.profile); purgi
           <tbody>
             <template v-for="r in f.feedback" :key="r.ID">
             <tr class="row">
-              <td class="px-3 py-2"><component :is="r.FEEDBACK_TYPE === 'positive' ? ThumbsUp : ThumbsDown" :size="14" :stroke-width="1.75" :style="{ color: r.FEEDBACK_TYPE === 'positive' ? 'var(--accent-positive)' : 'var(--accent-negative)' }" /></td>
+              <td class="px-3 py-2"><component :is="liked(r) ? ThumbsUp : ThumbsDown" :size="14" :stroke-width="1.75" :style="{ color: liked(r) ? 'var(--accent-positive)' : 'var(--accent-negative)' }" /></td>
               <td class="px-3 py-2 max-w-[360px] truncate" style="color: var(--text-primary);" :title="r.QUESTION ?? ''">{{ r.QUESTION }}</td>
               <td class="px-3 py-2 text-xs max-w-[240px] truncate" style="color: var(--text-secondary);" :title="r.FEEDBACK_CONTENT ?? ''">{{ r.FEEDBACK_CONTENT || '—' }}</td>
               <td class="px-3 py-2 text-xs" style="color: var(--text-muted);">{{ r.HAS_CORRECTED ? '있음' : '—' }}</td>

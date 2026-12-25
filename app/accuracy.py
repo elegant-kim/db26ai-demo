@@ -2,7 +2,7 @@
 
 방식: Annotation 을 DDL 로 뗐다 붙이지 않고 **프로필 속성 `annotations`·`comments` 를 `SET_ATTRIBUTE` 로 잠시 끄고 켠다**
 (요청서 2-B 의 권고 — 복원이 확실하고 다른 테이블을 건드리지 않는다). 끝나면(실패해도) 원래 값으로 되돌린다.
-③ 은 ②의 SQL(또는 사용자가 준 정답 SQL)을 positive 피드백으로 넣고 같은 질문을 다시 푼다 — 프롬프트 끝에 예시가 주입되고
+③ 은 ②의 SQL(또는 사용자가 준 정답 SQL)을 정답 SQL 피드백(negative + response — app/feedback.py)으로 넣고 같은 질문을 다시 푼다 — 프롬프트 끝에 예시가 주입되고
 (2-C: ②·③ 의 showprompt 를 화면이 diff 로 보여준다) LLM 이 그 예시를 그대로 돌려주는 것이 보인다. keep_feedback 이 아니면 피드백은 지운다.
 행마다 LLM 이 여러 번 돌아(showsql·피드백 매핑, showprompt 는 ①②③ 의 프롬프트 비교용) 1분 안팎 → SSE.
 """
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 STEPS = (
     (1, "① Annotation 없이", "annotations=false · comments=false"),
     (2, "② Annotation 적용", "annotations=true · comments=true"),
-    (3, "③ 피드백 반영", "②의 SQL 을 positive 피드백으로 등록 후 재질의"),
+    (3, "③ 피드백 반영", "②의 SQL(또는 정답 SQL)을 피드백으로 등록 후 재질의"),
 )
 
 
@@ -113,7 +113,7 @@ async def _run_scenario(pool, profile: str, question: str, corrected_sql: str, k
         await emit("step", {"n": 3, "status": "running", "note": "피드백 등록 중 (SELECT AI 매핑 + FEEDBACK)"})
         base_sql = (corrected_sql or results[2].get("sql") or "").strip()
         if results[2].get("log_id") and base_sql:
-            fb = await submit_feedback(pool, results[2]["log_id"], "positive", "정확도 시나리오 ③", base_sql, source="SCENARIO")
+            fb = await submit_feedback(pool, results[2]["log_id"], "negative", "정확도 시나리오 ③", base_sql, source="SCENARIO")
             feedback_id = fb["feedback_id"]
             results[3] = await _solve(pool, profile, question, with_prompt=True)
             results[3]["feedback_id"] = feedback_id

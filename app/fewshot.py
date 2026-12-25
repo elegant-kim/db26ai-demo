@@ -1,6 +1,7 @@
-"""Few-shot 일괄 등록 — 고객이 만든 (질문, SQL, 설명) 파일을 positive 피드백으로 한꺼번에 (고객사 PoC 확장 2-A, 2026-09-30).
+"""Few-shot 일괄 등록 — 고객이 만든 (질문, SQL, 설명) 파일을 피드백(정답 SQL)으로 한꺼번에 (고객사 PoC 확장 2-A, 2026-09-30).
 
-흐름: 파일(CSV/JSON/XLSX) 파싱 → 각 SQL 문법 검증(EXPLAIN PLAN) → 행마다 FEEDBACK(positive, response => SQL, feedback_content => 설명).
+흐름: 파일(CSV/JSON/XLSX) 파싱 → 각 SQL 문법 검증(EXPLAIN PLAN) → 행마다 FEEDBACK(negative, response => SQL, feedback_content => 설명).
+positive 는 response 를 저장하지 않아 negative 로 넣는다(app/feedback.py). 저장된 문장이 다르면 그 행은 실패다.
 FEEDBACK 은 실행된 `SELECT AI` 문장에만 붙으므로(app/feedback.py 참조) 행마다 `SELECT AI showsql <질문>` 이 한 번 돈다 — **행당 LLM 1회, 수 초**.
 그래서 등록은 SSE 로 행 단위 진행을 흘려보내고, 실패 행만 다시 보낼 수 있다.
 """
@@ -13,7 +14,7 @@ import logging
 import time
 import uuid
 
-from app.feedback import _ensure_mapped, feedback_call_text, statement_for
+from app.feedback import _ensure_mapped, add_feedback, clean_sql, feedback_call_text, statement_for
 from app.redact import redact
 from app.select_ai import _insert_query_log, profile_model
 
@@ -109,7 +110,7 @@ async def validate_rows(pool, rows: list[dict]) -> list[dict]:
 
 
 async def register_rows(pool, profile_name: str, rows: list[dict], on_progress) -> dict:
-    """행마다: SELECT AI 문장 확보(매핑 없으면 LLM 1회) → FEEDBACK positive(response=SQL) → AI_FEEDBACK_LOG(source FEWSHOT).
+    """행마다: SELECT AI 문장 확보(매핑 없으면 LLM 1회) → FEEDBACK negative(response=SQL) · 저장 확인 → AI_FEEDBACK_LOG(source FEWSHOT).
     on_progress(event, data): 'row' 마다 결과, 끝에 'done'."""
     t_all = time.time()
     ok = failed = 0
@@ -119,7 +120,7 @@ async def register_rows(pool, profile_name: str, rows: list[dict], on_progress) 
             await cur.execute("BEGIN DBMS_CLOUD_AI.SET_PROFILE(:p); END;", {"p": profile_name})
             for r in rows:
                 t0 = time.time()
-                q, sql, note = (r.get("question") or "").strip(), (r.get("sql") or "").strip().rstrip(";"), (r.get("note") or "").strip()
+                q, sql, note = (r.get("question") or "").strip(), clean_sql(r.get("sql")), (r.get("note") or "").strip()
                 res = {"row": r.get("row"), "question": q[:120]}
                 if not q or not sql:
                     failed += 1
@@ -132,18 +133,16 @@ async def register_rows(pool, profile_name: str, rows: list[dict], on_progress) 
                     gen_ms = int((time.time() - t0) * 1000)
                     # 같은 질문의 옛 앱 행은 정리(Oracle 쪽은 add 가 덮어쓴다)
                     await cur.execute("DELETE FROM ai_feedback_log WHERE profile_name = :p AND source = 'FEWSHOT' AND DBMS_LOB.SUBSTR(question, 4000, 1) = :q", {"p": profile_name, "q": q})
-                    await cur.execute("""BEGIN DBMS_CLOUD_AI.FEEDBACK(profile_name => :p, sql_text => :t, feedback_type => 'positive',
-                                         response => :resp, feedback_content => :fc, operation => 'add'); END;""",
-                                      {"p": profile_name, "t": statement, "resp": sql, "fc": note or None})
+                    await add_feedback(cur, profile_name, statement, "negative", sql, note)
                     out = cur.var(int)
                     await cur.execute("""INSERT INTO ai_feedback_log (log_id, profile_name, question, generated_sql, sql_id, feedback_type, feedback_content, corrected_sql, source)
-                                         VALUES (NULL, :p, :q, :gs, :sid, 'positive', :fc, :cs, 'FEWSHOT') RETURNING id INTO :out""",
+                                         VALUES (NULL, :p, :q, :gs, :sid, 'negative', :fc, :cs, 'FEWSHOT') RETURNING id INTO :out""",
                                       {"p": profile_name, "q": q, "gs": sql, "sid": sql_id or None, "fc": note or None, "cs": sql, "out": out})
                     await conn.commit()
                     v = out.getvalue()
                     fid = int(v[0] if isinstance(v, list) else v)
                     ok += 1
-                    res.update({"ok": True, "call": feedback_call_text(profile_name, statement, "positive", sql, note), "feedback_id": fid, "elapsed_ms": int((time.time() - t0) * 1000), "generate_ms": gen_ms})
+                    res.update({"ok": True, "call": feedback_call_text(profile_name, statement, "negative", sql, note), "feedback_id": fid, "elapsed_ms": int((time.time() - t0) * 1000), "generate_ms": gen_ms})
                 except Exception as e:
                     await conn.rollback()
                     failed += 1
