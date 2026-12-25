@@ -1,9 +1,10 @@
 """문서 변경 영향도 분석 — 같은 질문을 세 방식으로 푼다: Select AI, AI Vector Search, RDF Graph 추론. 설계 `docs/design/10` 10절 · 11.2.
 
-묻는 단위는 **개정된 외부 조항 하나**(`Card`)와 사람이 적은 질문이다. 질문이 어느 개정 조항에 관한 것인지는 `di_ask` 가 먼저 가린다.
-세 방식 모두 같은 재료(질문, 바뀐 조항의 앞뒤 글)를 받고 같은 모양(`Answer` — 질문에 대한 답, 내규의 조마다 개정 대상인가 연동 확인인가, 사유, 개정 내용)으로 답한다.
+답의 단위는 **개정된 외부 조항 하나**(`Card`)다 — 내규의 조마다 개정 대상인가 연동 확인인가, 사유, 개정 내용(`Answer`).
+벡터와 온톨로지 방식은 질문이 어느 개정 조항에 관한 것인지를 `di_ask` 가 먼저 가린 뒤 그 조항마다 돈다. Select AI 방식은 질문 원문 하나로 묻는다.
 
-  nlp        Select AI           Select AI 가 질문을 SQL 로 바꾸고(`di_nlsql`) 앱이 그것을 실행해, 찾은 조항의 글을 LLM 이 읽고 판정한다. 글자(LIKE)로 찾는다
+  nlp        Select AI           질문 원문을 Select AI 프로필에 주면 DB 가 등록된 테이블, 주석, 업무 용어(Semantic Context)를 붙여 SQL 을 만들고(`di_nlsql` · `di_select_ai`),
+                           앱이 그것을 실행해 찾은 조항의 글을 LLM 이 읽고 판정한다. 개정 대상을 인용하는 조항은 SQL 을 한 번 더 만들어 찾는다
   vector     AI Vector Search    개정된 글을 내규의 말투로 재작성해 찾고(AI Vector Search, 조항 단위 청크), 찾은 조항의 글을 LLM 이 읽고 판정한다. 개정 대상마다 그 글로
                            한 번 더 찾아 연동 확인을 고른다
   ontology   RDF Graph 추론      RDF 그래프의 관계와 추론으로 답한다(`di_impact` 의 결과를 그 조항의 것만). LLM 을 부르지 않는다. 벡터 검색이 고른 것 가운데 그래프에
@@ -14,10 +15,10 @@
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Protocol
@@ -44,6 +45,7 @@ SHOWN = 20                       # 벡터 검색이 찾은 것 가운데 LLM 에
 REWRITES = 6                     # 재작성한 검색 질의의 최대 수 — 개정 사항마다 하나
 NEXT_SHOWN = 15                  # 개정 대상 하나와 닮은 것 가운데 LLM 에게 보여 줄 조의 수
 EFFORT = "medium"                # 판정하게 하는 질문의 추론 강도
+CHUNK = 12                       # Select AI — 한 번에 판정하게 하는 조의 수. 한꺼번에 물으면 더 빠뜨린다
 TRIES = 2                        # 만들어진 SQL 을 실행하지 못했을 때 다시 만들어 보는 횟수까지
 CUT = 200                        # 과정에 남길 본문의 길이
 
@@ -52,20 +54,27 @@ Tell = Callable[[dict], None]                                          # 단계�
 
 
 class SqlTool(Protocol):
-    """자연어 방식이 쓰는 SQL 도구(`di_nlsql.NlSql`)."""
-    space: str
+    """Select AI 방식이 쓰는 도구(`di_nlsql.NlSql`)."""
 
-    async def make(self, prompt: str) -> str: ...
+    async def context(self, question: str) -> dict: ...
+
+    def call(self, question: str) -> str: ...
+
+    async def make(self, question: str) -> str: ...
+
+    def where(self, node: str) -> str: ...
 
     async def run(self, sql: str) -> N.Rows: ...
 
 
 HOW = {                          # 처리 방식 — 단계마다의 기술 설명
-    "make": "질문은 그대로 두고 개정 조항의 전후 내용과 요지, 테이블 설명을 더해 DBMS_CLOUD_AI.GENERATE(action => 'showsql') 호출. 검색어는 LLM이 선정",
-    "run": "BODY, TITLE 컬럼의 LIKE 문자열 비교. 검색어가 포함된 행을 모두 리턴",
-    "pick_nlp": "질문, 개정 조항과 요지, 리턴된 조항의 전문으로 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 개정 대상과 연동 확인을 판정",
-    "next_make": "개정 대상 조항의 본문, 개정 내용, 테이블 설명으로 DBMS_CLOUD_AI.GENERATE(action => 'showsql') 호출",
-    "next_run": "개정 대상을 인용하거나 같은 용어, 수치가 있는 행을 LIKE로 조회. 개정 대상마다 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출로 연동 확인을 판정",
+    "context": "DB에 등록된 테이블, 주석, Annotation, 업무 용어(Semantic Context)를 조회. LLM 호출 없음",
+    "make": "질문 원문만 전달. 프로필에 등록된 테이블 구조, 주석, 업무 용어는 DB가 프롬프트에 결합",
+    "run": "생성된 SQL을 읽기 전용으로 실행",
+    "pick_asked": f"질문, 개정 전후 내용, 조회된 조항의 전문을 {CHUNK}개 조씩 나눠 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 개정 대상과 연동 확인을 판정",
+    "next_make": "개정 대상 조항을 인용하는 조항을 같은 프로필로 질의",
+    "next_run": "생성된 SQL을 읽기 전용으로 실행",
+    "next_pick": "개정 대상마다 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 함께 확인할 조항을 판정",
     "rewrite": "개정 조항과 요지로 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 내규의 문체로 쓴 검색 질의를 개정 사항마다 하나씩 생성",
     "search": "질의를 임베딩으로 변환해 청크와의 코사인 거리로 정렬. 질의별 순위는 RRF로 융합하고 조 단위로 집계",
     "pick_vector": "질문, 개정 조항과 요지, 유사도 상위 조항의 전문으로 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 개정 대상과 연동 확인을 판정",
@@ -88,7 +97,7 @@ class Card:
 
     @property
     def brief(self) -> str:
-        """자연어와 벡터 방식의 LLM 에게 주는 글 — 바뀐 글, 앞머리, 요지. 바뀐 글만 줄 때보다 벡터 방식이 나아졌다(F1 0.56 → 0.64, 설계 10.6). 질의 분석이 만든 요지를 함께 쓴다."""
+        """벡터 방식의 LLM 에게 주는 글 — 바뀐 글, 앞머리, 요지. 바뀐 글만 줄 때보다 벡터 방식이 나아졌다(F1 0.56 → 0.64, 설계 10.6). 질의 분석이 만든 요지를 함께 쓴다."""
         return self.full + (f"\n- {self.gist}" if self.gist else "")
 
     @property
@@ -376,59 +385,115 @@ def _early(out: Answer, book: Book) -> list[dict]:
 
 
 # ── ① Select AI ──────────────────────────────────────────────────────────
-def sql_prompt(card: Card, space: str, question: str = "") -> str:
-    """Select AI 에게 주는 글 — 무엇을 찾을지와, 테이블에 무엇이 들어 있는지."""
-    asked = f"[질문]\n{question}\n\n" if question else ""
-    return f"{P.COMPARE_SQL}\n\n{asked}{card.brief}\n\n{P.COMPARE_SQL_TABLES.format(space=space)}\n{P.COMPARE_SQL_HINT}"
+ARTICLE = re.compile(r"(?:제\s*)?(\d+(?:-\d+)?)\s*조(?!\s*원)(?:\s*의\s*(\d+))?")
 
 
-def next_prompt(fixes: Iterable[Pick], book: Book, space: str) -> str:
-    """두 번째 SQL — 개정 대상 전부의 글과 고칠 내용을 주고, 그것을 인용하거나 따르는 조항을 찾게 한다."""
-    return "\n\n".join([P.COMPARE_SQL_NEXT, *(_fix_text(p, book) for p in fixes), f"{P.COMPARE_SQL_TABLES.format(space=space)}\n{P.COMPARE_SQL_NEXT_HINT}"])
+def numbered(text: str, cards: Iterable[Card], skip: Iterable[int] = ()) -> list[str]:
+    """글에 번호로 적힌 개정 조항. skip = 세지 않을 자리(내규의 이름 바로 뒤에 적은 번호는 그 내규의 조항이다)."""
+    number, at, skip = lambda m: (m[1], m[2] or ""), {}, set(skip)      # noqa: E731
+    for c in cards:
+        if m := ARTICLE.search(c.label):
+            at.setdefault(number(m), []).append(c.node)
+    return list(dict.fromkeys(n for m in ARTICLE.finditer(text) if m.start() not in skip for n in at.get(number(m), [])))
 
 
-async def nlp(card: Card, book: Book, ask: Ask, sql: SqlTool, *, question: str = "", effort: str = EFFORT, tell: Tell | None = None) -> Answer:
-    out = Answer(NLP, card.node)
+async def nlp(question: str, cards: Sequence[Card], book: Book, ask: Ask, sql: SqlTool, *, effort: str = EFFORT, tell: Tell | None = None) -> list[Answer]:
+    """질문 원문 하나로 묻는다. 어느 개정에 관한 질문인지는 조항을 판정하면서 함께 고른다(cards 가운데).
+    답은 그 개정 조항마다 하나로 나눠 돌려준다 — 과정, 답의 글, 시간, 호출 수는 첫 답에만 있다. 관련된 개정이 없으면 개정 조항이 빈 답 하나."""
+    out, about, question = Answer(NLP, ""), [], question or QUESTION
     clock, names = _Clock(out, tell), Names(book)
     try:
-        got, words = await _query(out, clock, sql, sql_prompt(card, sql.space, question), ("make", "SQL 생성"), ("run", "SQL 실행"), gist=card.gist)
-        out.found = _collect(got, words, names)
-        clock.step("run", "SQL 실행", f"{len(got.rows)}건 리턴, 조 단위 {len(out.found)}건", how=HOW["run"], result=_sql_result(got, words, book))
+        clock.begin("context", "프로필 조회")
+        got = await sql.context(question)
+        prompt, n = got.pop("prompt"), {k: got.get(k) or 0 for k in ("comments", "annotations")}
+        clock.step("context", "프로필 조회", f"{got['profile']}, 테이블 {len(got['tables'])}개, 업무 용어 {len(got['terms'])}건", how=HOW["context"], fn=["Semantic Context", "Annotation"],
+                   prompt=prompt, result={"kind": "context", "count": len(got["terms"]), **got, **n})
+        rows, words = await _query(out, clock, sql, question, ("make", "SQL 생성"), ("run", "SQL 실행"))
+        out.found = _collect(rows, words, names)
+        clock.step("run", "SQL 실행", f"{len(rows.rows)}건 리턴, 조 단위 {len(out.found)}건", how=HOW["run"], fn=["SQL"], result=_sql_result(rows, words, book))
         if not out.found:
             out.text = "조회된 내규 조항이 없습니다."
-            return out
+            return [out]
         clock.begin("pick", "조항 판정")
-        out.picks, out.text = await _judge(out, _question(card, [f.node for f in out.found], names, question), ask, names, effort)
-        clock.step("pick", "조항 판정", f"{len(out.found)}개 조 입력, {_tally(out.picks)}", how=HOW["pick_nlp"], picks=_early(out, book), text=out.text)
+        about = await _judge_asked(out, question, cards, ask, names, effort)
+        clock.step("pick", "조항 판정", f"{len(out.found)}개 조 입력, {_tally(out.picks)}", how=HOW["pick_asked"], fn=["Select AI chat"], picks=_early(out, book), text=out.text)
         if fixes := [p for p in out.picks if p.action == FIX]:
-            label = ("next_run", "연관 조항 조회")
-            got, words = await _query(out, clock, sql, next_prompt(fixes, book, sql.space), ("next_make", "연관 조항 SQL 생성"), label)
-            rows = [f for f in _collect(got, words, names) if f.node not in {p.node for p in fixes}]
+            citing = "\n".join([P.COMPARE_CITING, *(f"- {book.name(p.node)}" + (f" ({w})" if (w := sql.where(p.node)) else "") for p in fixes)])
+            rows, words = await _query(out, clock, sql, citing, ("next_make", "연관 조항 SQL 생성"), ("next_run", "연관 조항 조회"))
+            more = [f for f in _collect(rows, words, names) if f.node not in {p.node for p in fixes}]
             seen = {f.node for f in out.found}
-            out.found += [f for f in rows if f.node not in seen]
-            more = await _judge_next(out, [(p, [f.node for f in rows]) for p in fixes if rows], ask, names, effort)
-            clock.step(*label, f"{len(got.rows)}건 리턴, 조 단위 {len(rows)}건, 연동 확인 {more}건 추가", how=HOW["next_run"], result=_sql_result(got, words, book))
+            out.found += [f for f in more if f.node not in seen]
+            clock.step("next_run", "연관 조항 조회", f"{len(rows.rows)}건 리턴, 조 단위 {len(more)}건", how=HOW["next_run"], fn=["SQL"], result=_sql_result(rows, words, book))
+            if more:
+                clock.begin("next_pick", "연관 조항 판정")
+                added = await _judge_next(out, [(p, [f.node for f in more]) for p in fixes], ask, names, effort)
+                clock.step("next_pick", "연관 조항 판정", f"{len(more)}개 조 입력, 연동 확인 {added}건 추가", how=HOW["next_pick"], fn=["Select AI chat"])
     except Exception as e:                                         # LLM 이 답하지 못한 것은 「없다」 가 아니다
-        logger.warning("[di] 자연어 방식이 끝나지 못했다(%s): %s", card.node, _why(e), exc_info=True)
+        logger.warning("[di] Select AI 방식이 끝나지 못했다: %s", _why(e), exc_info=True)
         out.error = _why(e)
         clock.step("stop", "중단", out.error, failed=True)
-    return out
+    return _by_card(out, about, cards)
 
 
-async def _query(out: Answer, clock: _Clock, sql: SqlTool, prompt: str, make: tuple[str, str], run: tuple[str, str], **more) -> tuple[N.Rows, list[str]]:
-    """SQL 을 만들어 실행한다 → (리턴 결과, 검색어). 만들지 못했거나 실행하지 못했으면 다시 만들어 본다. more = 만드는 단계에 함께 적을 것. 실행 단계를 끝났다고 적는 것은 부르는 쪽이다."""
-    why = ""
+async def _judge_asked(out: Answer, question: str, cards: Sequence[Card], ask: Ask, names: Names, effort: str) -> list[str]:
+    """조회된 조항을 나눠 판정한다 → 질문이 가리킨 개정 조항들. 읽을 수 없는 답은 한 번 더 묻고, 일부만 받지 못했으면 받은 것을 남기고 알린다."""
+    nodes, revised = [f.node for f in out.found], "\n\n".join(c.full for c in cards)
+    n = -(-len(nodes) // CHUNK)
+    prompts = ["\n\n".join([P.COMPARE_ASKED, f"[질문]\n{question}", f"[개정된 외부 규정]\n{revised}",
+                            f"[회사의 내규 조항] 검색으로 찾은 것이다.\n{names.listed(names.sort(nodes[i::n]))}", P.COMPARE_ASKED_FORM]) for i in range(n)]
+    said: list = [None] * n
+    for turn in range(2):
+        left = [i for i, x in enumerate(said) if x is None or (turn and isinstance(x, ValueError))]
+        out.calls += len(left)
+        for i, raw in zip(left, await ask([prompts[i] for i in left], effort) if left else [], strict=True):
+            try:
+                said[i] = (*_read(raw, names), numbered(" ".join(map(str, salvage(raw).get("revisions") or [])), cards))
+            except Exception as e:
+                said[i] = e
+    good, lost = [x for x in said if isinstance(x, tuple)], [x for x in said if isinstance(x, Exception)]
+    if not good:
+        raise lost[0]
+    if lost:
+        out.error = f"조항 묶음 {n}개 가운데 {len(lost)}개를 판정하지 못했습니다 — {_why(lost[0])}"
+    best: dict[str, Pick] = {}
+    for p in (p for picks, _, _ in good for p in picks):
+        if p.node not in best or (p.action == FIX and best[p.node].action != FIX):
+            best[p.node] = p
+    out.picks = sorted(best.values(), key=lambda p: (list(PICKS).index(p.action), names.at[p.node]))
+    out.text = max(good, key=lambda x: (sum(p.action == FIX for p in x[0]), len(x[0]), bool(x[1])))[1]      # 묶음마다 온 답 가운데 고칠 조항을 가장 많이 고른 것
+    votes = Counter(c for _, _, cs in good for c in cs)
+    meant = {c for p in out.picks for c in numbered(f"{p.why} {p.change}", cards) if c in votes}
+    about = [c.node for c in cards if votes[c.node] * 2 > len(good) or c.node in meant]
+    return about or ([c.node for c in cards if votes[c.node]] or [c.node for c in cards] if out.picks else [])
+
+
+def _by_card(out: Answer, about: list[str], cards: Sequence[Card]) -> list[Answer]:
+    """고른 조항을 개정 조항마다 나눈다 — 사유에 적힌 개정 조항으로, 적히지 않았으면 질문이 가리킨 것 모두에. 연동 확인은 그것을 데려온 개정 대상을 따른다."""
+    if not about:
+        return [out]
+    of = {p.node: [c for c in numbered(f"{p.why} {p.change}", cards) if c in about] or about for p in out.picks if not p.via}
+    got = [Answer(NLP, c, [p for p in out.picks if c in (of[p.node] if not p.via else of.get(p.via, about))], found=out.found) for c in about]
+    first = got[0]
+    first.text, first.calls, first.elapsed_ms, first.steps, first.error = out.text, out.calls, out.elapsed_ms, out.steps, out.error
+    return got
+
+
+async def _query(out: Answer, clock: _Clock, sql: SqlTool, question: str, make: tuple[str, str], run: tuple[str, str]) -> tuple[N.Rows, list[str]]:
+    """SQL 을 만들어 실행한다 → (리턴 결과, 검색어). 실행하지 못했으면 오류를 함께 주고 다시 만든다. 실행 단계를 끝났다고 적는 것은 부르는 쪽이다."""
+    why, asked = "", question
     for turn in range(TRIES):
         clock.begin(*make)
         out.calls += 1
         try:
-            text = await sql.make(prompt)
+            text = await sql.make(asked)
             words = N.terms(text)
-            clock.step(*make, f"검색어 {len(words)}개", how=HOW[make[0]], query={"lang": "sql", "text": text}, terms=words, prompt=prompt, **more)
+            clock.step(*make, ", ".join(N.used(text)) + (f", 검색어 {len(words)}개" if words else ""), how=HOW[make[0]], fn=["Select AI showsql"], call=sql.call(asked),
+                       query={"lang": "sql", "text": text}, terms=words)
             clock.begin(*run)
             return await sql.run(text), words
         except N.SqlError as e:
             why = str(e)
+            asked = f"{question}\n\n[앞서 만든 SQL 의 오류] {why}"
             clock.step(*run, f"실패 — {why}" + (", SQL 재생성" if turn + 1 < TRIES else ""), failed=True)
     raise ValueError(f"SQL 실행 실패 — {why}")
 
@@ -450,7 +515,7 @@ def _fix_text(p: Pick, book: Book) -> str:
 
 
 async def _judge(out: Answer, prompt: str, ask: Ask, names: Names, effort: str) -> tuple[list[Pick], str]:
-    """첫 판정. 답의 모양이 아니거나 조항을 하나도 식별하지 못했으면 한 번 더 묻는다 — 온도 0 이어도 답은 물을 때마다 다르다."""
+    """벡터 방식의 첫 판정. 답의 모양이 아니거나 조항을 하나도 식별하지 못했으면 한 번 더 묻는다 — 온도 0 이어도 답은 물을 때마다 다르다."""
     for last in (False, True):
         out.calls += 1
         raw = (await ask([prompt], effort))[0]
@@ -588,16 +653,9 @@ def ontology(card: Card, result: E.Result, book: Book, advices: V.Advices | None
     return out
 
 
-async def compare(card: Card, result: E.Result, book: Book, ask: Ask, find: Find, sql: SqlTool, advices: V.Advices | None = None, *, shared_ms: int = 0,
-                  question: str = "") -> dict[str, Answer]:
-    """한 조항을 세 방식으로."""
-    a, b = await asyncio.gather(nlp(card, book, ask, sql, question=question), vector(card, book, ask, find, question=question))
-    return {NLP: a, VECTOR: b, ONTOLOGY: ontology(card, result, book, advices, b, shared_ms=shared_ms)}
-
-
 # ── 화면의 모양 ──────────────────────────────────────────────────────────────
-def view(answer: Answer, card: Card, book: Book) -> dict:
-    """답 하나의 JSON — 조항의 이름을 붙인다."""
+def view(answer: Answer, card: Card | None, book: Book) -> dict:
+    """답 하나의 JSON — 조항의 이름을 붙인다. card 가 없으면 관련된 개정이 없다는 답이다."""
     ranks = {f.node: f for f in answer.found}
 
     def pick(p: Pick) -> dict:
@@ -605,6 +663,6 @@ def view(answer: Answer, card: Card, book: Book) -> dict:
         return {**asdict(p), "name": book.name(p.node), "title": u.title, "doc": u.doc, "doc_title": d.title if d else "", "action_label": PICKS[p.action],
                 "via_name": book.name(p.via) if p.via else "", "rank": ranks[p.node].rank if p.node in ranks else 0}
 
-    return {"method": answer.method, "card": card.node, "card_name": book.name(card.node, new=True), "card_title": card.title, "text": answer.text,
+    return {"method": answer.method, "card": answer.card, "card_name": book.name(card.node, new=True) if card else "", "card_title": card.title if card else "", "text": answer.text,
             "picks": [pick(p) for p in answer.picks], "near": [pick(p) for p in answer.near], "found": [{**asdict(f), "name": book.name(f.node), "title": book.unit(f.node).title} for f in answer.found],
             "calls": answer.calls, "elapsed_ms": answer.elapsed_ms, "shared_ms": answer.shared_ms, "steps": answer.steps, "error": answer.error}

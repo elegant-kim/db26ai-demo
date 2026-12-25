@@ -66,7 +66,7 @@ class LiveAskedInfo(BaseModel):
 class LiveCompareRequest(BaseModel):
     question: str = ""
     method: str = "nlp"                  # nlp · vector · ontology
-    cards: list[str] = []                # 개정된 외부 조항(그래프의 이름)
+    cards: list[str] = []                # 개정된 외부 조항(그래프의 이름). Select AI(nlp)는 질문만 받는다 — 아래 넷도 벡터와 RDF 방식에만
     kind: str = "fix"                    # 질의 분석이 정한 질문의 종류
     docs: list[str] = []                 # 대상 내규(문서 코드) — 비우면 내규 전체
     near_run: int | None = None          # RDF Graph 추론 — 검토 후보를 가져올 벡터 방식의 실행 번호

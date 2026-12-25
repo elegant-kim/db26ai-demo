@@ -133,7 +133,7 @@ const UNSEEN: Record<MethodId, string> = { nlp: '미조회', vector: '미조회'
           </template>
           <tr><td>방식별 LLM 호출</td><td v-for="m in METHOD_IDS" :key="m">{{ totals[m] ? `${totals[m]!.calls}회` : '—' }}</td></tr>
           <tr><td>응답 시간</td><td v-for="m in METHOD_IDS" :key="m">{{ totals[m] ? fmtMs(totals[m]!.ms) : '—' }}</td></tr>
-          <tr><td>질의 분석</td><td colspan="3">세 방식 공통<template v-if="s.asked?.calls">, LLM 호출 {{ s.asked.calls }}회, {{ fmtMs(s.asked.ms) }}</template></td></tr>
+          <tr><td>질의 분석</td><td>없음, 질문 원문</td><td colspan="2">공통<template v-if="s.asked?.calls">, LLM 호출 {{ s.asked.calls }}회, {{ fmtMs(s.asked.ms) }}</template></td></tr>
         </tbody>
         <tbody v-for="g in groups" :key="g.card">
           <tr v-if="groups.length > 1"><td colspan="4" class="group">{{ g.name }}<span>{{ g.title }}</span></td></tr>

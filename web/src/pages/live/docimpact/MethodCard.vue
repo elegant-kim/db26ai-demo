@@ -9,13 +9,13 @@ import { METHOD_TECH, type MethodId } from '@/lib/docimpact'
 import { menuById } from '@/lib/menu'
 import type { MethodRun } from '@/stores/docimpact'
 
-const props = defineProps<{ method: MethodId; label: string; run: MethodRun; active: boolean; disabled: boolean; space: string }>()
+const props = defineProps<{ method: MethodId; label: string; run: MethodRun; active: boolean; disabled: boolean; space: string; profile?: string }>()
 const emit = defineEmits<{ select: []; run: []; stop: [] }>()
 
 // 그 방식의 기능 메뉴
 const MENU = { nlp: 'nl2sql', vector: 'vector', ontology: 'graph' } as const
 const menu = computed(() => ({
-  nlp: { label: 'NL2SQL', to: { path: '/nl2sql', query: { sub: 'ask' } } },
+  nlp: { label: 'NL2SQL', to: { path: '/nl2sql', query: { sub: 'ask', ...(props.profile ? { profile: props.profile } : {}) } } },
   vector: { label: 'Vector Search', to: { path: '/vector', query: { sub: 'search' } } },
   ontology: { label: 'RDF', to: { path: '/graph', query: { sub: 'rdf', set: props.space } } },
 })[props.method])

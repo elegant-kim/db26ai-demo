@@ -126,16 +126,16 @@ def mended(text: str) -> str:
     return text
 
 
-async def _generate(conn, text: str, attributes: dict | None = None, action: str = "chat") -> str:
+async def _generate(conn, text: str, attributes: dict | None = None, action: str = "chat", profile: str = "") -> str:
     """GENERATE 한 번. `attributes` 는 이번 호출에만 쓰는 프로필 속성이다(temperature · max_tokens · model · object_list) — 프로필은 그대로 둔다.
-    action = chat(기본) 또는 showsql(자연어 → SQL 문장 — object_list 의 테이블로)."""
+    action = chat(기본) 또는 showsql(자연어 → SQL 문장 — object_list 의 테이블로). profile 을 주면 앱의 chat 프로필 대신 그 프로필로 묻는다."""
     if action not in ("chat", "showsql"):
         raise ValueError(f"모르는 action 입니다: {action}")
     async with conn.cursor() as cur:
         lob = await conn.createlob(oracledb.DB_TYPE_CLOB, text)
         out = cur.var(oracledb.DB_TYPE_CLOB)
         await cur.execute(f"BEGIN :r := DBMS_CLOUD_AI.GENERATE(prompt => :p, profile_name => :n, action => '{action}', attributes => :a); END;",
-                          {"r": out, "p": lob, "n": settings.OCI_CHAT_PROFILE, "a": json.dumps(attributes) if attributes else None})
+                          {"r": out, "p": lob, "n": profile or settings.OCI_CHAT_PROFILE, "a": json.dumps(attributes) if attributes else None})
         v = out.getvalue()
         return mended(str((await v.read()) if hasattr(v, "read") else (v or "")))
 
@@ -177,14 +177,14 @@ class ChatPool:
             except Exception as e:      # 제한 시간에 끊긴 접속은 드라이버가 RuntimeError 도 낸다 — 닫다가 난 오류가 다른 질문의 답까지 버리게 두지 않는다
                 logger.warning("LLM 커넥션을 닫지 못했다: %s", redact(str(e)))
 
-    async def ask(self, prompts: list[str], effort: str | None = None, *, action: str = "chat", attributes: dict | None = None) -> list[str | Exception]:
-        """attributes 를 주면 이 통로의 것 대신 쓴다(showsql 은 테이블 목록까지 따로 준다)."""
-        attributes = attributes if attributes is not None else self.attributes
+    async def ask(self, prompts: list[str], effort: str | None = None, *, action: str = "chat", attributes: dict | None = None, profile: str = "") -> list[str | Exception]:
+        """attributes 를 주면 이 통로의 것 대신 쓴다. profile 을 주면 그 프로필에 등록된 속성 그대로 묻는다(attributes 를 함께 준 것만 바꾼다)."""
+        attributes = attributes if attributes is not None or profile else self.attributes
         if effort:
             attributes = {**(attributes or {}), "reasoning_effort": effort}
         if self.second_after is None:
-            return list(await asyncio.gather(*(self._one(p, attributes, action) for p in prompts)))
-        return list(await asyncio.gather(*(self._first_of_two(p, attributes, action, self.second_after[effort != "low"]) for p in prompts)))
+            return list(await asyncio.gather(*(self._one(p, attributes, action, profile) for p in prompts)))
+        return list(await asyncio.gather(*(self._first_of_two(p, attributes, action, profile, self.second_after[effort != "low"]) for p in prompts)))
 
     @classmethod
     def _drop(cls, task: asyncio.Task) -> None:
@@ -192,14 +192,14 @@ class ChatPool:
         if not task.cancelled() and (e := task.exception()):
             logger.warning("버린 LLM 질문이 오류로 끝났다: %s", redact(str(e))[:200])
 
-    async def _first_of_two(self, prompt: str, attributes: dict | None, action: str, after: float) -> str | Exception:
+    async def _first_of_two(self, prompt: str, attributes: dict | None, action: str, profile: str, after: float) -> str | Exception:
         """after 초까지 답이 없으면 하나 더 보낸다. 남는 커넥션이 없으면 보내지 않는다 — 다른 질문의 자리를 빼앗지 않는다."""
         began: dict[asyncio.Task, asyncio.Event] = {}
         got: str | Exception = RuntimeError("묻지 못했습니다")
 
         def send() -> asyncio.Task:
             on = asyncio.Event()
-            task = asyncio.create_task(self._one(prompt, attributes, action, on))
+            task = asyncio.create_task(self._one(prompt, attributes, action, profile, on))
             began[task] = on
             return task
 
@@ -227,7 +227,7 @@ class ChatPool:
                     else:
                         t.cancel()
 
-    async def _one(self, prompt: str, attributes: dict | None, action: str = "chat", began: asyncio.Event | None = None) -> str | Exception:
+    async def _one(self, prompt: str, attributes: dict | None, action: str = "chat", profile: str = "", began: asyncio.Event | None = None) -> str | Exception:
         conn = await self._idle.get()
         if began:
             began.set()
@@ -237,7 +237,7 @@ class ChatPool:
                 try:
                     if conn is None:
                         conn = await connect_standalone(self.call_timeout_ms)
-                    return await _generate(conn, prompt, attributes, action)
+                    return await _generate(conn, prompt, attributes, action, profile)
                 except (oracledb.Error, OSError) as e:
                     last = e
                     logger.warning("LLM 질문 실패(%d번째): %s", attempt + 1, redact(str(e))[:400])

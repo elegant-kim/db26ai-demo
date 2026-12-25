@@ -1,0 +1,95 @@
+{
+  "DI_DOC": {
+    "_table": "규정 문서의 버전마다 한 행. 회사 내규와 외부 규정을 함께 저장",
+    "DOC_ID": "문서 버전의 번호 (PK)",
+    "SPACE_KEY": "문서 세트의 키",
+    "DOC_CODE": "문서 코드. 같은 문서면 버전이 바뀌어도 같음",
+    "VERSION_LABEL": "버전 = 시행일, 'YYYY-MM-DD' 형식의 문자열",
+    "TITLE": "문서 이름 (정식 명칭)",
+    "SHORT_TITLE": "문서 약칭",
+    "KIND": "문서 종류: SROStandard = 외부 규정(협회 규정), InternalRegulation = 내규의 규정과 기준, InternalGuideline = 내규의 지침, InternalManual = 내규의 업무 매뉴얼, InternalForm = 내규의 서식",
+    "INTERNAL": "1 = 회사 내규, 0 = 외부 규정. 우리 내규, 회사 규정을 물으면 1",
+    "OWNER_ORG": "소관 부서의 키 (DI_ORG.ORG_KEY)",
+    "GRAPH_ROLE": "BASE = 개정 전(현행) 버전, CHANGE = 이번에 개정된 버전. 회사 내규는 모두 BASE"
+  },
+  "DI_CLAUSE": {
+    "_table": "규정 문서의 조항. 조, 항, 호, 목마다 한 행이고 본문은 BODY",
+    "CLAUSE_ID": "조항의 번호 (PK). 조항을 조회할 때 항상 SELECT 절에 포함",
+    "DOC_ID": "조항이 든 문서 버전 (FK: DI_DOC.DOC_ID)",
+    "PARENT_ID": "상위 조항 (FK: DI_CLAUSE.CLAUSE_ID). 항의 상위는 조, 호의 상위는 항",
+    "SEQ": "문서 안의 순서",
+    "KIND": "단위: Article = 조, Paragraph = 항, Item = 호, SubItem = 목, Addendum = 부칙, Annex = 별표와 서식",
+    "ADDR": "문서 안의 위치. a10 = 제10조, a10_p1 = 제10조제1항, a10_p1_i2 = 제10조제1항제2호. 조 하나의 전체는 ADDR = 'a10' OR ADDR LIKE 'a10\\_%' ESCAPE '\\'",
+    "NUM_LABEL": "번호: 제7조, 제1항, 제2호. 항과 호에는 조의 번호가 없음",
+    "MARKER": "본문에 적힌 번호와 제목: 제7조(심의), ①, 2.",
+    "TITLE": "조의 제목. 항과 호는 NULL",
+    "BODY": "조항의 본문 (CLOB). LIKE 로 검색. 조의 제목은 들어 있지 않음",
+    "CHAPTER": "조항이 든 장",
+    "TOMB": "1 = 삭제된 조항"
+  },
+  "DI_REQ": {
+    "_table": "조항이 정한 기준 수치와 의무: 기한, 주기, 보존 기간, 한도",
+    "REQ_ID": "요건의 번호 (PK)",
+    "DOC_ID": "문서 버전 (FK: DI_DOC.DOC_ID)",
+    "CLAUSE_ID": "요건을 정한 조항 (FK: DI_CLAUSE.CLAUSE_ID)",
+    "KIND": "종류: Deadline = 기한, LeadTime = 사전 기간(며칠 전까지), Frequency = 주기, Retention = 보존 기간, Limit = 한도(비율), Threshold = 기준 금액, Quorum = 정족수, Tenure = 임기, Duty = 숫자가 없는 의무",
+    "DIRECTION": "AtMost = 이내, 이하. AtLeast = 이상. Exactly = 외부 규정의 값을 옮겨 적은 것",
+    "VALUE": "기준 수치",
+    "UNIT_OF": "단위: BusinessDay = 영업일, Day = 일, Month = 개월, Year = 년, PerYear = 연간 횟수, PerQuarter = 분기 횟수, Percent = %, KRW = 원, Count = 명 또는 개",
+    "LABEL": "요건의 이름. 예: 심사 결과 통보 기한",
+    "TEXT": "본문의 표현. 예: 3영업일 이내",
+    "ACTIVE": "1 = 사용"
+  },
+  "DI_REVISION": {
+    "_table": "외부 규정의 개정 한 건",
+    "REVISION_ID": "개정의 번호 (PK)",
+    "DOC_CODE": "개정된 외부 규정의 문서 코드",
+    "FROM_DOC_ID": "개정 전 버전 (FK: DI_DOC.DOC_ID)",
+    "TO_DOC_ID": "개정 후 버전 (FK: DI_DOC.DOC_ID)",
+    "LABEL": "개정의 이름",
+    "EFFECTIVE": "시행일, 'YYYY-MM-DD' 형식의 문자열"
+  },
+  "DI_CHANGE": {
+    "_table": "개정으로 바뀐 외부 규정의 조항. 바뀐 조항 하나에 한 행",
+    "CHANGE_ID": "변경의 번호 (PK)",
+    "REVISION_ID": "개정 (FK: DI_REVISION.REVISION_ID)",
+    "OLD_CLAUSE_ID": "개정 전 조항 (FK: DI_CLAUSE.CLAUSE_ID). 신설이면 NULL",
+    "NEW_CLAUSE_ID": "개정 후 조항 (FK: DI_CLAUSE.CLAUSE_ID). 삭제면 NULL",
+    "CHANGE_TYPE": "Added = 신설, Amended = 개정, Repealed = 삭제, Renumbered = 조항 번호 변경",
+    "OLD_VALUE": "개정 전 수치",
+    "NEW_VALUE": "개정 후 수치",
+    "OLD_LABEL": "번호 변경이면 개정 전 번호. 예: 제10조제2항",
+    "NEW_LABEL": "번호 변경이면 개정 후 번호",
+    "EFFECTIVE": "시행일",
+    "NOTE": "무엇이 바뀌었는지. 예: 값: 3영업일 이내 → 7영업일 이내"
+  },
+  "DI_LINK": {
+    "_table": "조항에서 조항으로 이어지는 관계. 본문의 인용과 근거",
+    "LINK_ID": "관계의 번호 (PK)",
+    "DOC_ID": "인용한 문서 버전 (FK: DI_DOC.DOC_ID)",
+    "SRC_CLAUSE_ID": "인용한 쪽의 조항 (FK: DI_CLAUSE.CLAUSE_ID)",
+    "DST_CLAUSE_ID": "인용된 쪽의 조항 (FK: DI_CLAUSE.CLAUSE_ID)",
+    "REL_TYPE": "basedOn = 근거, delegatedBy = 위임, appliesMutatis = 준용, exceptionTo = 예외, formFor = 서식, cites = 인용, citesDocument = 문서 인용, implements = 이행",
+    "STATUS": "ok = 대상 조항을 찾음, outside = 저장하지 않은 문서, missing = 대상 번호가 없음",
+    "DST_DOC_NAME": "인용된 문서 이름",
+    "CITED_AS": "본문의 인용 문구. 예: 여비 규정 제10조제2항",
+    "LAYER": "RULE = 본문에 적힌 인용, LLM = 내용으로 판단한 관계",
+    "ACTIVE": "1 = 사용"
+  },
+  "DI_TERM": {
+    "_table": "내규와 외부 규정이 정의한 용어",
+    "TERM_ID": "용어의 번호 (PK)",
+    "DOC_ID": "정의한 문서 버전 (FK: DI_DOC.DOC_ID)",
+    "LABEL": "용어",
+    "DEF_CLAUSE_ID": "용어를 정의한 조항 (FK: DI_CLAUSE.CLAUSE_ID). 정의 문장은 그 조항의 BODY",
+    "VALID_SCOPE": "용어가 통하는 범위: doc = 문서, chapter = 장, article = 조",
+    "HOW": "definition = 정의 조항, abbrev = 약칭"
+  },
+  "DI_ORG": {
+    "_table": "소관 부서와 책임 역할",
+    "ORG_KEY": "부서 또는 역할의 키 (PK)",
+    "ORG_KIND": "ORG = 부서, ROLE = 역할",
+    "LABEL": "이름",
+    "MEMBER_OF": "역할이 속한 부서"
+  }
+}

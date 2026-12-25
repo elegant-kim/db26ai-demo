@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app import table_catalog
 from app.config import settings
 from app.database import close_pool, get_pool, init_pool, set_warming
 from app.redact import RedactSecretsMiddleware
@@ -102,6 +103,9 @@ async def startup():
                 met = False   # DB 를 만났나 — 워밍 동안의 상태 확인(set_warming)은 만난 뒤에만 "닿음" 으로 답한다
                 try:
                     await init_vector_tables(pool)
+                    async with pool.acquire() as conn:      # 앱이 다시 만든 테이블은 주석이 없다 — 용도를 다시 적는다
+                        if n := await table_catalog.comment(conn):
+                            print(f"✓ 테이블 주석 {n}건을 등록했습니다.")
                     met = True
                     print("✓ Vector Search 테이블이 초기화되었습니다.")
                 except Exception as e:

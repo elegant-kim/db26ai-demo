@@ -71,21 +71,21 @@ async def main() -> int:
         async with only_one() as c:
             return await Z.search(c, args.space, queries, where)
 
-    owner, nodes = await N.read_nodes(conn, args.space)
+    owner, nodes, at = await N.read_nodes(conn, args.space)
 
     answers: dict[str, list[dict[str, C.Answer]]] = {}            # 방식 → 번마다 {개정 조항: 답}
     t0 = time.time()
     try:
         async with ChatPool(args.parallel, {"temperature": 0, "max_tokens": 12000}, call_timeout_ms=LLM_TIMEOUT_MS) as chat:
-            gist = await K.gists(cards, chat.ask) if {C.NLP, C.VECTOR} & set(args.methods) else {}
+            gist = await K.gists(cards, chat.ask) if C.VECTOR in args.methods else {}
             cards = [replace(c, gist=gist.get(c.node, "")) for c in cards]
-            tool = N.NlSql(args.space, owner, chat.ask, only_one, nodes)
-            makers = {C.NLP: lambda c: C.nlp(c, book, chat.ask, tool, question=args.question), C.VECTOR: lambda c: C.vector(c, book, chat.ask, find, question=args.question)}
-            todo = [(k, i, c) for k in makers if k in args.methods for i in range(args.runs) for c in cards]
-            got = await asyncio.gather(*(makers[k](c) for k, _, c in todo))
-        for (k, i, c), a in zip(todo, got, strict=True):
-            runs = answers.setdefault(k, [{} for _ in range(args.runs)])
-            runs[i][c.node] = a
+            tool = N.NlSql(args.space, owner, chat.ask, only_one, nodes, at)
+            asked = [(C.NLP, i, C.nlp(args.question, cards, book, chat.ask, tool)) for i in range(args.runs if C.NLP in args.methods else 0)]      # 질문 하나 — 개정 조항마다 돌리지 않는다
+            asked += [(C.VECTOR, i, C.vector(c, book, chat.ask, find, question=args.question)) for i in range(args.runs if C.VECTOR in args.methods else 0) for c in cards]
+            got = await asyncio.gather(*(x for _, _, x in asked))
+        for (k, i, _), a in zip(asked, got, strict=True):
+            runs = answers.setdefault(k, [{c.node: C.Answer(k, c.node) for c in cards} for _ in range(args.runs)])
+            runs[i].update({x.card or cards[0].node: x for x in (a if isinstance(a, list) else [a])})
     finally:
         await conn.close()
     if C.ONTOLOGY in args.methods:

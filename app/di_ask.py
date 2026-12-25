@@ -20,7 +20,7 @@ from app import di_impact as E
 from app import di_onto as O
 from app import di_prompts as P
 from app.di_book import Book, Req
-from app.di_compare import CHECK, FIX, Answer, Card
+from app.di_compare import CHECK, FIX, Answer, Card, numbered
 from app.di_llm import Ask, salvage
 from app.redact import redact
 
@@ -34,7 +34,6 @@ _CUES = {"order": re.compile(r"이사회|대표이사|부서장|승인권자|결
          "conflict": re.compile(r"다르|다른|달라|차이|충돌|상충|모순|어긋|불일치|일치|맞지|안\s*맞|끼리|느슨"),
          "gap": re.compile(r"빠[져졌진뜨]|없[는나다던고]|없으|없지|반영|커버|다루|들어|포함[되돼된됐하시]|이미|넣|누락|갭|gap|충족|(?:내규|규정|지침|매뉴얼|서식|기준|절차|양식)\S{0,2}\s*있", re.I)}
 _WHO = re.compile(r"누가|누구")          # 업무의 승인을 묻는 말이기도 하다 — 개정 조항이 함께 잡혔을 때만 order 로 본다
-_ARTICLE = re.compile(r"(?:제\s*)?(\d+(?:-\d+)?)\s*조(?!\s*원)(?:\s*의\s*(\d+))?")
 _RULE_WORDS = ("기준", "규정", "지침", "세칙", "매뉴얼", "서식", "절차")      # 내규 이름의 끝말
 
 
@@ -158,14 +157,8 @@ def spoken(question: str, rules: Mapping[str, str], said: Iterable[str] = ()) ->
 
 def pointed(question: str, cards: Iterable[Card], titles: Iterable[str] = ()) -> list[str]:
     """질문이 번호로 적은 개정 조항. 내규의 이름 뒤에 적은 번호(「심의 지침 제7조」)는 그 내규의 조항이다."""
-    number = lambda m: (m[1], m[2] or "")      # noqa: E731
-    at: dict[tuple, list[str]] = {}
-    for c in cards:
-        if m := _ARTICLE.search(c.label):
-            at.setdefault(number(m), []).append(c.node)
     question = _tidy(question)
-    mine = [m.end() for t in titles for m in re.finditer(_written(t).pattern + r"[」』\"'”’]?\s*의?\s*", question)]
-    return list(dict.fromkeys(n for m in _ARTICLE.finditer(question) if m.start() not in mine for n in at.get(number(m), [])))
+    return numbered(question, cards, [m.end() for t in titles for m in re.finditer(_written(t).pattern + r"[」』\"'”’]?\s*의?\s*", question)])
 
 
 def settle(question: str, kind: str, articles: Iterable[str], names: Mapping[str, Card], titles: Sequence[str] = ()) -> tuple[str, list[str]]:

@@ -20,7 +20,14 @@ const early = computed<Shown[]>(() => Object.entries(props.run.steps).flatMap(([
   const picks = s.picks!.map((p): Pick => ({ ...p, doc: '', doc_title: '', action_label: '', draft: '', similarity: null, via: '', via_name: '', path: [], rank: 0 }))
   return [{ card, card_name: c?.name ?? '', card_title: c?.title ?? '', text: s.text ?? '', picks, near: [], error: '' }]
 }))
-const answers = computed<Shown[]>(() => r.value?.answers ?? early.value)
+/** Select AI 는 질문 하나로 묻고 답도 하나다 — 개정 조항마다 나눠 온 것을 합쳐 보인다 */
+const answers = computed<Shown[]>(() => {
+  const all = r.value?.answers ?? early.value
+  if (props.method !== 'nlp' || all.length < 2 || r.value?.asked) return all
+  const picks = new Map<string, Pick>()
+  for (const p of all.flatMap((a) => a.picks)) if (!picks.has(p.node) || (p.action === 'fix' && picks.get(p.node)!.action !== 'fix')) picks.set(p.node, p)
+  return [{ ...all[0], picks: [...picks.values()] }]
+})
 const of = (a: Shown, action: 'fix' | 'check') => a.picks.filter((p) => p.action === action)
 const LIMIT = 6            // 두 건까지 넘치는 것은 접지 않는다
 const long = (list: unknown[]) => list.length > LIMIT + 2

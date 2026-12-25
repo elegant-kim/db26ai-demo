@@ -1,8 +1,9 @@
 """문서 변경 영향도 분석 — 「Select AI」 방식의 SQL. Select AI 가 만들고(`DBMS_CLOUD_AI.GENERATE`, showsql) 앱이 실행한다. 설계 `docs/design/10` 10.1.
 
-  NlSql.make   프롬프트 → SQL. 프로필은 고치지 않고 그 호출에만 테이블 목록(DI_DOC, DI_CLAUSE)을 준다
+  NlSql.make   질문 → SQL. 질문 원문만 준다 — 테이블, 주석, 업무 용어는 프로필에 등록되어 있다(`di_select_ai`)
+  NlSql.context 그 프로필에 등록된 것과, 이 질문에 DB 가 조립한 프롬프트(showprompt). LLM 을 부르지 않는다
   NlSql.run    SQL → 리턴 결과. 읽기 전용 트랜잭션으로 실행하고, 행마다 어느 조항인지(CLAUSE_ID → 그래프의 이름) 붙인다
-  check        실행해도 되는 문장인가 — SELECT · WITH 한 문장, 두 테이블과 허용 목록의 함수만
+  check        실행해도 되는 문장인가 — SELECT · WITH 한 문장, 프로필의 테이블과 허용 목록의 함수만
   terms        LIKE 의 검색어 — 어느 행이 어느 검색어로 걸렸는지 화면에 보인다
 
 LLM 이 만든 문장을 실행하므로 앱 계정의 권한에 기대지 않는다: 문장을 검사하고, `SET TRANSACTION READ ONLY` 안에서 실행하고, 되돌린다.
@@ -15,14 +16,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from app import di_select_ai as S
 from app import di_store as T
 from app.redact import redact
 
 logger = logging.getLogger(__name__)
 
-TABLES = ("DI_DOC", "DI_CLAUSE")
+TABLES = S.TABLES
 FETCH = 600                      # 가져올 행의 한도
-ATTRIBUTES = {"comments": True, "temperature": 0, "max_tokens": 8192}
 
 # 문장을 낱말로 나눈다 — Oracle 이 읽는 차례 그대로(글, 주석, 따옴표 이름 안의 글자는 문장이 아니다)
 _TOKEN = re.compile(r"""(?P<space>\s+|/\*.*?\*/|--[^\n]*)|(?P<q>N?Q')|(?P<text>N?'(?:[^']|'')*')|(?P<quoted>"[^"]+")|(?P<word>[^\W\d][\w$\#]*)|(?P<number>\d+(?:\.\d+)?)|(?P<sign>.)""",
@@ -206,7 +207,7 @@ class _Statement:
 
 
 def check(sql: str, owner: str) -> str:
-    """실행할 수 없는 까닭. 실행해도 되면 빈 글. owner = 두 테이블이 있는 스키마."""
+    """실행할 수 없는 까닭. 실행해도 되면 빈 글. owner = 테이블이 있는 스키마."""
     s = _Statement(sql or "")
     if not s.word(0, "SELECT", "WITH"):
         return f"SELECT 문이 아닙니다: {(sql or '빈 응답')[:120]}"
@@ -233,19 +234,40 @@ def matched(row_text: str, words: list[str]) -> list[str]:
     return [w for w in words if all(p in text for p in w.lower().split("%"))]
 
 
+def used(sql: str) -> list[str]:
+    """그 문장이 읽는 테이블."""
+    return [t for t in TABLES if re.search(rf"(?<![\w$#]){t}(?![\w$#])", sql or "", re.I)]
+
+
 class NlSql:
-    """자연어 방식이 쓰는 SQL 도구. ask = `ChatPool.ask`, connection = 읽을 접속을 빌려주는 함수(`async with`)."""
+    """Select AI 방식이 쓰는 도구. ask = `ChatPool.ask`, connection = 읽을 접속을 빌려주는 함수(`async with`), nodes · at = `read_nodes` 가 준 것."""
 
-    def __init__(self, space: str, owner: str, ask: Callable, connection: Callable, nodes: dict[int, str]):
-        self.space, self.owner, self.ask, self.connection, self.nodes = space, owner, ask, connection, nodes
-        self.ran_ms = 0
+    def __init__(self, space: str, owner: str, ask: Callable, connection: Callable, nodes: dict[int, str], at: dict[str, tuple[int, str]] | None = None):
+        self.space, self.owner, self.ask, self.connection, self.nodes, self.at = space, owner, ask, connection, nodes, at or {}
+        self.profile, self.ran_ms = S.profile_name(space), 0
 
-    async def make(self, prompt: str) -> str:
-        objects = [{"owner": self.owner, "name": t} for t in TABLES]
-        got = (await self.ask([prompt], None, action="showsql", attributes={**ATTRIBUTES, "object_list": objects}))[0]
+    async def make(self, question: str) -> str:
+        got = (await self.ask([question], None, action="showsql", profile=self.profile))[0]
         if isinstance(got, Exception):
             raise SqlError((redact(str(got)).splitlines() or [type(got).__name__])[0][:300]) from got
         return tidy(got)
+
+    def call(self, question: str) -> str:
+        """화면에 보이는 호출문 — 실행은 바인드로 한다."""
+        text = question.replace("'", "''")
+        return f"SELECT DBMS_CLOUD_AI.GENERATE(\n         prompt       => '{text}',\n         profile_name => '{self.profile}',\n         action       => 'showsql')\nFROM   dual"
+
+    async def context(self, question: str) -> dict:
+        async with self.connection() as conn:
+            got = await S.registered(conn, self.space)
+            if got is None:
+                raise SqlError(f"Select AI 프로필이 등록되어 있지 않습니다: {self.profile}")
+            return {**got, "terms": await S.terms(conn, self.space, question), "prompt": S.readable(await S.generate(conn, self.space, question, "showprompt"))}
+
+    def where(self, node: str) -> str:
+        """SQL 이 그 조항을 짚을 수 있게 적은 것."""
+        doc, addr = self.at.get(node, (0, ""))
+        return f"DOC_ID = {doc}, ADDR = '{addr}'" if doc else ""
 
     async def run(self, sql: str) -> Rows:
         if why := check(sql, self.owner):
@@ -272,9 +294,9 @@ class NlSql:
         return Rows(names, rows[:FETCH], [self.nodes.get(int(r[k]), "") if r[k] is not None else "" for r in rows[:FETCH]], len(rows) > FETCH)
 
 
-async def read_nodes(conn, space: str) -> tuple[str, dict[int, str]]:
-    """(접속 계정의 스키마, 내규 조항의 번호 CLAUSE_ID → 그래프의 이름)."""
+async def read_nodes(conn, space: str) -> tuple[str, dict[int, str], dict[str, tuple[int, str]]]:
+    """(접속 계정의 스키마, 내규 조항의 번호 CLAUSE_ID → 그래프의 이름, 그 이름 → (DOC_ID, ADDR))."""
     [(owner,)] = await T._rows(conn, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM dual")
-    rows = await T._rows(conn, "SELECT c.clause_id, d.doc_code, p.prov_key FROM di_clause c JOIN di_doc d ON d.doc_id = c.doc_id JOIN di_prov p ON p.prov_id = c.prov_id "
-                               "WHERE d.space_key = :s AND d.internal = 1", s=space)
-    return owner, {int(i): f"d:{doc}_{prov}" for i, doc, prov in rows}
+    rows = await T._rows(conn, "SELECT c.clause_id, d.doc_code, p.prov_key, c.doc_id, c.addr FROM di_clause c JOIN di_doc d ON d.doc_id = c.doc_id JOIN di_prov p ON p.prov_id = c.prov_id "
+                               "WHERE d.space_key = :s AND d.internal = 1 ORDER BY DECODE(d.graph_role, 'BASE', 1, 0)", s=space)      # 같은 조항의 버전이 여럿이면 기준 버전을 짚는다
+    return owner, {int(i): f"d:{doc}_{prov}" for i, doc, prov, _, _ in rows}, {f"d:{doc}_{prov}": (int(d), addr) for _, doc, prov, d, addr in rows}

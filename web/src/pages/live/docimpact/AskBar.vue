@@ -58,7 +58,7 @@ watch(() => [s.asked, s.cards.join()] as const, () => { side.value = chosen.valu
     <div class="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-5">
       <section class="lg:col-span-5 min-w-0">
         <header>
-          <h4>개정 조항 <span>{{ s.info?.cards.length ?? 0 }}건</span></h4>
+          <h4>개정 조항 <span>{{ s.info?.cards.length ?? 0 }}건, 벡터 검색과 RDF 추론의 입력</span></h4>
           <span class="flex-1"></span>
           <template v-if="s.asked && current">
             <Badge :tone="s.kind === 'none' ? 'default' : 'primary'">{{ kindLabel }}</Badge>

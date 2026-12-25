@@ -233,7 +233,8 @@ async def _screen_side(conn) -> dict:
     out["docs"] = await di_docs.documents(conn, KEY)
     await conn.rollback()
 
-    owner, nodes = await N.read_nodes(conn, KEY)
+    owner, nodes, at = await N.read_nodes(conn, KEY)
+    out["at"] = nodes, at
     reader = await connect_standalone(call_timeout_ms=60000)
 
     @contextlib.asynccontextmanager
@@ -508,6 +509,8 @@ class TestStore:
 
     def test_generated_sql_runs_read_only(self, run):
         columns, nodes, outside = run["screen"]["sql_rows"]
+        by_id, at = run["screen"]["at"]
+        assert set(at) == set(by_id.values()) and all(doc and addr for doc, addr in at.values())      # 조항마다 SQL 이 짚을 자리
         assert columns[:2] == ["CLAUSE_ID", "TITLE"] and "d:G03_a7_p1" in nodes and not [n for n in nodes if n[2] == "X"] and outside > 0      # 외부 규정의 행에는 이름이 붙지 않는다
         assert run["screen"]["sql_wrong"].startswith("ORA-00904") and "ORA-01456" in run["screen"]["write"]
 

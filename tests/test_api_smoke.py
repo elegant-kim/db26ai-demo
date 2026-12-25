@@ -1199,7 +1199,7 @@ class TestDocImpact:
         tables = {t["name"]: t for t in d["tables"]}
         assert len(tables) == 16 and d["total"] >= 14 and tables["DI_CLAUSE"]["rows"] > tables["DI_DOC"]["rows"] > 0
         assert [(n, c["name"]) for n, t in tables.items() for c in t["columns"] if not c["desc"]] == []
-        assert {n for n, t in tables.items() if "select_ai" in t["uses"]} == {"DI_DOC", "DI_CLAUSE"}
+        assert {n for n, t in tables.items() if "select_ai" in t["uses"]} == {"DI_DOC", "DI_CLAUSE", "DI_LINK", "DI_REQ", "DI_TERM", "DI_REVISION", "DI_CHANGE"}
         fks = {(n, c["name"].lower(), c["ref"]) for n, t in tables.items() for c in t["columns"] if c["fk"]}
         source = (Path(__file__).parent.parent / "web" / "src" / "pages" / "live" / "docimpact" / "TableDiagram.vue").read_text(encoding="utf-8")
         for a, b, col, rest in re.findall(r"from: '(\w+)', to: '(\w+)', col: '(\w+)'(.*)", source):

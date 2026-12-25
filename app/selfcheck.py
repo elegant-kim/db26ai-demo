@@ -22,6 +22,7 @@ from app import (
     agent,
     database,
     di_scenario,
+    di_select_ai,
     di_sync,
     duality,
     envgraph,
@@ -350,6 +351,16 @@ def judge_linked(docs: int, linked: int) -> Result:
     return Result(OK, value) if linked else Result(WARN, value, "벡터 방식 비교에 쓸 문서가 연결되지 않았습니다.")
 
 
+def judge_rule_profile(name: str, got: dict | None, terms: int) -> Result:
+    """규정 문서용 Select AI 프로필 — 없으면 (자연어)질의의 Select AI 가 실행되지 않는다."""
+    if got is None:
+        return Result(WARN, "없음", f"{name} — scripts/di_select_ai.py 로 등록합니다.")
+    value = f"테이블 {len(got['tables'])}개 · 업무 용어 {terms}건"
+    if not got["source"] or not terms:
+        return Result(WARN, value, "업무 용어(Semantic Context)가 등록되어 있지 않습니다.")
+    return Result(OK, value)
+
+
 def judge_scenario(questions: int, truth: bool) -> Result:
     value = f"예시 질문 {questions}건 · 정답표 {'있음' if truth else '없음'}"
     return Result(OK, value) if questions and truth else Result(WARN, value)
@@ -639,6 +650,13 @@ async def _demo_scenario(pool) -> list:
     return [(k, f"예시 질문 · 정답표 — {label}", r) for k, label, r in await _per_demo(pool, read, "compare")]
 
 
+async def _demo_select_ai(pool) -> list:
+    async def read(conn, space):
+        got = await di_select_ai.registered(conn, space)
+        return judge_rule_profile(di_select_ai.profile_name(space), got, len(await di_select_ai.terms(conn, space, "점검")) if got else 0)
+    return [(k, f"Select AI 프로필 — {label}", r) for k, label, r in await _per_demo(pool, read, "compare")]
+
+
 async def _team(pool) -> Result:
     teams = [t["name"] for t in (await agent.list_definitions(pool))["teams"]]
     return judge_team(teams, agent.DEMO["team"])
@@ -735,6 +753,7 @@ CHECKS: tuple[Check, ...] = (
     Check("live.graph", "문서 세트의 그래프", _demo_graphs, "/live"),
     Check("live.linked", "② 연결 내규", _demo_linked, "/live"),
     Check("live.scenario", "예시 질문 · 정답표", _demo_scenario, "/live"),
+    Check("live.select_ai", "Select AI 프로필", _demo_select_ai, "/live"),
     Check("live.team", "AI Agent 샘플 팀", _team, "/live?demo=agent&sub=define"),
 )
 

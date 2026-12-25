@@ -429,7 +429,7 @@ class TestChatPool:
             opened.append(self.Conn(close_error))
             return opened[-1]
 
-        async def generate(conn, text, attributes=None, action="chat"):
+        async def generate(conn, text, attributes=None, action="chat", profile=""):
             self.sent.append((action, attributes))
             got = answer(text, len(opened))
             if isinstance(got, Exception):
@@ -474,12 +474,26 @@ class TestChatPool:
             await chat.ask(["나"], action="showsql", attributes={"object_list": [{"name": "T"}]})
         assert self.sent == [("chat", {"temperature": 0, "reasoning_effort": "low"}), ("showsql", {"object_list": [{"name": "T"}]})]      # 준 것만 쓴다 — 통로의 속성과 섞지 않는다
 
+    async def test_프로필을_주면_그_프로필에_등록된_속성_그대로_묻는다(self, monkeypatch):
+        """규정 문서의 Select AI — 통로의 속성(온도, 추론 강도)을 섞으면 등록한 프로필이 아니라 앱이 고친 것이 된다."""
+        from app import llm_client
+        self._patch(monkeypatch, lambda text, n: "쓰지 않는다")
+        got = []
+
+        async def generate(conn, text, attributes=None, action="chat", profile=""):
+            got.append((text, attributes, action, profile))
+            return "SELECT 1 FROM dual"
+        monkeypatch.setattr("app.llm_client._generate", generate)
+        async with llm_client.ChatPool(1, {"temperature": 0}) as chat:
+            await chat.ask(["가"], action="showsql", profile="RULE_OWN_PROFILE")
+        assert got == [("가", None, "showsql", "RULE_OWN_PROFILE")]
+
     async def test_답이_늦으면_하나_더_보내고_먼저_온_답을_쓴다(self, monkeypatch):
         """2026-12-24: 화면에서 돌리던 질문 하나가 60초 제한까지 답이 없었다. 늦은 쪽의 커넥션도 끝나면 닫힌다."""
         from app import llm_client
         opened, release = self._patch(monkeypatch, lambda text, n: "쓰지 않는다"), asyncio.Event()
 
-        async def generate(conn, text, attributes=None, action="chat"):
+        async def generate(conn, text, attributes=None, action="chat", profile=""):
             self.sent.append(text)
             if text == "늦는 질문" and self.sent.count(text) == 1:
                 await release.wait()
@@ -498,7 +512,7 @@ class TestChatPool:
         from app import llm_client
         self._patch(monkeypatch, lambda text, n: "쓰지 않는다")
 
-        async def generate(conn, text, attributes=None, action="chat"):
+        async def generate(conn, text, attributes=None, action="chat", profile=""):
             self.sent.append(text)
             await self._nap(0.05)
             return f"답 {text}"
@@ -511,7 +525,7 @@ class TestChatPool:
         from app import llm_client
         opened, release = self._patch(monkeypatch, lambda text, n: "쓰지 않는다"), asyncio.Event()
 
-        async def generate(conn, text, attributes=None, action="chat"):
+        async def generate(conn, text, attributes=None, action="chat", profile=""):
             self.sent.append(text)
             if len(self.sent) == 1:
                 await release.wait()
@@ -529,7 +543,7 @@ class TestChatPool:
         from app import llm_client
         self._patch(monkeypatch, lambda text, n: "쓰지 않는다")
 
-        async def generate(conn, text, attributes=None, action="chat"):
+        async def generate(conn, text, attributes=None, action="chat", profile=""):
             self.sent.append(text)
             await self._nap(0.03)
             return "답"

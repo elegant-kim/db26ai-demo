@@ -9,6 +9,8 @@
 --                       DI_EDGE                                                       ← 그래프를 만든 뒤 채운다(app/di_sync.py)
 --                       DI_SCENARIO · DI_ANSWER                                       ← 뒤 단계가 채운다(정답표)
 --
+-- 테이블 주석의 정본은 app/table_catalog.py 다(2026-12-26) — 서버가 기동할 때 여기의 COMMENT 를 그 글로 바꾼다. 컬럼 주석과 Annotation 은 scripts/di_select_ai.py 가 등록한다.
+--
 -- 규칙:
 --   · 스키마 이름을 적지 않는다(접속 계정의 테이블). 글 컬럼은 CHAR 단위.
 --   · **버전마다 한 줄**이다 — 조문(DI_CLAUSE) · 용어(DI_TERM) · 요건(DI_REQ)은 문서의 버전(DI_DOC)에 딸리고, 버전이 바뀌어도 같은 것은

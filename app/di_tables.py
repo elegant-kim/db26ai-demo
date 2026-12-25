@@ -55,13 +55,13 @@ TABLES: dict[str, Table] = {
     "DI_LINK": Table("조항 간 관계", "fact", "근거, 위임, 준용, 예외, 인용 등 조항에서 조항으로 이어지는 관계", _DOC, {
         "link_id": "관계의 번호", "doc_id": "인용한 문서 버전", "src_clause_id": "인용한 조항", "rel_type": "관계의 종류(근거, 위임, 준용, 예외, 서식, 인용, 이행)", "status": "연결 상태(ok, outside, missing)",
         "dst_doc_code": "대상 문서 코드", "dst_doc_name": "대상 문서 이름", "dst_clause_id": "대상 조항", "cited_as": "인용 문구", "dst_version": "대상 문서의 버전", **_SPAN, **_LAYER, "why": "관계의 종류를 정한 근거",
-        "evidence": "근거 문장", "confidence": "신뢰도", "active": "1 = 사용"}),
+        "evidence": "근거 문장", "confidence": "신뢰도", "active": "1 = 사용"}, uses=(SELECT_AI, RDF)),
     "DI_TERM": Table("용어", "fact", "내규와 규정이 정의한 용어와 약칭", _DOC, {
         "term_id": "용어의 번호", "doc_id": "정의한 문서 버전", "term_key": "용어 ID", "label": "용어", "aliases": "다른 이름(JSON)", "def_clause_id": "정의한 조항", "valid_scope": "용어가 통하는 범위(문서, 장, 조)",
-        "how": "정의 방식(정의 조항, 약칭)", **_SPAN, **_LAYER}),
+        "how": "정의 방식(정의 조항, 약칭)", **_SPAN, **_LAYER}, uses=(SELECT_AI, RDF)),
     "DI_REQ": Table("요건", "fact", "조항이 정한 기한, 주기, 보존 기간, 한도 등의 기준 수치와 의무", _DOC, {
         "req_id": "요건의 번호", "doc_id": "요건이 든 문서 버전", "clause_id": "요건을 정한 조항", "req_key": "요건 ID", "kind": "종류(기한, 주기, 보존 기간, 한도, 의무)", "direction": "이내, 이상, 정확히",
-        "value": "기준 수치", "unit_of": "단위(영업일, 일, 개월, 원)", "label": "요건 이름", "text": "본문의 표현", **_SPAN, "implicit": "1 = 본문에 숫자가 없음", **_LAYER, "active": "1 = 사용"}),
+        "value": "기준 수치", "unit_of": "단위(영업일, 일, 개월, 원)", "label": "요건 이름", "text": "본문의 표현", **_SPAN, "implicit": "1 = 본문에 숫자가 없음", **_LAYER, "active": "1 = 사용"}, uses=(SELECT_AI, RDF)),
     "DI_REQ_LINK": Table("요건 이행", "fact", "내규의 요건이 이행하는 외부 규정의 요건", _REQ, {
         "req_id": "내규의 요건", "rel_type": "관계(이행, 위임)", "to_req_id": "이행 대상 요건", **_LAYER, "why": "연결 근거", "active": "1 = 사용"}),
     "DI_CLAUSE_TAG": Table("조항 분류", "fact", "조항의 주제, 책임 역할, 적용 범위", _CLAUSE, {
@@ -75,11 +75,11 @@ TABLES: dict[str, Table] = {
         "space_key": "문서 세트의 키", "scope_key": "적용 범위의 키", "label": "이름", "aliases": "다른 이름(JSON)", "broader_key": "상위 범위"}),
     "DI_REVISION": Table("개정", "rev", "외부 규정의 개정 한 건", _SPACE, {
         "revision_id": "개정의 번호", "space_key": "문서 세트의 키", "rev_key": "개정 ID", "doc_code": "개정된 문서 코드", "from_doc_id": "개정 전 버전", "to_doc_id": "개정 후 버전", "label": "개정 이름", "effective": "시행일",
-        **_LAYER, "notes": "확인 사항(JSON)"}),
+        **_LAYER, "notes": "확인 사항(JSON)"}, uses=(SELECT_AI, RDF)),
     "DI_CHANGE": Table("변경 사건", "rev", "개정으로 바뀐 조항 하나. 신설, 개정, 삭제, 번호 변경", _REV, {
         "change_id": "변경의 번호", "revision_id": "개정", "change_key": "변경 ID", "prov_id": "바뀐 조항의 ID", "old_clause_id": "개정 전 조항", "new_clause_id": "개정 후 조항",
         "change_type": "유형(Added 신설, Amended 개정, Repealed 삭제, Renumbered 번호 변경)", "aspects": "변경의 성격(수치, 의무, 용어, 예외)(JSON)", "req_key": "바뀐 요건", "term_key": "바뀐 용어", "old_value": "개정 전 수치",
-        "new_value": "개정 후 수치", "old_label": "개정 전 이름", "new_label": "개정 후 이름", "effective": "시행일", "effective_for": "시행일의 적용 대상", "refers": "새로 인용한 조항(JSON)", **_LAYER, "note": "변경 내용"}),
+        "new_value": "개정 후 수치", "old_label": "개정 전 이름", "new_label": "개정 후 이름", "effective": "시행일", "effective_for": "시행일의 적용 대상", "refers": "새로 인용한 조항(JSON)", **_LAYER, "note": "변경 내용"}, uses=(SELECT_AI, RDF)),
     "DOCUMENTS": Table("벡터 검색 문서", "vec", "AI Vector Search에 적재한 문서", _VEC, {
         "doc_id": "문서의 번호", "filename": "파일 이름", "upload_date": "적재 일시", "status": "적재 상태", "chunks_count": "청크 수"}, uses=(VECTOR,)),
     "DOC_CHUNKS": Table("청크", "vec", "조항 단위로 나눈 본문과 임베딩", _VEC, {

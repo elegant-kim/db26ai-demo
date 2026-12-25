@@ -21,7 +21,8 @@ const s = props.store
 const route = useRoute()
 const history = ref(false)
 const compared = computed(() => !s.running && METHOD_IDS.filter((m) => s.runs[m].result).length > 1)
-const blocked = computed(() => s.asking || !s.question.trim() || (s.asked?.question === s.question.trim() && !s.cards.length))
+/** Select AI 는 질문만 있으면 실행한다. 벡터와 RDF 는 질의 분석이 고른 개정 조항이 있어야 한다 */
+const blocked = (m: MethodId) => !s.question.trim() || (m !== 'nlp' && (s.asking || (s.asked?.question === s.question.trim() && !s.cards.length)))
 const open = (n: string) => { void s.show(n) }
 
 watch(() => [route.path, route.query.demo, route.query.sub, route.query.q, route.query.runs, route.query.method] as const, ([path, demo, sub, q, runs, method]) => {
@@ -47,7 +48,7 @@ watch(() => [route.path, route.query.demo, route.query.sub, route.query.q, route
     <section class="flex flex-col gap-3">
       <StepHead :no="2" title="26ai 기능별 실행"><span class="where">SQL, 벡터 검색, SPARQL 모두 같은 DB에서 실행</span></StepHead>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <MethodCard v-for="m in METHOD_IDS" :key="m" :method="m" :label="s.info?.methods[m] ?? m" :run="s.runs[m]" :active="s.active === m" :disabled="blocked" :space="s.space"
+        <MethodCard v-for="m in METHOD_IDS" :key="m" :method="m" :label="s.info?.methods[m] ?? m" :run="s.runs[m]" :active="s.active === m" :disabled="blocked(m)" :space="s.space" :profile="s.info?.profile"
           @select="s.active = m" @run="s.run(m)" @stop="s.stop(m)" />
       </div>
     </section>

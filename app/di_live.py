@@ -66,6 +66,7 @@ class Context:
     cards: list[C.Card]
     owner: str
     nodes: dict[int, str]
+    at: dict[str, tuple[int, str]]             # 내규 조항의 이름 → (DOC_ID, ADDR)
     where: Z.Locator
     depth: int                                 # 조항 사이의 경로를 따라갈 걸음 수(그래프에서 잰 값)
     tag: tuple = field(default=())
@@ -122,8 +123,8 @@ async def context(pool, key: str) -> Context:
         except A.AnalyzeError as e:
             raise LiveError(str(e)) from e
         async with pool.acquire() as conn:
-            owner, nodes = await N.read_nodes(conn, key)
-        got = Context(m.graph, result, m, C.cards(result.changes, m.book), owner, nodes, Z.Locator(m.book), P.path_depth(m.answers.edges, m.answers.rows["parts"]), _tag(m.graph))
+            owner, nodes, at = await N.read_nodes(conn, key)
+        got = Context(m.graph, result, m, C.cards(result.changes, m.book), owner, nodes, at, Z.Locator(m.book), P.path_depth(m.answers.edges, m.answers.rows["parts"]), _tag(m.graph))
         _contexts[key] = got
         return got
 
@@ -217,6 +218,7 @@ async def space(pool, key: str) -> dict:
     async with pool.acquire() as conn:
         out = {"space": {"key": g.key, "label": g.label}, "graph": {"status": g.status, "built_at": g.built_at, "note": g.note, "running_for": g.running_for, "llm": g.llm},
                "questions": await J.questions(conn, key), "truth": await J.truth(conn, key) is not None, "vectors": sum(r["vec_doc_id"] is not None for r in await Z.linked(conn, key)),
+               "profile": N.S.profile_name(key),                                 # Select AI 프로필 — NL2SQL 메뉴로 넘어갈 때 고른다
                "runs": {k: r.head() if (r := await R.latest(conn, key, kind)) else None for k, kind in (("impact", R.IMPACT), ("advice", R.ADVICE))}}
     try:
         c = await context(pool, key)
@@ -270,44 +272,49 @@ def _group(group: dict | None, docs: set[str], book: Book) -> dict | None:
 
 async def compare(pool, key: str, *, method: str, question: str, cards: Sequence[str], kind: str = "fix", docs: Sequence[str] = (), near_run: int | None = None, asked: dict | None = None,
                   tell: Tell | None = None) -> dict:
-    """질문을 방식 하나로. 개정 조항이 여럿이면 조항마다 함께 돌린다. docs = 대상 내규(비우면 내규 전체) — 세 방식의 답과 정답 대조를 그 내규로 좁힌다.
+    """질문을 방식 하나로. Select AI 는 질문 원문만 받는다 — cards, kind, docs, asked 를 쓰지 않는다.
+    벡터와 RDF 는 질의 분석이 고른 개정 조항(cards)마다 함께 돌린다. docs = 대상 내규(비우면 내규 전체) — 답과 정답 대조를 그 내규로 좁힌다.
     asked = 앞서 한 질의 분석의 {ms, calls, cards} — 저장한 결과를 다시 열 때도 그 단계를 보일 수 있게 함께 남긴다."""
     if method not in C.METHODS:
         raise LiveError(f"지원하지 않는 방식입니다: {method}")
     question, kind = _question(question), kind if kind in K.KINDS else "fix"
     c, t0 = await context(pool, key), time.time()
-    chosen, table, text = _pick(c.cards, cards), None, ""
+    if method == C.NLP:
+        cards, docs, asked, kind = [], K.spoken(question, {d.code: d.title for d in c.book.docs.values() if d.internal}), None, ""
+    chosen, table, text = _pick(c.cards, cards) if method != C.NLP else [], None, ""
     only = {d for d in docs if d in c.book.docs and c.book.docs[d].internal}
     seen = lambda d: {**d, "picks": [p for p in d["picks"] if c.book.unit(p["node"]).doc in only]} if only and d.get("picks") else d      # noqa: E731
     told = lambda card: (lambda d: tell({"card": card.node, **seen(d)})) if tell else None      # noqa: E731
     if method == C.ONTOLOGY:
         answers, text, table = await _ontology(pool, key, c, chosen, kind, only, near_run, tell)
+    elif method == C.NLP:
+        async with ChatPool(12, LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:
+            answers = await C.nlp(question, c.cards, c.book, chat.ask, N.NlSql(key, c.owner, chat.ask, limited, c.nodes, c.at), tell=(lambda d: tell({"card": "", **d})) if tell else None)
+        chosen = [x for x in c.cards if x.node in {a.card for a in answers}]
+        text, answers[0].text = answers[0].text, ""
     else:
         chosen = _pick(await _briefed(c), cards)
         async with ChatPool(max(8, 3 * len(chosen)), LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:       # 연관 조항의 판정은 개정 대상마다 하나 — 접속은 쓸 때만 열린다
             gate = asyncio.Semaphore(FINDS)
-            if method == C.NLP:
-                @asynccontextmanager
-                async def borrow():
-                    async with gate, limited() as conn:
-                        yield conn
 
-                tool = N.NlSql(key, c.owner, chat.ask, borrow, c.nodes)
-                answers = list(await asyncio.gather(*(C.nlp(x, c.book, chat.ask, tool, question=question, tell=told(x)) for x in chosen)))
-            else:
-                async def find(queries):
-                    async with gate, pool.acquire() as conn:
-                        return await Z.search(conn, key, queries, c.where)
+            async def find(queries):
+                async with gate, pool.acquire() as conn:
+                    return await Z.search(conn, key, queries, c.where)
 
-                answers = list(await asyncio.gather(*(C.vector(x, c.book, chat.ask, find, question=question, tell=told(x)) for x in chosen)))
+            answers = list(await asyncio.gather(*(C.vector(x, c.book, chat.ask, find, question=question, tell=told(x)) for x in chosen)))
         answers = [_focus(a, only, c.book) for a in answers]
     ms, failed = int((time.time() - t0) * 1000), sum(bool(a.error) for a in answers)
     async with pool.acquire() as conn:
         truth = await J.truth(conn, key)
         groups = S.groups(truth) if truth else {}
-        views = [{**C.view(a, x, c.book), "score": J.score(a, _group(groups.get(x.node), only, c.book))} for a, x in zip(answers, chosen, strict=True)]
+        known = {x.node: x for x in chosen}
+        mine = {x: _group(groups.get(x), only, c.book) for x in known}
+        if method == C.NLP:                                    # 질문 하나의 답을 개정 조항마다 나눈 것 — 다른 개정 조항의 정답을 골랐다고 틀린 것으로 세지 않는다
+            every = {n for x in known if groups.get(x) for k in (C.FIX, C.CHECK) for n in groups[x].get(k, {})}
+            mine = {x: g and {**g, "ok": {"nodes": [*g.get("ok", {}).get("nodes", []), *(every - {*g[C.FIX], *g.get(C.CHECK, {})})]}} for x, g in mine.items()}
+        views = [{**C.view(a, known.get(a.card), c.book), "score": J.score(a, mine.get(a.card))} for a in answers]
         listed = {n for a in views if a["score"] for k in ("fix", "check", "wrong", "missed_fix", "missed_check") for n in a["score"][k]}       # 정답표에만 있는 조항도 화면이 이름으로 보인다
-        out = {"question": question, "kind": kind, "kind_label": K.KINDS[kind], "method": method, "method_label": C.METHODS[method], "cards": [x.node for x in chosen], "docs": _doc_names(sorted(only), c.book), "text": text, "table": table,
+        out = {"question": question, "kind": kind, "kind_label": K.KINDS.get(kind, ""), "method": method, "method_label": C.METHODS[method], "cards": [x.node for x in chosen], "docs": _doc_names(sorted(only), c.book), "text": text, "table": table,
                "answers": views, "names": {n: {"name": c.book.name(n), "title": c.book.unit(n).title} for n in sorted(listed) if n in c.book.units}, "calls": sum(a.calls for a in answers), "elapsed_ms": ms}
         if asked:
             out["asked"] = {"ms": max(0, asked.get("ms") or 0), "calls": max(0, asked.get("calls") or 0), "cards": [x.node for x in c.cards if x.node in set(asked.get("cards") or [])]}

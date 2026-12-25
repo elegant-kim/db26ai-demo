@@ -3,6 +3,8 @@
  * 키 = 테이블, `_table` = 테이블 설명, 나머지 = 컬럼 설명. 적용 시 `_owner` 가 주입된다.
  * 프로필 이름에 'SH' 가 들어가면 SH 세트를 쓴다 (CLAUDE.md Important Conventions).
  */
+import RULE from './annotationsRule.json'
+
 export type AnnotationSet = Record<string, Record<string, string>>
 
 export const ANNOTATION_SETS: Record<string, AnnotationSet> = {
@@ -126,11 +128,14 @@ export const ANNOTATION_SETS: Record<string, AnnotationSet> = {
             PROMO_FLAG: '프로모션 적용 여부: Y=행사가 판매, N=정가 판매',
         },
     },
+    // 규정 문서(라이브 데모 · 문서변경 영향도) — JSON 이 정본이다. 서버(app/di_select_ai.py)도 같은 파일을 읽어 DB 에 등록한다(2026-12-26)
+    RULE,
 };
 // owner 는 보내지 않는다 — 서버가 접속 계정의 CURRENT_SCHEMA 로 푼다 (2026-10-11, ADMIN → DEMO26AI 이관 뒤 'ADMIN' 하드코딩 제거).
 export function annotationSetFor(profile: string): { tables: AnnotationSet } | null {
   const p = (profile || '').toUpperCase()
   if (p.includes('RETAIL')) return { tables: ANNOTATION_SETS.RETAIL }
+  if (p.startsWith('RULE')) return { tables: ANNOTATION_SETS.RULE }
   if (p.includes('SH')) return { tables: ANNOTATION_SETS.SH }
   return null
 }

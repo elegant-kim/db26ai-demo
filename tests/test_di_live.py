@@ -695,7 +695,7 @@ class TestService:
     def live(self, monkeypatch):
         r, a, b, cards, _ = material()
         row = L.T.GraphRow("s", "DI_S", "세트", "READY", "", "", self.BUILT, None, True, 7)
-        c = L.Context(row, r, SimpleNamespace(book=b, answers=a, graph=row), cards, "O", {}, None, 9)
+        c = L.Context(row, r, SimpleNamespace(book=b, answers=a, graph=row), cards, "O", {}, {}, None, 9)
         saved: list = []
 
         class Pool:
@@ -757,8 +757,8 @@ class TestService:
         with pytest.raises(L.LiveError, match="정비 목록에 없는"):
             asyncio.run(L.advice(live.pool, "s", ["d:없음_a1"]))
 
-    def test_every_method_is_narrowed_to_the_named_rule_alike(self, live, monkeypatch):
-        """질문이 내규의 이름을 들면 세 방식의 답과 정답 대조를 같은 내규로 좁힌다 — 온톨로지 방식만 좁히면 비교가 아니다."""
+    def test_the_methods_that_take_a_card_are_narrowed_to_the_named_rule_alike(self, live, monkeypatch):
+        """질문이 내규의 이름을 들면 벡터와 온톨로지의 답과 정답 대조를 같은 내규로 좁힌다 — 온톨로지 방식만 좁히면 비교가 아니다."""
         r, a, b, cards, ran = material()
         [c] = [c for c in cards if c.node == "d:XB_a2-10"]
         picks = lambda: [C.Pick(n, k) for n, k in (("d:G03_a7", C.FIX), ("d:M02_n12", C.FIX), ("d:R01_a4", C.CHECK))]      # noqa: E731
@@ -772,10 +772,10 @@ class TestService:
         async def guess(x, book, ask, tool, *, question="", tell=None):
             step = {"key": "pick", "label": "조항 판정", "picks": [{"node": p.node, "action": p.action} for p in picks()]}
             tell({**step, "status": "done"})
-            return C.Answer(C.NLP, x.node, picks(), [C.Pick("d:M01_n20", C.CHECK)], text="답", steps=[step])
-        for where, name, fn in ((L.A, "gather", gather), (L.J, "truth", truth), (L.Y, "space_of", lambda row: SimpleNamespace(iri=IRI)), (L.C, "nlp", guess), (L.C, "vector", guess)):
+            return C.Answer(C.VECTOR, x.node, picks(), [C.Pick("d:M01_n20", C.CHECK)], text="답", steps=[step])
+        for where, name, fn in ((L.A, "gather", gather), (L.J, "truth", truth), (L.Y, "space_of", lambda row: SimpleNamespace(iri=IRI)), (L.C, "vector", guess)):
             monkeypatch.setattr(where, name, fn)
-        for method in C.METHODS:
+        for method in (C.VECTOR, C.ONTOLOGY):
             told: list = []
 
             def run(tell=told.append, method=method, **kw):
@@ -790,8 +790,35 @@ class TestService:
             assert one["steps"][-1]["key"] == "focus" and one["steps"][-1]["detail"] == f"선정 조항 {len(whole['picks'])}건 중 {len(one['picks'])}건"
             assert {b.unit(p["node"]).doc for d in told for p in d.get("picks", [])} <= {"G03"} and all(d["card"] in ("", c.node) for d in told)      # 실행하는 동안에도
 
+    def test_select_ai_takes_only_the_question(self, live, monkeypatch):
+        """질의 분석이 고른 것(개정 조항, 종류, 대상 내규)을 함께 보내도 쓰지 않는다. 답은 개정 조항마다 나뉘어 오고, 다른 조항의 정답을 골랐다고 틀린 것으로 세지 않는다."""
+        seen, told = [], []
+        other = {"node": "XS_a30", "fix": {"M02_n12": {"how": "cite", "fact": "x", "why": ""}}, "check": {}}
+
+        async def truth(conn, key):
+            return {"group": [{**TestScore.GROUP, "fix": {k: v for k, v in TestScore.GROUP["fix"].items() if k != "M02_n12"}}, other]}
+
+        async def guess(question, cards, book, ask, tool, *, tell=None):
+            seen.append((question, len(cards), tool.profile))
+            tell({"key": "pick", "label": "조항 판정", "status": "done"})
+            picks = [C.Pick("d:G03_a7", C.FIX), C.Pick("d:M02_n12", C.FIX)]
+            return [C.Answer(C.NLP, "d:XB_a2-10", picks, text="답", calls=4, steps=[{"key": "pick"}]), C.Answer(C.NLP, "d:XS_a30", picks)]
+        for where, name, fn in ((L.J, "truth", truth), (L.C, "nlp", guess)):
+            monkeypatch.setattr(where, name, fn)
+        got = asyncio.run(L.compare(live.pool, "s", method=C.NLP, question="심사 기한은?", cards=["d:XB_a2-1"], kind="order", docs=["R01"], asked={"ms": 1, "calls": 5, "cards": []}, tell=told.append))
+        assert seen == [("심사 기한은?", 8, "RULE_S_PROFILE")] and told == [{"card": "", "key": "pick", "label": "조항 판정", "status": "done"}]
+        assert got["cards"] == ["d:XB_a2-10", "d:XS_a30"] and (got["text"], got["calls"], got["kind"], got["kind_label"], got["docs"]) == ("답", 4, "", "", []) and "asked" not in got
+        a, b = (x["score"] for x in got["answers"])
+        assert a["fix"] == ["d:G03_a7"] and b["fix"] == ["d:M02_n12"] and a["wrong"] == b["wrong"] == [] and "d:M02_n12" in a["allowed"]
+
+        async def none(question, cards, book, ask, tool, *, tell=None):
+            return [C.Answer(C.NLP, "", text="관련된 개정이 없습니다.")]
+        monkeypatch.setattr(L.C, "nlp", none)
+        got = asyncio.run(L.compare(live.pool, "s", method=C.NLP, question="휴가 규정은?", cards=[]))
+        assert (got["cards"], got["status"], got["text"], got["answers"][0]["score"]) == ([], "OK", "관련된 개정이 없습니다.", None)
+
     def test_the_gists_are_made_once(self, live, monkeypatch):
-        """요지는 그래프마다 한 번만 만들어 질의 분석과 자연어, 벡터 방식이 함께 쓴다. 만들지 못했으면 다음에 다시 만들고, 요지 없이도 돌아간다."""
+        """요지는 그래프마다 한 번만 만들어 질의 분석과 벡터 방식이 함께 쓴다. 만들지 못했으면 다음에 다시 만들고, 요지 없이도 돌아간다."""
         made, seen = [], []
 
         async def gists(cards, ask):

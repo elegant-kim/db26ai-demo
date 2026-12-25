@@ -10,8 +10,8 @@ import {
 import { useSystemStore } from '@/stores/system'
 
 /** 방식 하나의 실행 — 도는 동안은 단계(steps)가 개정 조항마다 쌓이고, 끝나면 결과(result)가 든다. saved = 저장된 결과를 연 것이면 실행 일시, graph = 결과가 쓴 그래프의 생성 일시 */
-export interface MethodRun { status: 'idle' | 'running' | 'done' | 'error'; steps: Record<string, Step[]>; result: CompareResult | null; error: string; started: number; saved: string; graph: string }
-const idle = (): MethodRun => ({ status: 'idle', steps: {}, result: null, error: '', started: 0, saved: '', graph: '' })
+export interface MethodRun { status: 'idle' | 'running' | 'done' | 'error'; steps: Record<string, Step[]>; result: CompareResult | null; error: string; started: number; saved: string; graph: string; question: string }
+const idle = (): MethodRun => ({ status: 'idle', steps: {}, result: null, error: '', started: 0, saved: '', graph: '', question: '' })
 /** 그래프 동기화의 한 단계 */
 export interface SyncStep { key: string; label: string; status: 'running' | 'done' | 'failed'; elapsed_ms?: number; error?: string }
 const allIdle = (): Record<MethodId, MethodRun> => ({ nlp: idle(), vector: idle(), ontology: idle() })
@@ -51,17 +51,18 @@ function create(space: string) {
     /** 결과를 낸 뒤 그래프를 다시 만들었나 */
     const outdated = (m: MethodId) => !!runs.value[m].result && !!runs.value[m].graph && !!info.value?.graph.built_at && runs.value[m].graph !== info.value.graph.built_at
 
-    function reset() {
-      for (const m of METHOD_IDS) aborts[m]?.abort()
-      runs.value = allIdle()
+    function reset(which: MethodId[] = METHOD_IDS) {
+      for (const m of which) { aborts[m]?.abort(); runs.value[m] = idle() }
     }
+    /** 질문이 바뀌었으면 앞 질문의 결과를 비운다. Select AI 는 질문만으로 돌아 질의 분석을 다시 해도 결과가 그대로다 */
+    const stale = (q: string) => METHOD_IDS.filter((m) => runs.value[m].question !== q)
     let turn = 0                                       // 질의 분석과 저장된 결과 열기의 차례 — 늦게 온 답이 나중 것을 덮지 않는다
     async function ask(text = question.value): Promise<boolean> {
       const q = text.trim()
       if (!q || asking.value) return false
       const my = ++turn
       question.value = q; asking.value = true; askError.value = ''
-      reset()
+      reset(['vector', 'ontology', ...stale(q).filter((m) => m === 'nlp')])
       try {
         const got = await askQuestion(space, q)
         if (my !== turn) return false
@@ -79,25 +80,33 @@ function create(space: string) {
     function setCards(next: string[]) {
       cards.value = (info.value?.cards ?? []).map((c) => c.node).filter((n) => next.includes(n))
       if (kind.value === 'none') kind.value = 'fix'
-      reset()
+      reset(['vector', 'ontology'])
     }
     /** 대상 내규를 해제한다 — 답의 범위가 달라지므로 앞의 실행 결과를 비운다 */
-    function dropDoc(code: string) { docs.value = docs.value.filter((d) => d.code !== code); reset() }
+    function dropDoc(code: string) { docs.value = docs.value.filter((d) => d.code !== code); reset(['vector', 'ontology']) }
     async function run(method: MethodId) {
       active.value = method
       if (runs.value[method].status === 'running') return
-      if (asked.value?.question !== question.value.trim() && !(await ask())) return
-      if (!cards.value.length) return
-      const mine: MethodRun = { ...idle(), status: 'running', started: Date.now(), graph: info.value?.graph.built_at ?? '' }
+      const alone = method === 'nlp'                     // 질문 원문만 쓴다 — 질의 분석을 기다리지 않는다
+      if (alone) {
+        const q = question.value = question.value.trim()
+        if (!q) return
+        reset(stale(q))
+        if (asked.value && asked.value.question !== q) { asked.value = null; cards.value = []; docs.value = []; askError.value = '' }
+      } else {
+        if (asked.value?.question !== question.value.trim() && !(await ask())) return
+        if (!cards.value.length) return
+      }
+      const mine: MethodRun = { ...idle(), status: 'running', started: Date.now(), graph: info.value?.graph.built_at ?? '', question: question.value.trim() }
       runs.value[method] = mine
       const at = () => runs.value[method]
       const ctrl = aborts[method] = new AbortController()
       const near = method === 'ontology' && runs.value.vector.result ? runs.value.vector.result.run_id : null
       try {
-        await postSse(spaceUrl(space, '/compare'), { question: question.value, method, cards: cards.value, kind: kind.value, docs: docs.value.map((d) => d.code), near_run: near, asked: asked.value ? { ms: asked.value.ms, calls: asked.value.calls ?? 0, cards: asked.value.cards } : null }, (type, d) => {
+        await postSse(spaceUrl(space, '/compare'), alone ? { question: question.value, method } : { question: question.value, method, cards: cards.value, kind: kind.value, docs: docs.value.map((d) => d.code), near_run: near, asked: asked.value ? { ms: asked.value.ms, calls: asked.value.calls ?? 0, cards: asked.value.cards } : null }, (type, d) => {
           if (ctrl.signal.aborted) return
           if (type === 'step') {
-            const key = String(d.card || cards.value[0])
+            const key = alone ? '' : String(d.card || cards.value[0])
             const list = at().steps[key] ?? (at().steps[key] = [])
             const i = list.findIndex((s) => s.key === d.key)
             if (i >= 0) list[i] = d
@@ -128,10 +137,14 @@ function create(space: string) {
         const got = await Promise.all(ids.map((id) => getRun(space, id)))
         if (my !== turn) return false
         reset()                                        // 읽은 뒤에 비운다 — 읽지 못하면 화면의 결과를 그대로 둔다
+        asked.value = null; cards.value = []; docs.value = []; kind.value = 'fix'
         for (const { run: head, result: r } of got) {
-          question.value = r.question; kind.value = r.kind; cards.value = r.cards; docs.value = r.docs ?? []
-          asked.value = { question: r.question, kind: r.kind, kind_label: r.kind_label, cards: r.asked?.cards ?? r.cards, docs: r.docs ?? [], ms: r.asked?.ms ?? 0, calls: r.asked?.calls ?? 0, error: '' }
-          runs.value[r.method] = { ...idle(), status: r.status === 'ERROR' ? 'error' : 'done', result: r, saved: head.created_at, graph: head.graph_built_at, steps: Object.fromEntries(r.answers.map((a) => [a.card, a.steps])) }
+          question.value = r.question
+          if (r.kind) {                                // 질의 분석을 거친 결과 — Select AI 의 것에는 없다
+            kind.value = r.kind; cards.value = r.cards; docs.value = r.docs ?? []
+            asked.value = { question: r.question, kind: r.kind, kind_label: r.kind_label, cards: r.asked?.cards ?? r.cards, docs: r.docs ?? [], ms: r.asked?.ms ?? 0, calls: r.asked?.calls ?? 0, error: '' }
+          }
+          runs.value[r.method] = { ...idle(), status: r.status === 'ERROR' ? 'error' : 'done', result: r, saved: head.created_at, graph: head.graph_built_at, question: r.question, steps: Object.fromEntries(r.answers.map((a) => [a.card, a.steps])) }
         }
         if (got.length) active.value = METHOD_IDS.find((m) => runs.value[m].result) ?? active.value
         return got.length > 0
