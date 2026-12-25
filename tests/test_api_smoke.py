@@ -900,6 +900,15 @@ class TestPromptPresets:
         assert client.post("/api/nl2sql/presets", json={"title": "t", "question": "q", "action": "dropdb"}).status_code == 400
 
 
+def _stored_feedback(client, profile: str, question: str) -> list[dict]:
+    """피드백 벡터 표에 저장된 것 — 그 질문의 feedback_type 과 SQL."""
+    sql = (f"SELECT JSON_VALUE(attributes, '$.feedback_type') AS t, JSON_VALUE(attributes, '$.response' RETURNING VARCHAR2(4000)) AS r "
+           f"FROM {profile}_FEEDBACK_VECINDEX$VECTAB WHERE JSON_VALUE(attributes, '$.sql_text') = 'SELECT AI showsql {question}'")
+    d = client.post("/api/execute-sql", json={"sql": sql}).json()
+    assert d["success"], d
+    return d["data"]
+
+
 class TestFeedback:
     """PoC 1-B (2026-09-30) — DBMS_CLOUD_AI.FEEDBACK + AI_FEEDBACK_LOG. 등록은 SELECT AI 문장을 만들기 위해 LLM 을 1회 부른다."""
 
@@ -915,17 +924,18 @@ class TestFeedback:
         assert client.post("/api/nl2sql/feedback", json={"log_id": 999999999, "feedback_type": "positive"}).status_code == 404
 
     def test_등록_교체_삭제_한_사이클(self, client):
-        # 성공한 showsql 이력 하나를 고른다(질문이 있어야 한다)
-        rows = client.get("/api/nl2sql/history", params={"status": "SUCCEEDED", "action": "showsql", "profile": "OCI_SH_PROFILE", "size": 1}).json()["rows"]
-        if not rows:
-            pytest.skip("피드백을 붙일 showsql 이력이 없다")
-        log_id = rows[0]["ID"]
+        # 테스트 전용 질문으로 이력을 만든다 — 남의 이력에 붙이면 같은 질문의 시연용 Few-shot 을 덮고 삭제한다
+        question = "pytest 피드백 판매 채널은 몇 개인가?"
+        asked = client.post("/api/ask", json={"prompt": question, "action": "showsql", "profile_name": "OCI_SH_PROFILE"}).json()
+        log_id = asked.get("log_id")
+        assert log_id, asked
         r = client.post("/api/nl2sql/feedback", json={"log_id": log_id, "feedback_type": "positive", "feedback_content": "pytest 좋음"}).json()
         assert r["success"], r
         fid = r["feedback_id"]
         try:
-            r2 = client.post("/api/nl2sql/feedback", json={"log_id": log_id, "feedback_type": "negative", "feedback_content": "pytest 나쁨", "corrected_sql": "SELECT 1 FROM dual"}).json()
+            r2 = client.post("/api/nl2sql/feedback", json={"log_id": log_id, "feedback_type": "negative", "feedback_content": "pytest 나쁨", "corrected_sql": "SELECT 'pytest' AS marker\nFROM dual;"}).json()
             assert r2["success"] and r2["replaced"] is True, r2
+            assert _stored_feedback(client, "OCI_SH_PROFILE", question) == [{"T": "negative", "R": "SELECT 'pytest' AS marker\nFROM dual"}]
             fid = r2["feedback_id"]
             d = client.get(f"/api/nl2sql/history/{log_id}").json()
             assert len(d["feedback"]) == 1 and d["feedback"][0]["FEEDBACK_TYPE"] == "negative"
@@ -964,6 +974,8 @@ class TestFewshot:
         done = next(e for e in events if "total" in e)
         assert row["ok"] is True and row["feedback_id"], row
         assert done["ok"] == 1 and done["failed"] == 0
+        assert _stored_feedback(client, "OCI_SH_PROFILE", rows[0]["question"]) == [{"T": "negative", "R": rows[0]["sql"]}], "저장된 문장 = 넣은 문장"
+        assert "feedback_type    => 'negative'" in row["call"]
         fb = client.get("/api/nl2sql/feedback", params={"profile": "OCI_SH_PROFILE"}).json()["feedback"]
         mine = [f for f in fb if f["ID"] == row["feedback_id"]]
         assert mine and mine[0]["SOURCE"] == "FEWSHOT" and mine[0]["HAS_CORRECTED"] == 1
@@ -978,7 +990,8 @@ class TestAccuracyScenario:
         before = client.post("/api/env-info", json={"kind": "profile", "profile_name": "OCI_SH_PROFILE"}).json()["result"]["data"]
         attrs0 = {r["ATTRIBUTE_NAME"]: str(r["ATTRIBUTE_VALUE"]) for r in before if r["ATTRIBUTE_NAME"] in ("annotations", "comments")}
         events = []
-        with client.stream("POST", "/api/nl2sql/accuracy-scenario", json={"question": "판매 채널은 몇 개인가?", "profile_name": "OCI_SH_PROFILE"}) as r:
+        with client.stream("POST", "/api/nl2sql/accuracy-scenario", json={"question": "pytest 시나리오 판매 채널은 몇 개인가?", "profile_name": "OCI_SH_PROFILE",
+                                                                          "corrected_sql": "SELECT COUNT(*) AS pytest_marker FROM channels"}) as r:
             assert r.headers["content-type"].startswith("text/event-stream")
             cur_type = ""
             for line in r.iter_lines():
@@ -993,6 +1006,7 @@ class TestAccuracyScenario:
         assert set(steps) == {1, 2, 3}, steps.keys()
         assert steps[2].get("sql") and steps[2].get("prompt"), steps[2]
         assert steps[3].get("prompt") and "examples" in steps[3]["prompt"].lower(), "③ 프롬프트에 피드백 예시가 주입돼야 한다"
+        assert "pytest_marker" in steps[3]["prompt"], "③ 예시에는 넣은 정답 SQL 이 그대로 실려야 한다"
         assert done["feedback_kept"] is False and done["feedback_id"]
         after = client.post("/api/env-info", json={"kind": "profile", "profile_name": "OCI_SH_PROFILE"}).json()["result"]["data"]
         attrs1 = {r["ATTRIBUTE_NAME"]: str(r["ATTRIBUTE_VALUE"]) for r in after if r["ATTRIBUTE_NAME"] in ("annotations", "comments")}

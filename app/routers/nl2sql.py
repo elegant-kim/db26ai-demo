@@ -633,7 +633,7 @@ async def fewshot_validate(req: FewshotRows):
 
 @router.post("/nl2sql/fewshot/register")
 async def fewshot_register(req: FewshotRows):
-    """일괄 등록 — SSE(event: row · done · error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK positive + AI_FEEDBACK_LOG(FEWSHOT)."""
+    """일괄 등록 — SSE(event: row · done · error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK negative + response(넣은 SQL 이 저장된다) + AI_FEEDBACK_LOG(FEWSHOT)."""
     pool = await get_pool()
     if pool is None:
         return _db_or_503()
