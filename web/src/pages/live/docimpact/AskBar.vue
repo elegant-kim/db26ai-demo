@@ -12,6 +12,7 @@ import { fmtMs } from '@/lib/format'
 import { CHANGE_TONE, type Card } from '@/lib/docimpact'
 import type { DocImpactStore } from '@/stores/docimpact'
 import CardChanges from './CardChanges.vue'
+import TabSummary from './TabSummary.vue'
 
 const props = defineProps<{ store: DocImpactStore }>()
 const emit = defineEmits<{ history: []; open: [node: string] }>()
@@ -41,6 +42,7 @@ watch(() => [s.asked, s.cards.join()] as const, () => { side.value = chosen.valu
 
 <template>
   <Panel>
+    <TabSummary tab="compare" />
     <form class="flex items-stretch gap-2" @submit.prevent="s.ask()">
       <label class="ask">
         <Search :size="17" :stroke-width="1.75" style="color: var(--text-muted);" class="shrink-0" />

@@ -18,6 +18,7 @@ import ImpactItems from './ImpactItems.vue'
 import ImpactDetail from './ImpactDetail.vue'
 import ImpactOrder from './ImpactOrder.vue'
 import ImpactConflicts from './ImpactConflicts.vue'
+import TabSummary from './TabSummary.vue'
 
 const props = defineProps<{ store: DocImpactStore; demo: string }>()
 const s = props.store
@@ -101,6 +102,7 @@ const open = (n: string) => { void s.show(n) }
 <template>
   <div class="flex flex-col gap-5">
     <Card>
+      <TabSummary tab="impact" />
       <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
         <span class="lab">개정</span>
         <div class="flex-1 min-w-0 flex flex-wrap gap-2">
