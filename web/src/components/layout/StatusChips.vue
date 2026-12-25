@@ -17,19 +17,19 @@ const dbColor = computed(() => system.health ? (system.dbOk ? 'var(--accent-posi
 const version = computed(() => (system.health?.db_version || '').split('\n')[0].replace('Oracle AI Database ', '').replace(' Enterprise Edition Release', '') || '—')
 const indexOk = computed(() => (system.health?.vector_index_status || []).some((x) => /HNSW/i.test(x.name) && x.status === 'VALID'))
 
-function goStatus() {
+function goStatus(sub: 'status' | 'check' = 'status') {
   const m = menuById('manual')
-  router.push({ path: m.path, query: { sub: 'status' } })
+  router.push({ path: m.path, query: { sub } })
 }
 </script>
 
 <template>
   <div class="relative flex items-center gap-1.5" @mouseenter="hovered = true" @mouseleave="hovered = false">
-    <button class="chip inline-flex" :title="system.dbOk ? 'DB 연결됨' : 'DB 연결 안됨'" @click="goStatus">
+    <button class="chip inline-flex" :title="system.dbOk ? 'DB 연결됨' : 'DB 연결 안됨'" @click="goStatus('check')">
       <span class="dot" :style="{ background: dbColor }"></span><span class="hidden md:inline">DB</span>
     </button>
-    <button class="chip hidden xl:inline-flex" :title="`임베딩: ${system.embeddingSource} · ${system.embeddingModel}`" @click="goStatus">{{ system.embeddingLabel }}</button>
-    <button class="chip hidden 2xl:inline-flex" title="LLM 모델 (RAG · AWR)" @click="goStatus">{{ system.llmModel }}</button>
+    <button class="chip hidden xl:inline-flex" :title="`임베딩: ${system.embeddingSource} · ${system.embeddingModel}`" @click="goStatus()">{{ system.embeddingLabel }}</button>
+    <button class="chip hidden 2xl:inline-flex" title="LLM 모델 (RAG · AWR)" @click="goStatus()">{{ system.llmModel }}</button>
 
     <div
       v-if="hovered"
@@ -52,7 +52,7 @@ function goStatus() {
           <dt style="color: var(--text-muted);">LLM</dt><dd>{{ system.llmModel }}</dd>
         </dl>
         <div class="mt-1.5 pt-1.5 text-[10px]" style="color: var(--text-muted); border-top: 1px solid var(--border-default);">
-          /api/health · 30초마다 갱신 · 클릭하면 매뉴얼 › 현재 상태
+          /api/health · 30초마다 갱신 · DB 칩을 클릭하면 시연 전 점검
         </div>
       </template>
       <div v-else-if="system.lastError" style="color: var(--accent-negative);">{{ system.lastError }}</div>

@@ -22,6 +22,7 @@ from app.routers import perf as perf_router
 from app.routers import pgx as pgx_router
 from app.routers import productivity as productivity_router
 from app.routers import rdf as rdf_router
+from app.routers import selfcheck as selfcheck_router
 from app.routers import vector as vector_router
 from app.routes import router as api_router
 from app.scheduler import init_scheduler, shutdown_scheduler
@@ -79,6 +80,7 @@ app.include_router(nl2sql_router.router)
 app.include_router(vector_router.router)
 app.include_router(agent_router.router)   # ⑦ Select AI Agent (Phase 4, 2026-09-30)
 app.include_router(live_router.router)    # ⑦ 라이브 데모 — 데모 목록 (2026-12-17)
+app.include_router(selfcheck_router.router)   # 시연 전 점검 /api/selfcheck (2026-12-25)
 
 
 _background: set[asyncio.Task] = set()   # 실행 중인 백그라운드 태스크 — 참조를 쥐고 있어야 도중에 수거되지 않는다
