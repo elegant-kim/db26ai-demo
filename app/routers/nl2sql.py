@@ -7,8 +7,9 @@ import time
 
 from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app import synth
 from app.accuracy import BUSY_MESSAGE, SCENARIO_LOCK, run_scenario
 from app.ai_log import VALID_FEEDBACK, VALID_STATUS, get_query_log, list_query_log, query_log_summary
 from app.compare_profiles import MAX_PROFILES, compare_profiles
@@ -121,6 +122,14 @@ class NlEvalRequest(BaseModel):
     items: list[dict]              # [{question, sql}]
     profiles: list[str]
     repeats: int = 3
+
+
+class NlSynthRequest(BaseModel):
+    profile_name: str
+    rows_parent: int = Field(5, ge=1, le=synth.MAX_PARENT_ROWS)
+    rows_child: int = Field(12, ge=1, le=synth.MAX_CHILD_ROWS)
+    user_prompt: str = Field(synth.DEFAULT_PROMPT, max_length=synth.MAX_PROMPT)
+    test: bool = False             # 통합 테스트 전용 한 벌(PYTEST_SYN_*)
 
 
 class ProfileCreateRequest(BaseModel):
@@ -770,3 +779,30 @@ async def nl2sql_eval_run(req: NlEvalRequest):
             return await run_eval(req.items, profiles, req.repeats, emit)
 
     return stream(run, label="nl2sql-eval")
+
+
+@router.get("/nl2sql/synth/meta")
+async def nl2sql_synth_meta():
+    """합성 데이터 — 행 수 한도 · 만들 테이블의 DDL 과 COMMENT · 기본 지시문 · 실행 중 여부."""
+    return {"success": True, "busy": synth.busy(), "default_prompt": synth.DEFAULT_PROMPT, "ddl": synth.ddl_statements(),
+            "limits": {"rows": {"parent": synth.MAX_PARENT_ROWS, "child": synth.MAX_CHILD_ROWS}, "prompt": synth.MAX_PROMPT}}
+
+
+@router.post("/nl2sql/synth/run")
+async def nl2sql_synth_run(req: NlSynthRequest):
+    """합성 데이터 생성 — SSE(step · done · error). 데모 테이블 둘을 만들어 GENERATE_SYNTHETIC_DATA 로 채우고 조회 · 확인한 뒤 삭제한다. 실행 중이면 409"""
+    pool = await get_pool()
+    if pool is None:
+        return _db_or_503()
+    if synth.busy():
+        return JSONResponse(status_code=409, content={"success": False, "error": synth.BUSY_MESSAGE})
+    try:
+        names = [p["profile_name"] for p in await list_profiles(pool)]
+    except Exception as e:
+        logger.warning("합성 데이터: 프로필 목록 조회 실패: %s", redact(str(e)))
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+    if req.profile_name not in names:
+        return JSONResponse(status_code=400, content={"success": False, "error": f"프로필 목록에 없는 이름입니다: {req.profile_name[:128]!r}"})
+    prefix = synth.TEST_PREFIX if req.test else synth.PREFIX
+    return stream(lambda emit: synth.run_synth(emit, req.profile_name, req.rows_parent, req.rows_child, req.user_prompt, prefix),
+                  label="synth", cancel_on_disconnect=False)
