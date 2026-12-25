@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **168개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **172개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -29,7 +29,8 @@
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `GET` | `/api/health` | — | DB 연결·스키마·버전·프로필 수·문서/청크/임베딩 수·ONNX 모델·벡터 인덱스 상태를 한 번에 반환한다. | `app/routes.py:23` |
-| `GET` | `/api/llm/providers` | — | 사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다. | `app/routes.py:123` |
+| `GET` | `/api/llm/providers` | — | 사용 가능한 LLM 제공자 목록 반환 (기본 제공자 포함) — oci 의 model 은 DB chat 프로필에서 읽는다. | `app/routes.py:124` |
+| `GET` | `/api/selfcheck` | — | 시연 전 점검(읽기 전용) — checked_at · elapsed_ms · summary(ok · warn · fail · skip) · groups[items] · deep=1 이면 LLM · 임베딩 호출 포함. | `app/routers/selfcheck.py:10` |
 
 ## ① NL2SQL (Select AI)
 
@@ -132,15 +133,18 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/pgx/compare` | PgxCompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 — 응답은 /api/env/pgq/compare 와 같은 평면 모양(sql_* · pgq_* + 양쪽 실행계획). 예제가 없으면 400 | `app/routers/pgx.py:132` |
-| `POST` | `/api/pgx/drop` | PgxSetRequest | 예제 세트 삭제 — 그 세트의 그래프와 테이블만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message} | `app/routers/pgx.py:90` |
-| `POST` | `/api/pgx/expand` | PgxNodeRequest | 노드 하나의 이웃 한 단계 — node · nodes[] · edges[] · neighbors[{direction, edge, edge_kind, edge_label, id, label, kind}] · sql_executed · binds · elapsed_ms | `app/routers/pgx.py:105` |
-| `GET` | `/api/pgx/graph` | — | 세트 전체 — nodes[{id, label, kind, props}] · edges[{id, s, t, kind, props}] · kinds · sql(읽는 데 쓴 SQL/PGQ) · elapsed_ms · truncated. 예제가 없으면 400 | `app/routers/pgx.py:99` |
-| `GET` | `/api/pgx/meta` | — | 예제 세트 전부의 상태 — sets[{id, label, desc, hidden, graph_name, exists, reason, counts{nodes, edges, by_label}, seed, tables[], kinds{nodes[], edges[]}, queries(수), ddl, statements[{key, label, note, sql}]}] · busy | `app/routers/pgx.py:75` |
-| `GET` | `/api/pgx/queries` | — | 대표 질의 목록 — queries[{index, key, title, question, what, expect, hops, pgq, sql}]. 예제가 없어도 문장은 준다 | `app/routers/pgx.py:111` |
-| `GET` | `/api/pgx/recent-queries` | — | V$SQL 최근 10건 — 그 세트의 그래프를 읽은 문장. {columns, data, row_count, sql_executed} | `app/routers/pgx.py:120` |
-| `POST` | `/api/pgx/run` | PgxRunRequest | 대표 질의 하나를 SQL/PGQ 로 실행 — columns · rows[{열: 값}] · row_count · expect · elapsed_ms · sql_executed · highlight{nodes[id], edges[id]}. 예제가 없으면 400 | `app/routers/pgx.py:126` |
-| `POST` | `/api/pgx/setup` | PgxSetRequest | 예제 세트 생성 — SSE(step · done · error). 있으면 삭제하고 테이블 → 데이터 → 그래프 정의. 화면이 끊겨도 끝까지 돈다. 실행 중이면 409, 모르는 세트는 400 | `app/routers/pgx.py:81` |
+| `POST` | `/api/pgx/ask` | PgxAskRequest | 자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 AI_QUERY_LOG(source=PGX) | `app/routers/pgx.py:173` |
+| `GET` | `/api/pgx/ask/meta` | — | 질문 — 질문용 프로필 유무 · 모델 · 덧붙이는 안내문 · 예시 질문(정답 건수와 함께). {set, profiles[{mode, name, exists, status}], ready, graph{name, exists}, base_profile, model, hints{pgq}, examples[{mode, key, q, expect}], max_rows} | `app/routers/pgx.py:161` |
+| `POST` | `/api/pgx/ask/setup` | PgxAskSetupRequest | 질문용 Select AI 프로필 GX_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400 | `app/routers/pgx.py:167` |
+| `POST` | `/api/pgx/compare` | PgxCompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 — 응답은 /api/env/pgq/compare 와 같은 평면 모양(sql_* · pgq_* + 양쪽 실행계획). 예제가 없으면 400 | `app/routers/pgx.py:155` |
+| `POST` | `/api/pgx/drop` | PgxSetRequest | 예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message} | `app/routers/pgx.py:104` |
+| `POST` | `/api/pgx/expand` | PgxNodeRequest | 노드 하나의 이웃 한 단계 — node · nodes[] · edges[] · neighbors[{direction, edge, edge_kind, edge_label, id, label, kind}] · sql_executed · binds · elapsed_ms | `app/routers/pgx.py:128` |
+| `GET` | `/api/pgx/graph` | — | 세트 전체 — nodes[{id, label, kind, props}] · edges[{id, s, t, kind, props}] · kinds · sql(읽는 데 쓴 SQL/PGQ) · elapsed_ms · truncated. 예제가 없으면 400 | `app/routers/pgx.py:122` |
+| `GET` | `/api/pgx/meta` | — | 예제 세트 전부의 상태 — sets[{id, label, desc, hidden, graph_name, exists, reason, counts{nodes, edges, by_label}, seed, tables[], kinds{nodes[], edges[]}, queries(수), ddl, statements[{key, label, note, sql}]}] · busy | `app/routers/pgx.py:89` |
+| `GET` | `/api/pgx/queries` | — | 대표 질의 목록 — queries[{index, key, title, question, what, expect, hops, pgq, sql}]. 예제가 없어도 문장은 준다 | `app/routers/pgx.py:134` |
+| `GET` | `/api/pgx/recent-queries` | — | V$SQL 최근 10건 — 그 세트의 그래프를 읽은 문장. {columns, data, row_count, sql_executed} | `app/routers/pgx.py:143` |
+| `POST` | `/api/pgx/run` | PgxRunRequest | 대표 질의 하나를 SQL/PGQ 로 실행 — columns · rows[{열: 값}] · row_count · expect · elapsed_ms · sql_executed · highlight{nodes[id], edges[id]}. 예제가 없으면 400 | `app/routers/pgx.py:149` |
+| `POST` | `/api/pgx/setup` | PgxSetRequest | 예제 세트 생성 — SSE(step · done · error). 있으면 삭제하고 테이블 → 데이터 → 그래프 정의. 화면이 끊겨도 끝까지 돈다. 실행 중이면 409, 모르는 세트는 400 | `app/routers/pgx.py:95` |
 
 ## ③ Graph › RDF — 기본 예제 · 그래프 · 트리플 · 추론 · SPARQL
 
@@ -254,10 +258,10 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `GET` | `/api/guide/docs` | — | 앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서). 항목마다 file = 파일 번호(문서 속 05_….md 링크를 key 로). | `app/routes.py:162` |
-| `GET` | `/api/guide/docs/{key}` | — | 단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만). images = 문서가 쓰는 그림(img/…)마다 [너비, 높이]. | `app/routes.py:172` |
-| `GET` | `/api/guide/features` | — | 기능 지도 — 7탭 전 기능 카탈로그 (정본: app/feature_registry.py). | `app/routes.py:186` |
-| `GET` | `/api/guide/slides` | — | 장표 카탈로그 — 덱 목록(이미지/PDF 모드 · 꼬리표→쪽) + 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼 것. 정본: docs/slides/ · app/slides.py. | `app/routes.py:197` |
+| `GET` | `/api/guide/docs` | — | 앱에서 열람 가능한 문서 목록을 반환한다 (가이드 + 현황 문서). 항목마다 file = 파일 번호(문서 속 05_….md 링크를 key 로). | `app/routes.py:163` |
+| `GET` | `/api/guide/docs/{key}` | — | 단일 문서의 마크다운 원문을 반환한다 (화이트리스트 key 만). images = 문서가 쓰는 그림(img/…)마다 [너비, 높이]. | `app/routes.py:173` |
+| `GET` | `/api/guide/features` | — | 기능 지도 — 7탭 전 기능 카탈로그 (정본: app/feature_registry.py). | `app/routes.py:187` |
+| `GET` | `/api/guide/slides` | — | 장표 카탈로그 — 덱 목록(이미지/PDF 모드 · 꼬리표→쪽) + 기능 레지스트리 `slides` 앵커를 (deck, page) 로 푼 것. 정본: docs/slides/ · app/slides.py. | `app/routes.py:198` |
 
 ## 기타
 
@@ -543,6 +547,23 @@
     mask: bool | None = None
     include_system: bool = False
     include_compartment: bool = False
+```
+
+### `PgxAskRequest`
+
+```python
+    set: str = 'social'
+    question: str = ''
+    use_hint: bool = True
+    test: bool = False
+```
+
+### `PgxAskSetupRequest`
+
+```python
+    set: str = 'social'
+    recreate: bool = False
+    test: bool = False
 ```
 
 ### `PgxCompareRequest`
