@@ -15,6 +15,8 @@ from app.compare_profiles import MAX_PROFILES, compare_profiles
 from app.database import get_pool
 from app.feedback import FEEDBACK_TYPES, delete_feedback, feedback_status, list_feedback, submit_feedback
 from app.fewshot import TEMPLATE_CSV, parse_file, purge_profile_feedback, register_rows, validate_rows
+from app.nl2sql_eval import BUSY_MESSAGE as EVAL_BUSY
+from app.nl2sql_eval import EVAL_LOCK, SAMPLE_SET, check_request, limits, run_eval
 from app.presets import create_preset, delete_preset, list_presets, update_preset
 from app.presets import validate as validate_preset
 from app.profiles import (
@@ -113,6 +115,12 @@ class ScenarioRequest(BaseModel):
 class CompareRequest(BaseModel):
     question: str
     profiles: list[str]
+
+
+class NlEvalRequest(BaseModel):
+    items: list[dict]              # [{question, sql}]
+    profiles: list[str]
+    repeats: int = 3
 
 
 class ProfileCreateRequest(BaseModel):
@@ -726,3 +734,39 @@ async def profile_drop(profile_name: str):
     except Exception as e:
         return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
 
+
+# ── 정확도 측정 — 정본 app/nl2sql_eval.py ──
+
+@router.get("/nl2sql/eval/meta")
+async def nl2sql_eval_meta():
+    """정확도 측정의 한도 · 표본 세트 · 템플릿 주소."""
+    return {"success": True, "limits": limits(), "sample": SAMPLE_SET, "template_url": "/api/nl2sql/fewshot/template"}
+
+
+@router.post("/nl2sql/eval/run")
+async def nl2sql_eval_run(req: NlEvalRequest):
+    """정확도 측정 — SSE(event: start · step · done · error). 한 번에 하나(실행 중 409), 화면이 끊기면 남은 호출을 하지 않는다."""
+    profiles = list(dict.fromkeys(p for p in req.profiles if p))
+    why = check_request(req.items, profiles, req.repeats)
+    if why:
+        return JSONResponse(status_code=400, content={"success": False, "error": why})
+    pool = await get_pool()
+    if pool is None:
+        return _db_or_503()
+    if EVAL_LOCK.locked():
+        return JSONResponse(status_code=409, content={"success": False, "error": EVAL_BUSY})
+    try:
+        known = {p["profile_name"] for p in await list_profiles(pool)}
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+    unknown = [p for p in profiles if p not in known]
+    if unknown:
+        return JSONResponse(status_code=400, content={"success": False, "error": f"없는 프로필입니다: {', '.join(unknown)}"})
+
+    async def run(emit):
+        if EVAL_LOCK.locked():
+            raise RuntimeError(EVAL_BUSY)
+        async with EVAL_LOCK:
+            return await run_eval(req.items, profiles, req.repeats, emit)
+
+    return stream(run, label="nl2sql-eval")

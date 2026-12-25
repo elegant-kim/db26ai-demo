@@ -1783,3 +1783,16 @@ class TestSelfcheck:
         assert sum(d["summary"].values()) == len(items)
         assert next(i for i in items if i["id"] == "common.db")["status"] == "ok"
         assert all(i["status"] in ("ok", "warn", "fail", "skip") and i["value"] for i in items)
+
+
+class TestNl2sqlEval:
+    """정확도 측정 — 읽기와 거부만. LLM 을 부르는 호출은 넣지 않는다."""
+
+    def test_meta(self, client):
+        d = client.get("/api/nl2sql/eval/meta").json()
+        assert d["limits"]["calls"] == 300 and len(d["sample"]) >= 6
+
+    def test_빈_세트와_한도_초과는_400(self, client):
+        assert client.post("/api/nl2sql/eval/run", json={"items": [], "profiles": ["X"]}).status_code == 400
+        items = [{"question": "q", "sql": "SELECT 1 FROM dual"}] * 50
+        assert client.post("/api/nl2sql/eval/run", json={"items": items, "profiles": ["A", "B"], "repeats": 4}).status_code == 400
