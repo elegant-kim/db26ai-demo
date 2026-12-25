@@ -1,12 +1,14 @@
-"""정확도 측정용 Select AI 프로필 여섯(EVAL_SH_{GPT,LLAMA}_{BASE,ANNO,FEW})과 FEW 둘의 Few-shot.
+"""정확도 측정용 Select AI 프로필(EVAL_SH_*)과 FEW 의 Few-shot, SEM 의 Semantic Context 객체.
 
     ./venv/bin/python scripts/seed_eval_profiles.py              # 없는 것만 만들고, 빠진 Few-shot 만 등록한다
-    ./venv/bin/python scripts/seed_eval_profiles.py --recreate   # 여섯을 삭제하고 다시 만든다
-    ./venv/bin/python scripts/seed_eval_profiles.py --drop       # 여섯과 그 Few-shot 을 삭제한다
+    ./venv/bin/python scripts/seed_eval_profiles.py --recreate   # 삭제하고 다시 만든다
+    ./venv/bin/python scripts/seed_eval_profiles.py --drop       # 프로필 · Few-shot · Semantic source · 함수를 삭제한다
 
-속성은 기준 프로필(모델마다 OCI_SH_GPTOSS · OCI_SH_PROFILE)에서 그대로 복사하고 annotations 와 comments 만 바꾼다 —
-크리덴셜 · 리전 · 구획 · 스키마 이름은 코드에 적지 않는다. comments 는 셋 다 false 다(SH 에는 컬럼 COMMENT 가 없다 — Annotation 의 효과만 보이게).
-Few-shot 은 `feedback_type => 'negative'` + `response => 예시 SQL` 로 등록한다. 앱의 일괄 등록(app/fewshot.register_rows)이 쓰는 positive 는
+프로필 목록의 정본은 app/nl2sql_eval.py(eval_profiles) — BASE · ANNO · FEW · SEM(모델 둘)과 CASE · NOCONS · AUTO(gpt-oss-120b).
+속성은 기준 프로필(OCI_SH_GPTOSS · OCI_SH_PROFILE)에서 복사하고 model · annotations · comments 와 설정의 속성만 바꾼다 —
+크리덴셜 · 리전 · 구획 · 스키마 이름은 코드에 적지 않는다. comments 는 모두 false(Annotation 의 효과만 보이게).
+Semantic Context 는 custom source 다: 함수 EVAL_SH_GLOSSARY(업무 용어집, scope global)와 source EVAL_SH_GLOSSARY_SRC.
+Few-shot 은 `feedback_type => 'negative'` + `response => 예시 SQL` 로 등록한다. positive 는
 response 를 버리고 LLM 이 그때 만든 SQL 을 저장해(2026-12-25 이 DB 실측 — 16건 모두, 틀린 문장 포함) 정해 둔 예시가 들어가지 않는다.
 등록한 뒤 저장된 SQL 을 예시와 대조하고, 다르면 종료 코드 1. 질문마다 SELECT AI 1회(LLM). 다른 프로필은 건드리지 않는다.
 """
@@ -24,7 +26,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.database import connect_standalone  # noqa: E402
 from app.feedback import _ensure_mapped, statement_for  # noqa: E402
 from app.fewshot import purge_profile_feedback  # noqa: E402
-from app.nl2sql_eval import EVAL_MODELS, EVAL_VARIANTS, FEWSHOT_EXAMPLES, eval_profile_name, profile_settings  # noqa: E402
+from app.nl2sql_eval import (  # noqa: E402
+    EVAL_MODEL_NAMES,
+    EVAL_MODELS,
+    EVAL_VARIANTS,
+    FEWSHOT_EXAMPLES,
+    GLOSSARY,
+    SEM_FUNCTION,
+    SEM_SOURCE,
+    eval_profiles,
+    profile_settings,
+)
 
 
 class OnePool:
@@ -59,13 +71,51 @@ async def base_attributes(conn, base: str) -> dict:
 
 
 async def drop(conn, pool, name: str) -> None:
-    index = f"{name}_FEEDBACK_VECINDEX"
-    if await _rows(conn, "SELECT 1 FROM user_cloud_vector_indexes WHERE index_name = :n", {"n": index}):
-        removed = await purge_profile_feedback(pool, name)
+    for suffix in ("FEEDBACK_VECINDEX", "OBJECT_LIST_VECINDEX"):
+        index = f"{name}_{suffix}"
+        if not await _rows(conn, "SELECT 1 FROM user_cloud_vector_indexes WHERE index_name = :n", {"n": index}):
+            continue
+        if suffix == "FEEDBACK_VECINDEX":
+            removed = await purge_profile_feedback(pool, name)
+            print(f"  Few-shot 삭제: {name} ({removed['removed_oracle']}건)")
         await _call(conn, "BEGIN DBMS_CLOUD_AI.DROP_VECTOR_INDEX(index_name => :n, include_data => TRUE, force => TRUE); END;", {"n": index})
-        print(f"  Few-shot 삭제: {name} ({removed['removed_oracle']}건)")
+        print(f"  벡터 인덱스 삭제: {index}")
     await _call(conn, "BEGIN DBMS_CLOUD_AI.DROP_PROFILE(profile_name => :p, force => TRUE); END;", {"p": name})
     print(f"  프로필 삭제: {name}")
+
+
+def glossary_function() -> str:
+    """업무 용어집을 그대로 돌려주는 global callback."""
+    text = json.dumps(GLOSSARY, ensure_ascii=False)
+    if "]'" in text:
+        raise SystemExit("용어집에 인용 끝 표시가 들어 있습니다.")
+    return f"""CREATE OR REPLACE FUNCTION {SEM_FUNCTION}(p_request IN CLOB) RETURN CLOB IS
+BEGIN
+  RETURN TO_CLOB(q'[{text}]');
+END;"""
+
+
+async def create_source(conn) -> None:
+    with conn.cursor() as cur:
+        await cur.execute(glossary_function())
+    errors = await _rows(conn, "SELECT text FROM user_errors WHERE name = :n", {"n": SEM_FUNCTION})
+    if errors:
+        raise SystemExit(f"용어집 함수 컴파일 실패: {errors[0][0]}")
+    if await _rows(conn, "SELECT 1 FROM user_ai_semantic_sources WHERE source_name = :n", {"n": SEM_SOURCE}):
+        return
+    await _call(conn, "BEGIN DBMS_AI_SEM.CREATE_SEMANTIC_SOURCE(source_name => :n, type => 'custom', attributes => :a); END;",
+                {"n": SEM_SOURCE, "a": json.dumps({"scope": "global", "global_callback_func": SEM_FUNCTION})})
+    print(f"  Semantic source 생성: {SEM_SOURCE} (함수 {SEM_FUNCTION})")
+
+
+async def drop_source(conn) -> None:
+    if await _rows(conn, "SELECT 1 FROM user_ai_semantic_sources WHERE source_name = :n", {"n": SEM_SOURCE}):
+        await _call(conn, "BEGIN DBMS_AI_SEM.DROP_SEMANTIC_SOURCE(source_name => :n, force => TRUE); END;", {"n": SEM_SOURCE})
+        print(f"  Semantic source 삭제: {SEM_SOURCE}")
+    if await _rows(conn, "SELECT 1 FROM user_objects WHERE object_type = 'FUNCTION' AND object_name = :n", {"n": SEM_FUNCTION}):
+        with conn.cursor() as cur:
+            await cur.execute(f"DROP FUNCTION {SEM_FUNCTION}")
+        print(f"  함수 삭제: {SEM_FUNCTION}")
 
 
 async def stored(conn, name: str) -> dict[str, str]:
@@ -115,29 +165,33 @@ async def main(args) -> int:
     failed = 0
     try:
         have = {r[0] for r in await _rows(conn, "SELECT profile_name FROM user_cloud_ai_profiles")}
-        names = []
-        for model_key, base in EVAL_MODELS.items():
-            attrs = None
-            for variant, (annotations, fewshot) in EVAL_VARIANTS.items():
-                name = eval_profile_name(model_key, variant)
-                if name in have and (args.drop or args.recreate):
-                    await drop(conn, pool, name)
-                    have.discard(name)
-                if args.drop:
-                    continue
-                names.append(name)
-                if name not in have:
-                    attrs = attrs or await base_attributes(conn, base)
-                    new = {**attrs, "annotations": "true" if annotations else "false", "comments": "false"}
-                    await _call(conn, "BEGIN DBMS_CLOUD_AI.CREATE_PROFILE(profile_name => :p, attributes => :a); END;",
-                                {"p": name, "a": json.dumps(new, ensure_ascii=False)})
-                    print(f"  프로필 생성: {name} (기준 {base} · annotations={new['annotations']} · comments=false)")
-                if fewshot:
-                    wrong = await register(conn, name)
-                    failed += wrong
-                    print(f"  {name}: 예시 {len(FEWSHOT_EXAMPLES)}건 중 저장 내용이 다른 것 {wrong}건")
+        names, bases = [], {}
+        if not args.drop:
+            await create_source(conn)
+        for name, model_key, variant in eval_profiles():
+            cfg, base = EVAL_VARIANTS[variant], EVAL_MODELS[model_key]
+            if name in have and (args.drop or args.recreate):
+                await drop(conn, pool, name)
+                have.discard(name)
+            if args.drop:
+                continue
+            names.append(name)
+            if name not in have:
+                if base not in bases:
+                    bases[base] = await base_attributes(conn, base)
+                new = {**bases[base], "model": EVAL_MODEL_NAMES[model_key], "annotations": "true" if cfg["annotations"] else "false",
+                       "comments": "false", **cfg.get("attrs", {})}
+                await _call(conn, "BEGIN DBMS_CLOUD_AI.CREATE_PROFILE(profile_name => :p, attributes => :a); END;",
+                            {"p": name, "a": json.dumps(new, ensure_ascii=False)})
+                print(f"  프로필 생성: {name} (기준 {base} · annotations={new['annotations']} · 속성 {cfg.get('attrs', {})})")
+            if cfg.get("fewshot"):
+                wrong = await register(conn, name)
+                failed += wrong
+                print(f"  {name}: 예시 {len(FEWSHOT_EXAMPLES)}건 중 저장 내용이 다른 것 {wrong}건")
+        if args.drop:
+            await drop_source(conn)
         for s in await profile_settings(pool, names):
-            print(f"{s['name']}: {s['model']} · annotations={s['annotations']} · comments={s['comments']} · Few-shot {s['fewshot']}건")
+            print(f"{s['name']}: {s['model']} · annotations={s['annotations']} · comments={s['comments']} · Few-shot {s['fewshot']}건 · {', '.join(s['extra']) or '-'}")
     finally:
         await conn.close()
     return 1 if failed else 0
@@ -145,6 +199,6 @@ async def main(args) -> int:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--recreate", action="store_true", help="여섯을 삭제하고 다시 만든다")
-    ap.add_argument("--drop", action="store_true", help="여섯과 그 Few-shot 을 삭제한다")
+    ap.add_argument("--recreate", action="store_true", help="삭제하고 다시 만든다")
+    ap.add_argument("--drop", action="store_true", help="프로필 · Few-shot · Semantic source 를 삭제한다")
     sys.exit(asyncio.run(main(ap.parse_args())))

@@ -145,16 +145,30 @@ class TestRun:
 
 
 class TestProfiles:
-    def test_측정용_프로필은_모델_둘과_설정_셋(self):
-        names = [ev.eval_profile_name(m, v) for m in ev.EVAL_MODELS for v in ev.EVAL_VARIANTS]
-        assert len(set(names)) == 6 and all(n.startswith("EVAL_SH_") for n in names)
-        assert ev.EVAL_VARIANTS == {"BASE": (False, False), "ANNO": (True, False), "FEW": (True, True)}
+    def test_측정용_프로필은_ANNO_에서_하나씩만_다르다(self):
+        names = [n for n, _, _ in ev.eval_profiles()]
+        assert len(names) == len(set(names)) == 11 and all(n.startswith("EVAL_SH_") for n in names)
+        assert {v for _, m, v in ev.eval_profiles() if m == "LLAMA"} == {"BASE", "ANNO", "FEW", "SEM"}
+        for v in ("SEM", "CASE", "NOCONS", "AUTO"):
+            cfg = ev.EVAL_VARIANTS[v]
+            assert cfg["annotations"] and not cfg.get("fewshot") and len(cfg["attrs"]) == 1
 
     def test_설정_값(self):
-        d = ev.describe_profile("EVAL_SH_GPT_FEW", {"model": "m", "annotations": "true"}, 8)
-        assert d == {"name": "EVAL_SH_GPT_FEW", "model": "m", "annotations": True, "comments": False, "fewshot": 8, "eval": True}
+        d = ev.describe_profile("EVAL_SH_GPT_FEW", {"model": "m", "annotations": "true", "constraints": "true"}, 8)
+        assert d == {"name": "EVAL_SH_GPT_FEW", "model": "m", "annotations": True, "comments": False, "fewshot": 8, "extra": [], "eval": True}
         d = ev.describe_profile("OCI_SH_PROFILE", {}, None)
-        assert d["annotations"] is False and d["fewshot"] is None and d["eval"] is False
+        assert d["annotations"] is False and d["fewshot"] is None and d["eval"] is False and d["extra"] == []
+
+    def test_다른_속성은_값으로_적는다(self):
+        attrs = {"constraints": "true", "semantic_source": '["EVAL_SH_GLOSSARY_SRC"]'}
+        assert ev.extra_settings("EVAL_SH_GPT_SEM", attrs) == ["Semantic Context EVAL_SH_GLOSSARY_SRC"]
+        assert ev.extra_settings("EVAL_SH_GPT_NOCONS", {"constraints": "false"}) == ["constraints false"]
+        assert ev.extra_settings("EVAL_SH_GPT_CASE", {"constraints": "true", "case_sensitive_values": "true"}) == ["case_sensitive_values true"]
+        assert ev.extra_settings("EVAL_SH_GPT_AUTO", {"constraints": "true", "object_list_mode": "automated"}) == ["object_list_mode automated"]
+
+    def test_용어집에_세트의_질문과_정답_SQL_이_그대로_들어_있지_않다(self):
+        text = " ".join(g["term"] + " " + g["definition"] for g in ev.GLOSSARY)
+        assert not [x for x in ev.SAMPLE_SET if x["question"] in text or x["sql"] in text]
 
     def test_Few_shot_예시와_측정_세트는_겹치지_않는다(self):
         def key(s):
@@ -182,4 +196,4 @@ def test_meta_의_프로필_설정과_머리의_목록(client):
     meta = client.get("/api/nl2sql/eval/meta").json()
     listed = [p["profile_name"] for p in client.get("/api/profiles").json()["profiles"]]
     assert not [n for n in listed if n.startswith("EVAL_")]
-    assert all({"name", "model", "annotations", "comments", "fewshot", "eval"} == set(p) for p in meta["profiles"])
+    assert all({"name", "model", "annotations", "comments", "fewshot", "extra", "eval"} == set(p) for p in meta["profiles"])

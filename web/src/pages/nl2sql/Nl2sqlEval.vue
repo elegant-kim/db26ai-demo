@@ -30,13 +30,16 @@ watch(() => s.profile, (p) => { if (p && !e.profiles.length && !e.running) e.pro
 
 function onFile(ev: Event) { const f = (ev.target as HTMLInputElement).files?.[0]; if (f) void e.load(f); (ev.target as HTMLInputElement).value = '' }
 function onDrop(ev: DragEvent) { const f = ev.dataTransfer?.files?.[0]; if (f && !e.running) void e.load(f) }
-// 측정용 프로필의 차례 — 모델마다 BASE → ANNO → FEW(이름의 끝 낱말)
-const STAGES = ['BASE', 'ANNO', 'FEW']
-const stage = (name: string) => { const k = STAGES.indexOf(name.split('_').pop() ?? ''); return (k < 0 ? STAGES.length : k) + (name.includes('LLAMA') ? 10 : 0) }
-// 측정용(EVAL_*) 묶음을 위에. 설정을 읽지 못하면 머리의 프로필 목록을 이름만 보인다
+// 측정용 프로필의 차례 — 이름의 끝 낱말
+const STAGES = ['BASE', 'ANNO', 'FEW', 'SEM', 'CASE', 'NOCONS', 'AUTO']
+const stage = (name: string) => { const k = STAGES.indexOf(name.split('_').pop() ?? ''); return k < 0 ? STAGES.length : k }
+// 측정용(EVAL_*)은 모델마다 한 줄씩 위에. 설정을 읽지 못하면 머리의 프로필 목록을 이름만 보인다
 const groups = computed(() => {
   const all = e.options ?? s.profileOptions.map((o) => ({ name: o.value, model: '', annotations: false, comments: false, fewshot: null, eval: false }))
-  return [{ label: '측정용', rows: all.filter((p) => p.eval).sort((a, b) => stage(a.name) - stage(b.name) || a.name.localeCompare(b.name)) }, { label: '그 외', rows: all.filter((p) => !p.eval) }].filter((g) => g.rows.length)
+  const measured = all.filter((p) => p.eval).sort((a, b) => stage(a.name) - stage(b.name) || a.name.localeCompare(b.name))
+  const byModel = [...new Set(measured.map((p) => p.model))].sort((a, b) => b.localeCompare(a))
+    .map((model) => ({ label: `측정용 · ${model || '—'}`, rows: measured.filter((p) => p.model === model) }))
+  return [...byModel, { label: '그 외', rows: all.filter((p) => !p.eval) }].filter((g) => g.rows.length)
 })
 
 const run = computed(() => e.run)

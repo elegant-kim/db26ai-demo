@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import statistics
 import time
 from collections.abc import Callable
@@ -43,10 +44,36 @@ BUSY_MESSAGE = "정확도 측정이 이미 실행 중입니다."
 # 중지한 측정에서 이미 나간 호출을 마저 받고 접속을 닫는 태스크 — 참조를 쥐고 있어야 도중에 수거되지 않는다
 _closing: set[asyncio.Task] = set()
 
-# 측정용 프로필(scripts/seed_eval_profiles.py 가 만든다) — 모델 둘 × 설정 셋. 다른 것은 annotations 와 Few-shot 뿐이다
+# 측정용 프로필(scripts/seed_eval_profiles.py 가 만든다). ANNO 를 기준으로 SEM 과 속성 셋은 하나씩만 다르다
 EVAL_PREFIX = "EVAL_SH_"
 EVAL_MODELS = {"GPT": "OCI_SH_GPTOSS", "LLAMA": "OCI_SH_PROFILE"}          # 이름 조각 → 속성을 복사할 기준 프로필
-EVAL_VARIANTS = {"BASE": (False, False), "ANNO": (True, False), "FEW": (True, True)}   # (annotations, Few-shot)
+EVAL_MODEL_NAMES = {"GPT": "openai.gpt-oss-120b", "LLAMA": "meta.llama-3.3-70b-instruct"}   # 기준 프로필의 모델이 바뀌어도 그대로 둔다
+
+# Select AI Semantic Context — custom source(PL/SQL 함수)가 업무 용어집을 돌려준다
+SEM_SOURCE = "EVAL_SH_GLOSSARY_SRC"
+SEM_FUNCTION = "EVAL_SH_GLOSSARY"
+GLOSSARY = [
+    {"term": "매출액", "definition": "매출액과 구매 금액은 sales.amount_sold 의 합계다. 판매 수량은 sales.quantity_sold 의 합계, 판매 건수는 sales 의 행 수다."},
+    {"term": "프로모션 적용 판매", "definition": "promotions.promo_category 가 'NO PROMOTION' 인 행은 프로모션 없음을 뜻한다. 프로모션 적용 매출 · 판매는 'NO PROMOTION' 을 제외한다."},
+    {"term": "직접 · 간접 채널", "definition": "판매 채널의 구분은 channels.channel_class 다. 직접 채널은 'Direct', 간접 채널은 'Indirect', 그 밖은 'Others' 다."},
+    {"term": "유효 고객", "definition": "customers.cust_valid 는 고객의 유효 상태 코드다. 'A' 는 유효, 'I' 는 비유효다."},
+    {"term": "성별", "definition": "customers.cust_gender 는 'M' 남성, 'F' 여성이다."},
+    {"term": "분기", "definition": "times.calendar_quarter_desc 는 'YYYY-0Q' 형식의 글이다(1~4분기 = 01~04)."},
+    {"term": "회계연도", "definition": "회계연도는 times.fiscal_year, 회계 분기는 times.fiscal_quarter_desc 다. 회계라고 하지 않은 연도는 times.calendar_year 다."},
+]
+
+# 설정 — annotations · Few-shot · ANNO 에서 더하거나 바꾸는 속성
+EVAL_VARIANTS = {
+    "BASE": {"annotations": False},
+    "ANNO": {"annotations": True},
+    "FEW": {"annotations": True, "fewshot": True},
+    "SEM": {"annotations": True, "attrs": {"semantic_source": [SEM_SOURCE]}},
+    "CASE": {"annotations": True, "attrs": {"case_sensitive_values": "true"}, "models": ("GPT",)},
+    "NOCONS": {"annotations": True, "attrs": {"constraints": "false"}, "models": ("GPT",)},
+    "AUTO": {"annotations": True, "attrs": {"object_list_mode": "automated"}, "models": ("GPT",)},
+}
+SETTING_ATTRS = ("model", "annotations", "comments", "semantic_source", "case_sensitive_values", "constraints",
+                 "enforce_object_list", "object_list_mode")
 
 # 표본 세트 — SH 스키마. 2026-12-25 이 DB 에서 실행해 확인했다(정답 행 수 1 · 4 · 4 · 5 · 19 · 3 · 4 · 1 · 3 · 1 · 1 · 1 · 1).
 # 열은 질문이 달라고 한 것만 둔다: 정답에 열이 많을수록 맞는 답이 「열이 모자라다」 로 틀린다.
@@ -118,24 +145,51 @@ def eval_profile_name(model_key: str, variant: str) -> str:
     return f"{EVAL_PREFIX}{model_key}_{variant}"
 
 
+def eval_profiles() -> list[tuple[str, str, str]]:
+    """만드는 측정용 프로필 — (이름, 모델 조각, 설정 조각)."""
+    return [(eval_profile_name(m, v), m, v) for m in EVAL_MODELS for v, cfg in EVAL_VARIANTS.items() if m in cfg.get("models", EVAL_MODELS)]
+
+
 def _flag(value) -> bool:
     return str(value or "").strip().lower() == "true"
+
+
+def _sources(value) -> str:
+    """semantic_source 속성(JSON 배열 글)의 이름들."""
+    return ", ".join(re.findall(r"[A-Za-z0-9_$#]+", str(value or "")))
+
+
+def extra_settings(name: str, attrs: dict) -> list[str]:
+    """모델 · Annotation · Few-shot 말고 그 프로필에서 다른 것. constraints 끔은 측정용에만 적는다(기준이 켬)."""
+    out = []
+    if _sources(attrs.get("semantic_source")):
+        out.append(f"Semantic Context {_sources(attrs.get('semantic_source'))}")
+    if _flag(attrs.get("case_sensitive_values")):
+        out.append("case_sensitive_values true")
+    if name.startswith("EVAL_") and attrs and not _flag(attrs.get("constraints")):
+        out.append("constraints false")
+    if _flag(attrs.get("enforce_object_list")):
+        out.append("enforce_object_list true")
+    if str(attrs.get("object_list_mode") or "").strip().lower() == "automated":
+        out.append("object_list_mode automated")
+    return out
 
 
 def describe_profile(name: str, attrs: dict, fewshot: int | None) -> dict:
     """화면에 보일 프로필의 설정 값."""
     return {"name": name, "model": str(attrs.get("model") or ""), "annotations": _flag(attrs.get("annotations")),
-            "comments": _flag(attrs.get("comments")), "fewshot": fewshot, "eval": name.startswith("EVAL_")}
+            "comments": _flag(attrs.get("comments")), "fewshot": fewshot, "extra": extra_settings(name, attrs),
+            "eval": name.startswith("EVAL_")}
 
 
 async def profile_settings(pool, names: list[str]) -> list[dict]:
-    """프로필마다 모델 · annotations · comments · Few-shot 건수. 건수는 그 프로필의 피드백 벡터 인덱스에서 센다(못 읽으면 None)."""
+    """프로필마다 모델 · annotations · comments · 다른 속성 · Few-shot 건수. 건수는 그 프로필의 피드백 벡터 인덱스에서 센다(못 읽으면 None)."""
     attrs: dict[str, dict] = {n: {} for n in names}
     counts: dict[str, int | None] = {}
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
             await cur.execute("SELECT profile_name, attribute_name, DBMS_LOB.SUBSTR(attribute_value, 1000, 1) FROM user_cloud_ai_profile_attributes "
-                              "WHERE attribute_name IN ('model', 'annotations', 'comments')")
+                              "WHERE attribute_name IN (" + ", ".join(f"'{a}'" for a in SETTING_ATTRS) + ")")
             for profile, key, value in await cur.fetchall():
                 if profile in attrs:
                     attrs[profile][key] = value
