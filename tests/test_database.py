@@ -79,3 +79,73 @@ async def test_워밍_중에는_커넥션을_기다리지_않고_닿는_것으�
         database.set_warming(False)
     assert await database.check_connection(timeout=0.05) is False      # 워밍이 끝나면 다시 실제로 확인한다
     database._ping_task.cancel()
+
+
+class _Refusing:
+    """접속을 바로 거부하는 풀 — 허용 목록 밖의 망에서 재시도가 끝난 뒤의 모양."""
+
+    busy, max = 0, 5
+
+    def __init__(self):
+        self.calls = 0
+
+    def acquire(self):
+        self.calls += 1
+        raise ConnectionError("DPY-6005: cannot connect to database")
+
+
+def _reset(monkeypatch, pool):
+    monkeypatch.setattr(database, "pool", pool)
+    monkeypatch.setattr(database, "_ping_task", None)
+    monkeypatch.setattr(database, "_ping_failed", False)
+    monkeypatch.setattr(database, "_ping_started", 0.0)
+
+
+async def test_아무도_확인하지_않았으면_풀을_그대로_준다(monkeypatch):
+    fake = _Hanging()
+    _reset(monkeypatch, fake)
+    assert database.unreachable() is False
+    assert await database.get_pool() is fake and fake.calls == 0     # get_pool 이 스스로 확인을 시작하지 않는다
+
+
+async def test_확인이_오류로_끝나면_풀을_주지_않고_돌아오면_다시_준다(monkeypatch):
+    bad = _Refusing()
+    _reset(monkeypatch, bad)
+    assert await database.check_connection() is False
+    assert database.unreachable() is True
+    assert await database.get_pool() is None          # 부르는 쪽의 「풀 없음 → 503」 이 바로 답한다
+    await asyncio.sleep(0)
+    assert bad.calls == 2                              # None 을 주면서 확인을 하나 더 시작했다(기다리지 않고)
+    await database._ping_task
+    good = _Ok()
+    monkeypatch.setattr(database, "pool", good)        # 망이 돌아왔다
+    assert await database.get_pool() is None           # 아직 성공한 확인이 없다 — 이 호출이 확인을 시작한다
+    await database._ping_task
+    assert database.unreachable() is False
+    assert await database.get_pool() is good
+
+
+async def test_확인이_오래_답이_없으면_닿지_않는_것으로_본다_커넥션이_다_쓰이는_중이면_아니다(monkeypatch):
+    fake = _Hanging()
+    fake.busy, fake.max = 0, 5
+    _reset(monkeypatch, fake)
+    monkeypatch.setattr(database, "SLOW_PING_S", 0.05)
+    assert await database.check_connection(timeout=0.01) is False
+    assert database.unreachable() is False             # 아직 기다릴 만한 시간이다
+    await asyncio.sleep(0.08)
+    assert database.unreachable() is True
+    assert await database.get_pool() is None and fake.calls == 1     # 도는 확인이 있으면 새로 시작하지 않는다
+    loop = asyncio.get_running_loop()
+    t0 = loop.time()
+    assert await database.check_connection() is False  # 닿지 않는 것을 아는 동안에는 8초를 다 기다리지 않는다
+    assert loop.time() - t0 < 3
+    fake.busy = 5                                      # 커넥션이 전부 쓰이는 중 — 확인이 차례를 기다릴 뿐이다
+    assert database.unreachable() is False
+    assert await database.get_pool() is fake
+    fake.busy = 0
+    database.set_warming(True)                         # 워밍 중에도 아니다
+    try:
+        assert database.unreachable() is False
+    finally:
+        database.set_warming(False)
+    database._ping_task.cancel()

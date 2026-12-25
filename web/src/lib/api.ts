@@ -12,8 +12,14 @@ export const api: AxiosInstance = axios.create({
 const RETRY_LIMIT = 5
 const RETRY_BASE_MS = 1500
 
+// 서버가 DB 에 닿지 않는다고 알려 온 동안의 503 은 일시적인 오류가 아니다 — 다시 보내도 같은 답이라 재시도 없이 바로 보인다
+// (2026-12-25: 닿지 않는 망에서 오류 상자가 재시도 20초 뒤에야 떴다). 값은 /api/health 를 읽는 스토어가 넣는다.
+let dbDown = false
+export function setDbDown(down: boolean): void { dbDown = down }
+
 function isTransient(err: any): boolean {
   const s = err?.response?.status
+  if (s === 503 && dbDown) return false
   return !err?.response || s === 500 || s === 502 || s === 503 || s === 504
 }
 function isRetriable(err: any): boolean {

@@ -32,8 +32,9 @@ async def health():
     onnx_models = []
     vector_index_status = None
 
+    pool = await get_pool() if connected else None
+    connected = pool is not None
     if connected:
-        pool = await get_pool()
         try:
             schema = await get_current_schema(pool)
         except Exception as e:

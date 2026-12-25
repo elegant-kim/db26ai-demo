@@ -68,10 +68,15 @@ const aclHostRows = computed<Rows>(() => ({
 
 <template>
   <div class="w-full flex flex-col gap-4">
-    <ErrorBox :message="s.lastError" mono />
+    <ErrorBox :message="s.lastError" mono>
+      <!-- 목록을 읽지 못한 것(DB 연결 없음 등)은 「프로필 없음」 이 아니다 — 다시 읽게 한다 (2026-12-25) -->
+      <button v-if="!s.profilesLoaded" type="button" class="underline" @click="s.init()">다시 조회</button>
+    </ErrorBox>
 
     <LoadingBlock v-if="s.envLoading && !s.env.profile" label="환경을 읽는 중…" hint="프로필 속성 · 크리덴셜 · 네트워크 ACL" />
-    <EmptyState v-else-if="!s.profile" :icon="Bot" title="AI 프로필이 없습니다" desc="DBMS_CLOUD_AI 프로필 0건" />
+    <EmptyState v-else-if="!s.profile && s.profilesLoaded" :icon="Bot" title="AI 프로필이 없습니다" desc="DBMS_CLOUD_AI 프로필 0건" />
+    <LoadingBlock v-else-if="!s.profile && !s.lastError" label="프로필 조회 중…" />
+    <template v-else-if="!s.profile" />
 
     <template v-else>
       <!-- 상태 스트립: 한 줄 요약. 아래 세 카드의 결론만 모아 놓는다 -->

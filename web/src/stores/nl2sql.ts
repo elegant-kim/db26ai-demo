@@ -264,6 +264,7 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
     const want = typeof preferred === 'string' ? preferred : ''
     if (!profilesLoaded.value && !inflight) {
       inflight = (async () => {
+        lastError.value = null   // 다시 조회 — 앞 시도의 오류(DB 연결 없음 등)를 남기지 않는다
         try {
           profiles.value = await getProfiles()
           profilesLoaded.value = true

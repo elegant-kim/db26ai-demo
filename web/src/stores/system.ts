@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { getEmbeddingConfig, getHealth, getProviders } from '@/lib/system'
-import { errorMessage } from '@/lib/api'
+import { errorMessage, setDbDown } from '@/lib/api'
 import type { EmbeddingConfig, Health, LlmProvider } from '@/lib/types/system'
 
 export interface ToastItem { id: number; message: string; type: 'info' | 'success' | 'error' | 'warn' }
@@ -32,6 +32,7 @@ export const useSystemStore = defineStore('system', () => {
         getEmbeddingConfig().catch(() => null),
       ])
       health.value = h
+      setDbDown(h?.database_connected === false)
       providers.value = p
       embedding.value = e
       lastError.value = null
