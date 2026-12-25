@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 삭제 확인 창의 「연결된 것」 — 라이브 데모가 연결한 내규(DI_DOC.vec_doc_id)와 파일 이름 패턴이 맞는 시연 카드. 내규 연결 · 확인 실패면 삭제 불가(사유 한 줄), 시연 카드만이면 알리기만 */
+/** 삭제 확인 창의 「연결된 것」 — 라이브 데모가 연결한 내규(DIA_DOC.vec_doc_id)와 파일 이름 패턴이 맞는 시연 카드. 내규 연결 · 확인 실패면 삭제 불가(사유 한 줄), 시연 카드만이면 알리기만 */
 import { computed } from 'vue'
 import { deleteBlockReason, linkSummary, type DocItem } from '@/lib/vector'
 

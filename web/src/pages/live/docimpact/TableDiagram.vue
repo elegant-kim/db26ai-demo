@@ -10,34 +10,34 @@ const emit = defineEmits<{ select: [name: string] }>()
 const W = 156
 const H = 50
 const NODES: { id: string; x: number; y: number }[] = [
-  { id: 'DI_REVISION', x: 95, y: 145 }, { id: 'DI_CHANGE', x: 95, y: 290 }, { id: 'DI_PROV', x: 95, y: 435 },
-  { id: 'DI_SPACE', x: 365, y: 38 }, { id: 'DI_DOC', x: 365, y: 145 }, { id: 'DI_CLAUSE', x: 365, y: 290 },
-  { id: 'DI_LINK', x: 295, y: 435 }, { id: 'DI_TERM', x: 475, y: 435 }, { id: 'DI_REQ', x: 655, y: 435 }, { id: 'DI_REQ_LINK', x: 655, y: 530 },
+  { id: 'DIA_REVISION', x: 95, y: 145 }, { id: 'DIA_CHANGE', x: 95, y: 290 }, { id: 'DIA_PROV', x: 95, y: 435 },
+  { id: 'DIA_SPACE', x: 365, y: 38 }, { id: 'DIA_DOC', x: 365, y: 145 }, { id: 'DIA_CLAUSE', x: 365, y: 290 },
+  { id: 'DIA_LINK', x: 295, y: 435 }, { id: 'DIA_TERM', x: 475, y: 435 }, { id: 'DIA_REQ', x: 655, y: 435 }, { id: 'DIA_REQ_LINK', x: 655, y: 530 },
   { id: 'VEC_DOC', x: 610, y: 38 }, { id: 'VEC_CHUNK', x: 825, y: 38 },
-  { id: 'DI_CLAUSE_TAG', x: 610, y: 290 }, { id: 'DI_ORG', x: 825, y: 145 }, { id: 'DI_TOPIC', x: 825, y: 290 }, { id: 'DI_SCOPE', x: 825, y: 435 },
+  { id: 'DIA_CLAUSE_TAG', x: 610, y: 290 }, { id: 'DIA_ORG', x: 825, y: 145 }, { id: 'DIA_TOPIC', x: 825, y: 290 }, { id: 'DIA_SCOPE', x: 825, y: 435 },
 ]
 /** 선 — col 은 참조하는 컬럼. 실제 키와 맞는지 tests 가 본다. soft = 외래키로 걸지 않은 참조 */
 interface Edge { from: string; to: string; col: string; d: string; x: number; y: number; at?: 'start' | 'middle' | 'end'; soft?: boolean }
 const EDGES: Edge[] = [
-  { from: 'DI_DOC', to: 'DI_SPACE', col: 'space_key', d: 'M365 120 L365 65', x: 372, y: 97, at: 'start' },
-  { from: 'DI_REVISION', to: 'DI_DOC', col: 'to_doc_id', d: 'M173 145 L285 145', x: 229, y: 137 },
-  { from: 'DI_CHANGE', to: 'DI_REVISION', col: 'revision_id', d: 'M95 265 L95 172', x: 102, y: 222, at: 'start' },
-  { from: 'DI_CHANGE', to: 'DI_PROV', col: 'prov_id', d: 'M95 315 L95 408', x: 102, y: 366, at: 'start' },
-  { from: 'DI_CHANGE', to: 'DI_CLAUSE', col: 'new_clause_id', d: 'M173 290 L285 290', x: 229, y: 282 },
-  { from: 'DI_CLAUSE', to: 'DI_DOC', col: 'doc_id', d: 'M365 265 L365 172', x: 372, y: 222, at: 'start' },
-  { from: 'DI_CLAUSE', to: 'DI_CLAUSE', col: 'parent_id', d: 'M320 265 C312 222 262 222 285 274', x: 262, y: 236, at: 'end' },
-  { from: 'DI_CLAUSE', to: 'DI_PROV', col: 'prov_id', d: 'M300 315 L160 408', x: 212, y: 352, at: 'end' },
-  { from: 'DI_LINK', to: 'DI_CLAUSE', col: 'src_clause_id', d: 'M302 410 L332 317', x: 298, y: 394, at: 'end' },
-  { from: 'DI_TERM', to: 'DI_CLAUSE', col: 'def_clause_id', d: 'M462 410 L392 317', x: 420, y: 368, at: 'end' },
-  { from: 'DI_REQ', to: 'DI_CLAUSE', col: 'clause_id', d: 'M620 410 L432 317', x: 566, y: 372, at: 'start' },
-  { from: 'DI_REQ_LINK', to: 'DI_REQ', col: 'to_req_id', d: 'M655 505 L655 462', x: 662, y: 488, at: 'start' },
-  { from: 'DI_CLAUSE_TAG', to: 'DI_CLAUSE', col: 'clause_id', d: 'M532 290 L445 290', x: 488, y: 282 },
-  { from: 'DI_DOC', to: 'VEC_DOC', col: 'vec_doc_id', d: 'M443 130 L560 65', x: 512, y: 106, at: 'start', soft: true },
-  { from: 'DI_DOC', to: 'DI_ORG', col: 'owner_org', d: 'M443 145 L745 145', x: 620, y: 137, soft: true },
+  { from: 'DIA_DOC', to: 'DIA_SPACE', col: 'space_key', d: 'M365 120 L365 65', x: 372, y: 97, at: 'start' },
+  { from: 'DIA_REVISION', to: 'DIA_DOC', col: 'to_doc_id', d: 'M173 145 L285 145', x: 229, y: 137 },
+  { from: 'DIA_CHANGE', to: 'DIA_REVISION', col: 'revision_id', d: 'M95 265 L95 172', x: 102, y: 222, at: 'start' },
+  { from: 'DIA_CHANGE', to: 'DIA_PROV', col: 'prov_id', d: 'M95 315 L95 408', x: 102, y: 366, at: 'start' },
+  { from: 'DIA_CHANGE', to: 'DIA_CLAUSE', col: 'new_clause_id', d: 'M173 290 L285 290', x: 229, y: 282 },
+  { from: 'DIA_CLAUSE', to: 'DIA_DOC', col: 'doc_id', d: 'M365 265 L365 172', x: 372, y: 222, at: 'start' },
+  { from: 'DIA_CLAUSE', to: 'DIA_CLAUSE', col: 'parent_id', d: 'M320 265 C312 222 262 222 285 274', x: 262, y: 236, at: 'end' },
+  { from: 'DIA_CLAUSE', to: 'DIA_PROV', col: 'prov_id', d: 'M300 315 L160 408', x: 212, y: 352, at: 'end' },
+  { from: 'DIA_LINK', to: 'DIA_CLAUSE', col: 'src_clause_id', d: 'M302 410 L332 317', x: 298, y: 394, at: 'end' },
+  { from: 'DIA_TERM', to: 'DIA_CLAUSE', col: 'def_clause_id', d: 'M462 410 L392 317', x: 420, y: 368, at: 'end' },
+  { from: 'DIA_REQ', to: 'DIA_CLAUSE', col: 'clause_id', d: 'M620 410 L432 317', x: 566, y: 372, at: 'start' },
+  { from: 'DIA_REQ_LINK', to: 'DIA_REQ', col: 'to_req_id', d: 'M655 505 L655 462', x: 662, y: 488, at: 'start' },
+  { from: 'DIA_CLAUSE_TAG', to: 'DIA_CLAUSE', col: 'clause_id', d: 'M532 290 L445 290', x: 488, y: 282 },
+  { from: 'DIA_DOC', to: 'VEC_DOC', col: 'vec_doc_id', d: 'M443 130 L560 65', x: 512, y: 106, at: 'start', soft: true },
+  { from: 'DIA_DOC', to: 'DIA_ORG', col: 'owner_org', d: 'M443 145 L745 145', x: 620, y: 137, soft: true },
   { from: 'VEC_CHUNK', to: 'VEC_DOC', col: 'doc_id', d: 'M747 38 L690 38', x: 719, y: 30, soft: true },
-  { from: 'DI_CLAUSE_TAG', to: 'DI_ORG', col: 'tag_key', d: 'M650 265 L770 172', x: 700, y: 212, at: 'end', soft: true },
-  { from: 'DI_CLAUSE_TAG', to: 'DI_TOPIC', col: 'tag_key', d: 'M688 290 L745 290', x: 717, y: 282, soft: true },
-  { from: 'DI_CLAUSE_TAG', to: 'DI_SCOPE', col: 'tag_key', d: 'M650 315 L770 408', x: 722, y: 358, at: 'start', soft: true },
+  { from: 'DIA_CLAUSE_TAG', to: 'DIA_ORG', col: 'tag_key', d: 'M650 265 L770 172', x: 700, y: 212, at: 'end', soft: true },
+  { from: 'DIA_CLAUSE_TAG', to: 'DIA_TOPIC', col: 'tag_key', d: 'M688 290 L745 290', x: 717, y: 282, soft: true },
+  { from: 'DIA_CLAUSE_TAG', to: 'DIA_SCOPE', col: 'tag_key', d: 'M650 315 L770 408', x: 722, y: 358, at: 'start', soft: true },
 ]
 const tables = computed(() => Object.fromEntries(props.model.tables.map((t) => [t.name, t])))
 const nodes = computed(() => NODES.filter((n) => tables.value[n.id]))

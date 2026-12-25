@@ -24,11 +24,11 @@ class TestCatalog:
     def test_the_manual_says_the_same(self):
         assert [n for n, e in G.TABLES.items() if f"| `{n}` | {e.desc} |" not in DOC] == []
         assert [p.shape for p in G.PATTERNS if f"`{p.shape}`" not in DOC] == []
-        listed = set(re.findall(r"^\| `([A-Z][A-Z0-9_$]+)` \|", DOC, re.M)) - {"NLQ_RETAIL_PROFILE", "RULE_OWN_PROFILE"}
+        listed = set(re.findall(r"^\| `([A-Z][A-Z0-9_$]+)` \|", DOC, re.M)) - {"NLQ_RETAIL_PROFILE", "DIA_OWN_PROFILE"}
         assert listed <= set(G.TABLES)                                                    # 문서에만 있는 테이블이 없다
 
     @pytest.mark.parametrize("name, want", [("DEMO_RDF#RDF_LINK$", "RDF"), ("DM$P5MULTILINGUAL_E5_BASE", "ONNX"), ("DR$VEC_CHUNK_HVI$I", "하이브리드"), ("OCI_SH_PROFILE_FEEDBACK_VECINDEX$VECTAB", "Few-shot"),
-                                            ("RULE_OWN_GLOSSARY$SEMCACHE", "Semantic"), ("VECTOR$VEC_CHUNK_HNSW$1_2_0$HNSW_CHECKPOINTS", "HNSW"), ("DI_LINK", "조항 간 관계")])
+                                            ("DIA_OWN_GLOSSARY$SEMCACHE", "Semantic"), ("VECTOR$VEC_CHUNK_HNSW$1_2_0$HNSW_CHECKPOINTS", "HNSW"), ("DIA_LINK", "조항 간 관계")])
     def test_a_name_leads_to_its_use(self, name, want):
         assert want in G.find(name).desc
 
@@ -47,7 +47,7 @@ class TestSelectAi:
 
     def test_the_function_holds_every_fixed_term(self):
         ddl = S.function_ddl()
-        assert ddl.startswith("CREATE OR REPLACE FUNCTION RULE_GLOSSARY(p_request IN CLOB) RETURN CLOB") and ddl.endswith("END;")
+        assert ddl.startswith("CREATE OR REPLACE FUNCTION DIA_GLOSSARY(p_request IN CLOB) RETURN CLOB") and ddl.endswith("END;")
         assert ddl.count("\n  put('") >= len(S.GLOSSARY) and all(t.replace("'", "''") in ddl for t, _ in S.GLOSSARY)
         assert "'Renumbered'" not in "".join(t for t, _ in S.GLOSSARY) and "CHANGE_TYPE = ''Renumbered''" in ddl      # 글 안의 따옴표는 겹쳐 쓴다
 
@@ -58,7 +58,7 @@ class TestSelectAi:
 
     def test_the_call_on_the_screen(self):
         tool = N.NlSql("own", "O", None, None, {}, {"d:G_a1": (7, "a1")})
-        assert "prompt       => 'it''s 언제?'" in tool.call("it's 언제?") and "'RULE_OWN_PROFILE'" in tool.call("")
+        assert "prompt       => 'it''s 언제?'" in tool.call("it's 언제?") and "'DIA_OWN_PROFILE'" in tool.call("")
         assert tool.where("d:G_a1") == "DOC_ID = 7, ADDR = 'a1'" and tool.where("d:없음") == ""
 
     def test_the_prompt_is_made_readable(self):
@@ -66,7 +66,7 @@ class TestSelectAi:
         assert S.readable("글") == "글"
 
     def test_the_tables_of_a_statement(self):
-        assert N.used("SELECT 1 FROM \"O\".\"DI_LINK\" l JOIN di_doc d ON 1 = 1 JOIN DI_DOCX x ON 1 = 1") == ["DI_DOC", "DI_LINK"]
+        assert N.used("SELECT 1 FROM \"O\".\"DIA_LINK\" l JOIN dia_doc d ON 1 = 1 JOIN DIA_DOCX x ON 1 = 1") == ["DIA_DOC", "DIA_LINK"]
 
 
 @pytest.fixture(scope="module")
@@ -94,7 +94,7 @@ class TestDatabase:
     def test_the_profile_is_registered(self, db):
         _, got, terms = db
         if got is None:
-            pytest.skip("RULE_OWN_PROFILE 이 등록되어 있지 않다 — scripts/di_select_ai.py own --setup")
+            pytest.skip("DIA_OWN_PROFILE 이 등록되어 있지 않다 — scripts/di_select_ai.py own --setup")
         assert tuple(got["tables"]) == S.TABLES and got["source"] == S.source_name("own") and got["instructions"].startswith(S.INSTRUCTIONS) and got["annotations"] >= 60
         names = [t["term"] for t in terms]
         assert [t for t, _ in S.GLOSSARY] == names[:len(S.GLOSSARY)] and any(n.startswith(S.CHANGES) for n in names)      # 고정 용어 다음에 테이블에서 읽은 것
@@ -103,6 +103,6 @@ class TestDatabase:
 class TestSelfcheck:
     def test_the_profile_of_the_live_demo(self):
         from app import selfcheck as K
-        ok = {"tables": list(S.TABLES), "source": "RULE_OWN_GLOSSARY"}
+        ok = {"tables": list(S.TABLES), "source": "DIA_OWN_GLOSSARY"}
         assert K.judge_rule_profile("P", ok, 19) == K.Result(K.OK, "테이블 7개 · 업무 용어 19건")
         assert [K.judge_rule_profile("P", got, n).status for got, n in ((None, 0), (ok, 0), ({**ok, "source": ""}, 5))] == [K.WARN] * 3

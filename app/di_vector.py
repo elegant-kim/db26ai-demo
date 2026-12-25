@@ -3,7 +3,7 @@
 
   clause_chunks(문서)       조항 단위 청킹 — 항(매뉴얼은 5.3 꼴의 번호, 항이 없는 조는 호)마다 조각 하나. 첫 줄에 문서 이름과 조의 번호와 제목을 단다
   read_clauses(PDF)        PDF 를 그렇게 자른다 — ② 「적재」 의 청킹 「조항 단위」 가 이 함수를 쓴다(`vector_search.upload_document(chunker="clause")`)
-  link · linked            문서 세트의 문서(DI_DOC)와 ② 의 문서(VEC_DOC)를 연결한다 — `DI_DOC.vec_doc_id`. ② 의 테이블에는 아무 표시도 하지 않는다
+  link · linked            문서 세트의 문서(DIA_DOC)와 ② 의 문서(VEC_DOC)를 연결한다 — `DIA_DOC.vec_doc_id`. ② 의 테이블에는 아무 표시도 하지 않는다
   search                   그 문서들의 조각에서만 찾는다(정확 검색) → 질문마다 내규 조의 순위
   fuse                     순위 여럿을 순위 융합(RRF)으로 합친다
 
@@ -126,7 +126,7 @@ class Locator:
 async def link(conn, key: str, code: str, version: str, vec_doc_id: int | None) -> int:
     """문서 세트의 문서 한 버전 ↔ ② 의 문서. 커밋은 부르는 쪽이 한다."""
     with conn.cursor() as cur:
-        await cur.execute("UPDATE di_doc SET vec_doc_id = :v WHERE space_key = :s AND doc_code = :c AND version_label = :r", {"v": vec_doc_id, "s": key, "c": code, "r": version})
+        await cur.execute("UPDATE dia_doc SET vec_doc_id = :v WHERE space_key = :s AND doc_code = :c AND version_label = :r", {"v": vec_doc_id, "s": key, "c": code, "r": version})
         return cur.rowcount
 
 
@@ -136,7 +136,7 @@ async def linked(conn, key: str) -> list[dict]:
         await cur.execute(
             "SELECT d.doc_code, d.version_label, d.title, d.filename, v.doc_id, v.filename, "
             "       (SELECT COUNT(*) FROM vec_chunk c WHERE c.doc_id = v.doc_id AND c.embedding IS NOT NULL) "
-            "FROM di_doc d LEFT JOIN vec_doc v ON v.doc_id = d.vec_doc_id "
+            "FROM dia_doc d LEFT JOIN vec_doc v ON v.doc_id = d.vec_doc_id "
             "WHERE d.space_key = :s AND d.internal = 1 AND (d.graph_role = 'BASE' OR d.graph_role IS NULL) ORDER BY d.doc_code, d.version_label", {"s": key})
         return [dict(zip(("code", "version", "title", "filename", "vec_doc_id", "vec_filename", "chunks"), r, strict=True)) for r in await cur.fetchall()]
 
@@ -158,7 +158,7 @@ def search_sql() -> str:
     return (f"SELECT c.chunk_id, d.doc_code, c.page_num, DBMS_LOB.SUBSTR(c.chunk_text, 4000, 1) AS text,\n"
             f"       VECTOR_DISTANCE(c.embedding, (SELECT VECTOR_EMBEDDING({model} USING :q AS data) FROM dual), COSINE) AS distance\n"
             "FROM   vec_chunk c\n"
-            "JOIN   di_doc d ON d.vec_doc_id = c.doc_id AND d.space_key = :space AND d.internal = 1\n"
+            "JOIN   dia_doc d ON d.vec_doc_id = c.doc_id AND d.space_key = :space AND d.internal = 1\n"
             "ORDER  BY distance\n"
             "FETCH  EXACT FIRST :k ROWS ONLY")
 

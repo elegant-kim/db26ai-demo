@@ -297,6 +297,6 @@ class NlSql:
 async def read_nodes(conn, space: str) -> tuple[str, dict[int, str], dict[str, tuple[int, str]]]:
     """(접속 계정의 스키마, 내규 조항의 번호 CLAUSE_ID → 그래프의 이름, 그 이름 → (DOC_ID, ADDR))."""
     [(owner,)] = await T._rows(conn, "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM dual")
-    rows = await T._rows(conn, "SELECT c.clause_id, d.doc_code, p.prov_key, c.doc_id, c.addr FROM di_clause c JOIN di_doc d ON d.doc_id = c.doc_id JOIN di_prov p ON p.prov_id = c.prov_id "
+    rows = await T._rows(conn, "SELECT c.clause_id, d.doc_code, p.prov_key, c.doc_id, c.addr FROM dia_clause c JOIN dia_doc d ON d.doc_id = c.doc_id JOIN dia_prov p ON p.prov_id = c.prov_id "
                                "WHERE d.space_key = :s AND d.internal = 1 ORDER BY DECODE(d.graph_role, 'BASE', 1, 0)", s=space)      # 같은 조항의 버전이 여럿이면 기준 버전을 짚는다
     return owner, {int(i): f"d:{doc}_{prov}" for i, doc, prov, _, _ in rows}, {f"d:{doc}_{prov}": (int(d), addr) for _, doc, prov, d, addr in rows}

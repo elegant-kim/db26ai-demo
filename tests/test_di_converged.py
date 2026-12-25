@@ -42,7 +42,7 @@ def test_한_문장():
     assert "SEM_MODELS('PYTEST_DI_ALL')" in sql and "'OWNER_X'" in sql and SPACE.ns in sql
     assert "(SELECT VECTOR_EMBEDDING(MODEL_X USING :q AS data) FROM dual)" in sql      # 스칼라 서브쿼리
     assert sql.count("VECTOR_EMBEDDING") == 2 and "CONNECT BY PRIOR clause_id = parent_id" in sql
-    for name in ("JSON_OBJECT", "SEM_MATCH", "VECTOR_DISTANCE", "vec_chunk", "di_clause"):
+    for name in ("JSON_OBJECT", "SEM_MATCH", "VECTOR_DISTANCE", "vec_chunk", "dia_clause"):
         assert name in sql
     code = re.sub(r"'(?:[^']|'')*'", "''", sql)          # 문자열 안을 뺀 bind 이름
     assert set(re.findall(r"(?<![:\w]):([a-z]+)\b", code)) == {"q", "space", "ns"}

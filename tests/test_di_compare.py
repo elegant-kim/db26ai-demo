@@ -86,7 +86,7 @@ def finder(*rankings, then=None):
     return find
 
 
-SQL = "SELECT c.CLAUSE_ID, d.TITLE, c.MARKER, c.BODY FROM DI_CLAUSE c JOIN DI_DOC d ON d.DOC_ID = c.DOC_ID WHERE c.BODY LIKE '%영업일%' OR c.TITLE LIKE '%긴급%'"
+SQL = "SELECT c.CLAUSE_ID, d.TITLE, c.MARKER, c.BODY FROM DIA_CLAUSE c JOIN DIA_DOC d ON d.DOC_ID = c.DOC_ID WHERE c.BODY LIKE '%영업일%' OR c.TITLE LIKE '%긴급%'"
 
 
 class Sql:
@@ -96,7 +96,7 @@ class Sql:
         self.nodes, self.then, self.failed, self.made, self.asked, self.ran = nodes, nodes if then is None else then, list(failed), made, [], []
 
     async def context(self, question):
-        return {"profile": "RULE_S_PROFILE", "model": "m", "tables": ["DI_DOC", "DI_CLAUSE"], "comments": 3, "annotations": 2, "instructions": "", "source": "RULE_S_GLOSSARY",
+        return {"profile": "DIA_S_PROFILE", "model": "m", "tables": ["DIA_DOC", "DIA_CLAUSE"], "comments": 3, "annotations": 2, "instructions": "", "source": "DIA_S_GLOSSARY",
                 "terms": [{"term": "우리 내규", "definition": "INTERNAL = 1"}], "prompt": "[SYSTEM]\n조립한 글"}
 
     def call(self, question):
@@ -243,7 +243,7 @@ class TestNlp:
     def test_the_process_is_kept(self):
         [got] = nlp(LLM(lambda p: {"revisions": ["제2-10조"], "items": []}), Sql("G03_a7_p1"))
         assert [(s["key"], s["label"]) for s in got.steps] == [("context", "프로필 조회"), ("make", "SQL 생성"), ("run", "SQL 실행"), ("pick", "조항 판정")]
-        assert got.steps[1]["query"] == {"lang": "sql", "text": SQL} and got.steps[1]["terms"] == ["영업일", "긴급"] and got.steps[1]["detail"] == "DI_DOC, DI_CLAUSE, 검색어 2개"
+        assert got.steps[1]["query"] == {"lang": "sql", "text": SQL} and got.steps[1]["terms"] == ["영업일", "긴급"] and got.steps[1]["detail"] == "DIA_DOC, DIA_CLAUSE, 검색어 2개"
         [row] = got.steps[2]["result"]["rows"]
         assert (row["node"], row["terms"]) == ("d:G03_a7_p1", ["영업일"]) and got.steps[2]["result"]["count"] == 1
 
@@ -264,7 +264,7 @@ class TestNlp:
     def test_a_profile_that_is_not_registered_is_an_error(self):
         class NotThere(Sql):
             async def context(self, question):
-                raise N.SqlError("Select AI 프로필이 등록되어 있지 않습니다: RULE_S_PROFILE")
+                raise N.SqlError("Select AI 프로필이 등록되어 있지 않습니다: DIA_S_PROFILE")
         [got] = nlp(LLM(lambda p: {"items": []}), NotThere("G03_a7"))
         assert "등록되어 있지 않습니다" in got.error and got.steps[-1]["failed"] and not got.calls
 

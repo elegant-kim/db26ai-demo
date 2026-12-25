@@ -618,7 +618,7 @@ async def _per_demo(pool, read, sub: str, missing: str = SKIP) -> list:
         for d in demos:
             try:
                 async with conn.cursor() as cur:
-                    await cur.execute("SELECT COUNT(*) FROM di_space WHERE space_key = :s", {"s": d["space"]})
+                    await cur.execute("SELECT COUNT(*) FROM dia_space WHERE space_key = :s", {"s": d["space"]})
                     found = (await cur.fetchone())[0]
                 result = await read(conn, d["space"]) if found else Result(missing, "문서 세트 없음", f"문서를 넣지 않은 데모입니다 — 문서 세트 {d['space']}")
             except Exception as e:
@@ -638,7 +638,7 @@ async def _demo_linked(pool) -> list:
     async def read(conn, space):
         async with conn.cursor() as cur:
             await cur.execute("SELECT COUNT(DISTINCT doc_code), COUNT(DISTINCT CASE WHEN vec_doc_id IS NOT NULL THEN doc_code END) "
-                              "FROM di_doc d WHERE space_key = :s AND EXISTS (SELECT 1 FROM di_space p WHERE p.space_key = d.space_key)", {"s": space})
+                              "FROM dia_doc d WHERE space_key = :s AND EXISTS (SELECT 1 FROM dia_space p WHERE p.space_key = d.space_key)", {"s": space})
             docs, linked = await cur.fetchone()
         return judge_linked(docs, linked)
     return [(k, f"② 연결 내규 — {label}", r) for k, label, r in await _per_demo(pool, read, "compare")]

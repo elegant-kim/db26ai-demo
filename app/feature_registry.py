@@ -351,7 +351,7 @@ _F = [
   "/live?demo=docimpact_own&sub=docs&part=model", "온톨로지 모델 클래스 프로퍼티 체인 속성 사슬 추론 문서 목록 문서 정보"),
  ("live", "문서 변경 영향도 분석 › 문서 및 테이블 정보 · 테이블 모델", "문서 변경 영향도 분석의 관계형 테이블 도식(ERD)과 컬럼 · 키 · 행 수, 26ai 기능마다 읽는 테이블",
   "Select AI 가 어떤 테이블로 SQL 을 만드는지, 같은 DB 의 테이블에서 RDF 그래프와 벡터가 어떻게 이어지는지 설명할 때. 「사용 기능」 을 고르면 그 기능이 읽는 테이블만 남는다. 테이블을 누르면 오른쪽에 컬럼과 설명이 나온다.",
-  "/live?demo=docimpact_own&sub=docs&part=tables", "테이블 모델 erd 관계형 스키마 컬럼 외래키 di_doc di_clause select ai 문서 및 테이블 정보"), ("live", "AI Agent › 정의 — 팀 · 에이전트 · 태스크 · 툴", "DBMS_CLOUD_AI_AGENT 로 만든 객체 4종의 목록과 속성 JSON. 「샘플 팀」 의 「생성」 이 SQL 툴 → 에이전트 → 태스크 → 팀(sequential)을 PL/SQL 4개로 만든다(고른 OCI 프로필 그대로)",
+  "/live?demo=docimpact_own&sub=docs&part=tables", "테이블 모델 erd 관계형 스키마 컬럼 외래키 dia_doc dia_clause select ai 문서 및 테이블 정보"), ("live", "AI Agent › 정의 — 팀 · 에이전트 · 태스크 · 툴", "DBMS_CLOUD_AI_AGENT 로 만든 객체 4종의 목록과 속성 JSON. 「샘플 팀」 의 「생성」 이 SQL 툴 → 에이전트 → 태스크 → 팀(sequential)을 PL/SQL 4개로 만든다(고른 OCI 프로필 그대로)",
   "\"에이전트가 DB 안에 객체로 있다\" 를 보여줄 때. USER_AI_AGENT_TEAMS/AGENTS/TASKS/TOOLS(+_ATTRIBUTES) 뷰가 정본. OCI 프로필(OCI_SH_PROFILE)로 RUN_TEAM 이 된다(2026-11-28 실측 11초). OpenAI 호환 프로필은 마지막 호출이 HTTP 400(2026-09-30).",
   "/live?demo=agent&sub=define", "agent team task tool 에이전트 팀 정의 DBMS_CLOUD_AI_AGENT create_team"),
  ("live", "AI Agent › 실행 — RUN_TEAM 대화", "팀을 골라 자연어로 묻는다. 답 아래 「Thinking」(툴 호출 입력→출력) · 「단계별 소요 시간」(태스크·툴 단위 ms, 대화 누적) · 메타(conv_id·elapsed·team·multi turn) · 👍/👎",
@@ -370,7 +370,7 @@ _F = [
   "/manual?sub=check&run=1", "시연 전 점검 매뉴얼 health 상태 인덱스 프로필 그래프 임베딩 준비"),
  ("common", "테이블 설계서", "스키마의 테이블마다 어느 메뉴의 무엇인지, Oracle 이 만드는 저장소, Select AI 프로필마다 등록된 것(주석 · Annotation · Semantic Context)",
   "테이블 이름만 보고 무엇에 쓰는지 알 수 없을 때. 용도의 정본은 app/table_catalog.py 이고 같은 글이 DB 의 테이블 주석에도 있다.",
-  "/manual?sub=guide&doc=tables", "테이블 설계서 스키마 용도 이름 규칙 접두어 demo_rdf di_ pgr_ env_ nlq_ select ai 프로필 주석 annotation semantic context"),
+  "/manual?sub=guide&doc=tables", "테이블 설계서 스키마 용도 이름 규칙 접두어 app_ nlq_ vec_ pgr_ jdv_ txn_ env_ dia_ demo_rdf select ai 프로필 주석 annotation semantic context"),
 ]
 
 FEATURES = [

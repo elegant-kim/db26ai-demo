@@ -1,12 +1,12 @@
-"""문서 변경 영향도 분석 — 테이블(`DI_*`)의 문서 세트를 RDF 그래프에 반영한다. 설계 `docs/design/10` 6.3.
+"""문서 변경 영향도 분석 — 테이블(`DIA_*`)의 문서 세트를 RDF 그래프에 반영한다. 설계 `docs/design/10` 6.3.
 
   sync_space    테이블을 읽어(`di_store.read_snapshot`) 층별 트리플로 바꾸고(`di_mapping.to_facts`) 그래프를 거기에 맞춘 뒤(`di_graph.sync`), 추론까지 끝난
-                그래프에서 한 단계 관계를 읽어 테이블(DI_EDGE)에 둔다. 개정판을 올린 뒤에도, LLM 이 관계를 더한 뒤에도 부르는 것은 이것 하나다 —
+                그래프에서 한 단계 관계를 읽어 테이블(DIA_EDGE)에 둔다. 개정판을 올린 뒤에도, LLM 이 관계를 더한 뒤에도 부르는 것은 이것 하나다 —
                 무엇이 달라졌는지는 그래프와 비교해서 안다
   drop_graph    그래프를 지운다(테이블은 그대로)
   graph_state   테이블이 아는 상태와 그래프의 실제 상태를 함께 읽는다
 
-상태(DI_SPACE.graph_status): NONE → BUILDING → READY. 테이블을 고치면 STALE(그래프가 옛 것이다), 만들다 실패하면 FAILED 와 까닭.
+상태(DIA_SPACE.graph_status): NONE → BUILDING → READY. 테이블을 고치면 STALE(그래프가 옛 것이다), 만들다 실패하면 FAILED 와 까닭.
   · 한 문서 세트를 동시에 둘이 만들지 않는다 — 시작할 때 BUILDING 을 적고, 이미 BUILDING 이면 거부한다. 만들던 프로세스가 죽으면 BUILDING 이 남는데,
     `STALE_AFTER_S` 가 지났거나 force 를 주면 이어받는다. 이어받아도 되는 까닭: 동기화는 그래프에 지금 든 것과 비교해서 남은 일만 한다.
   · 끝낼 때 테이블을 다시 읽어 시작할 때와 같은지 본다. 만드는 사이에 바뀌었으면 READY 가 아니라 STALE 이다.

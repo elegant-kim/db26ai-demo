@@ -31,8 +31,8 @@ _KIND_ORDER = {n: i for i, (n, _, _) in enumerate(O.NORM_CLASSES)}
 
 
 _COUNTED = (                     # 버전마다 세는 것 — 조, 조항 전부, 추출한 관계(무엇으로 추출했는지는 가르지 않는다), 용어, 요건
-    ("di_clause", " AND x.tomb = 0 AND x.parent_id IS NULL AND x.kind <> 'Addendum'"), ("di_clause", " AND x.tomb = 0"),
-    ("di_link", " AND x.active = 1 AND x.status = 'ok' AND x.rel_type <> 'partial'"), ("di_term", ""), ("di_req", " AND x.active = 1"),
+    ("dia_clause", " AND x.tomb = 0 AND x.parent_id IS NULL AND x.kind <> 'Addendum'"), ("dia_clause", " AND x.tomb = 0"),
+    ("dia_link", " AND x.active = 1 AND x.status = 'ok' AND x.rel_type <> 'partial'"), ("dia_term", ""), ("dia_req", " AND x.active = 1"),
 )
 
 
@@ -43,7 +43,7 @@ async def documents(conn, key: str) -> list[dict]:
     rows = await T._rows(
         conn, f"SELECT d.doc_code, d.version_label, d.title, d.kind, d.internal, o.label, d.partial, d.pages, d.graph_role, d.vec_doc_id, {counted}, "
               "(SELECT COUNT(*) FROM vec_chunk k WHERE k.doc_id = d.vec_doc_id) "
-              "FROM di_doc d LEFT JOIN di_org o ON o.space_key = d.space_key AND o.org_key = d.owner_org WHERE d.space_key = :s ORDER BY d.doc_code, d.version_label", s=key)
+              "FROM dia_doc d LEFT JOIN dia_org o ON o.space_key = d.space_key AND o.org_key = d.owner_org WHERE d.space_key = :s ORDER BY d.doc_code, d.version_label", s=key)
     out: dict[str, dict] = {}
     for code, version, title, kind, internal, owner, partial, pages, role, vec, tops, clauses, links, terms, reqs, chunks in rows:
         doc = out.setdefault(code, {"code": code, "title": title, "kind": kind, "kind_label": O.label_of(kind), "internal": bool(internal), "owner": owner or "", "partial": bool(partial), "versions": []})

@@ -1,4 +1,4 @@
-"""문서 변경 영향도 분석 — 테이블(`DI_*`)의 행을 층별 트리플로 바꾼다(관계형 → RDF 매핑). 설계 `docs/design/10` 6.3. 순수 함수다 — DB · LLM 을 쓰지 않는다.
+"""문서 변경 영향도 분석 — 테이블(`DIA_*`)의 행을 층별 트리플로 바꾼다(관계형 → RDF 매핑). 설계 `docs/design/10` 6.3. 순수 함수다 — DB · LLM 을 쓰지 않는다.
 
   Snapshot           문서 세트 하나의 지금 상태: 버전마다의 조문과 거기 달린 사실. 테이블에서 읽거나(`di_store.read_snapshot` — 모든 층), 추출한 것에서
                      바로 만든다(`from_extraction` — 규칙 층, LLM 이 읽은 것을 주면 그 층까지). 같은 문서면 둘이 같다(통합 테스트가 지킨다)
@@ -35,8 +35,8 @@ from app.di_split import XDoc, unit_label
 if TYPE_CHECKING:
     from app.di_llm import Reading
 
-BASE, CHANGE = "BASE", "CHANGE"             # DI_DOC.graph_role — 그래프의 기준 버전 · 변경 층에 든 개정의 버전
-LAYER_OF = {"RULE": "REL", "HUMAN": "REL", "LLM": "LLM"}      # DI_* 의 layer → 그래프의 층
+BASE, CHANGE = "BASE", "CHANGE"             # DIA_DOC.graph_role — 그래프의 기준 버전 · 변경 층에 든 개정의 버전
+LAYER_OF = {"RULE": "REL", "HUMAN": "REL", "LLM": "LLM"}      # DIA_* 의 layer → 그래프의 층
 NEW_MARK = "(신설)"
 CLAUSE_RELS = (*O.CITED_RELS, "implements")                    # 조문이 조문에 거는 관계
 
@@ -293,8 +293,8 @@ def from_extraction(key: str, cfg: dict, got: dict, lib, diffs: dict, metas: dic
     return b.done()
 
 
-REQ_REL = {"implements": "implementsRequirement", "defersTo": "defersTo"}                       # DI_REQ_LINK.rel_type → 어휘
-TAG_REL = {"ROLE": "responsibleRole", "SCOPE": "appliesTo", "TOPIC": "hasTopic"}               # DI_CLAUSE_TAG.tag_kind → 어휘
+REQ_REL = {"implements": "implementsRequirement", "defersTo": "defersTo"}                       # DIA_REQ_LINK.rel_type → 어휘
+TAG_REL = {"ROLE": "responsibleRole", "SCOPE": "appliesTo", "TOPIC": "hasTopic"}               # DIA_CLAUSE_TAG.tag_kind → 어휘
 
 
 def _read_by_llm(b: Builder, llm: Reading, diffs: dict) -> None:
@@ -384,7 +384,7 @@ class Mapped:
     skipped: dict[str, int]             # 규칙대로 넣지 않은 것의 수
 
     def roles(self, snap: Snapshot) -> dict[tuple[str, str], str | None]:
-        """버전마다 그래프에서의 자리 — DI_DOC.graph_role 에 적는다."""
+        """버전마다 그래프에서의 자리 — DIA_DOC.graph_role 에 적는다."""
         return {(c, v.version): BASE if v.version == self.base[c] else CHANGE if self.base[c] < v.version <= self.upto[c] else None
                 for c, vs in snap.series.items() for v in vs}
 

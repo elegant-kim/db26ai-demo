@@ -41,7 +41,7 @@ ASKED = ("impact", "value_impact", "renumbered_cited", "gap", "changes", "intern
 async def _outside(conn) -> tuple:
     """이 테스트가 건드리면 안 되는 것 — 다른 문서 세트(나란히 도는 다른 통합 테스트의 전용 세트는 빼고)의 상태와 표본 그래프."""
     st = await rdf._status(conn, rdf.SETS["sample"])
-    spaces = await T._rows(conn, "SELECT space_key, graph_status, (SELECT COUNT(*) FROM di_edge e WHERE e.space_key = s.space_key) FROM di_space s WHERE space_key NOT LIKE 'pytest!_%' ESCAPE '!' ORDER BY 1")
+    spaces = await T._rows(conn, "SELECT space_key, graph_status, (SELECT COUNT(*) FROM dia_edge e WHERE e.space_key = s.space_key) FROM dia_space s WHERE space_key NOT LIKE 'pytest!_%' ESCAPE '!' ORDER BY 1")
     return spaces, st["triples"], [(i["name"], i["status"], i["triples"]) for i in st["inferred"]]
 
 
@@ -91,13 +91,13 @@ async def _scenario() -> dict:
         # LLM 이 읽은 것 — 지침의 신청 기한은 협회의 심사 기한을 받고, 매뉴얼의 기간은 지침의 기한을 받는다. 글에 인용이 없어 규칙은 잇지 못했다
         await T.touch(conn, KEY)
         out["touched"] = (await T.graph_row(conn, KEY)).status
-        find = ("SELECT q.req_id FROM di_req q JOIN di_doc d ON d.doc_id = q.doc_id WHERE d.space_key = :k AND d.doc_code = :c AND q.req_key = :r "
+        find = ("SELECT q.req_id FROM dia_req q JOIN dia_doc d ON d.doc_id = q.doc_id WHERE d.space_key = :k AND d.doc_code = :c AND q.req_key = :r "
                 "ORDER BY d.version_label FETCH FIRST 1 ROW ONLY")
         ids = {(c, r): (await T._rows(conn, find, k=KEY, c=c, r=r))[0][0] for c, r in
                (("G03", "a7_p1_q1"), ("XB", "a2-10_p1_q1"), ("M02", "n12-1_q1"))}
         for a, b in ((("G03", "a7_p1_q1"), ("XB", "a2-10_p1_q1")), (("M02", "n12-1_q1"), ("G03", "a7_p1_q1"))):
-            await T._run(conn, "INSERT INTO di_req_link (req_id, to_req_id, layer, why) VALUES (:a, :b, 'LLM', '테스트')", a=ids[a], b=ids[b])
-        await T._run(conn, "UPDATE di_req SET label = '게시 예정일 전 심사 신청 기한' WHERE req_id = :i", i=ids[("G03", "a7_p1_q1")])
+            await T._run(conn, "INSERT INTO dia_req_link (req_id, to_req_id, layer, why) VALUES (:a, :b, 'LLM', '테스트')", a=ids[a], b=ids[b])
+        await T._run(conn, "UPDATE dia_req SET label = '게시 예정일 전 심사 신청 기한' WHERE req_id = :i", i=ids[("G03", "a7_p1_q1")])
         await conn.commit()
         out["more"] = await S.sync_space(KEY)
         out["second"] = await _look(conn)
@@ -107,8 +107,8 @@ async def _scenario() -> dict:
 
         # 사람이 변경 이벤트를 고친다 — 추론을 다시 하지 않는다
         await T.touch(conn, KEY)
-        await T._run(conn, "UPDATE di_change SET layer = 'HUMAN', effective = '2027-07-01' WHERE change_key = 'a30_i4_num' AND revision_id IN "
-                           "(SELECT revision_id FROM di_revision WHERE space_key = :k)", k=KEY)
+        await T._run(conn, "UPDATE dia_change SET layer = 'HUMAN', effective = '2027-07-01' WHERE change_key = 'a30_i4_num' AND revision_id IN "
+                           "(SELECT revision_id FROM dia_revision WHERE space_key = :k)", k=KEY)
         await conn.commit()
         out["behind"] = (await A.run(KEY))[0].cautions                         # 그래프가 테이블보다 낡았다
         out["swap"] = await S.sync_space(KEY)
@@ -128,7 +128,7 @@ async def _scenario() -> dict:
             await conn.rollback()
             out["dropped"] = await S.drop_graph(KEY, force=True)
             row = await T.graph_row(conn, KEY)
-            out["dropped_row"] = (row.status, await T.read_edges(conn, KEY), await T.read_graph_roles(conn, KEY), (await T.counts(conn, KEY))["di_doc"])
+            out["dropped_row"] = (row.status, await T.read_edges(conn, KEY), await T.read_graph_roles(conn, KEY), (await T.counts(conn, KEY))["dia_doc"])
             await T.drop_space(conn, KEY)
             await conn.commit()
             out["outside_after"] = await _outside(conn)

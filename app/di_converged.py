@@ -4,7 +4,7 @@
 한 부분이 실패해도 나머지는 돈다(그 부분에 오류를 싣는다). 문장에 스키마 · 그래프 · 이름 공간을 손으로 적지 않는다(`di_graph.match_sql` 과 `Space` 에서 얻는다).
 
 함정(2026-12-25 실측):
-  · Duality View 에 `IS JSON` 제약이 있는 열(DI_DOC.aliases)을 넣으면 ORA-44975
+  · Duality View 에 `IS JSON` 제약이 있는 열(DIA_DOC.aliases)을 넣으면 ORA-44975
   · 조항의 조는 `parent_id` 를 따라 올라가 찾는다 — 접두어(addr)로 찾으면 매뉴얼에서 일부가 오류 없이 빠진다
   · 조각과 조는 조각의 첫 줄(`di_vector.chunk_head`)로 잇는다
   · `VECTOR_EMBEDDING` 은 스칼라 서브쿼리로 감싼다(행마다 다시 계산된다)
@@ -33,46 +33,46 @@ QUESTION_MAX = 300
 TOP_K = 5
 
 PARTS = (
-    {"key": "relational", "title": "관계형", "how": "DI_DOC · DI_CLAUSE 조인 — 내규 문서별 조 수"},
-    {"key": "json", "title": "JSON Relational Duality", "how": "Duality View DI_DOC_DV — 문서 한 건을 JSON 문서로 조회"},
+    {"key": "relational", "title": "관계형", "how": "DIA_DOC · DIA_CLAUSE 조인 — 내규 문서별 조 수"},
+    {"key": "json", "title": "JSON Relational Duality", "how": "Duality View DIA_DOC_DV — 문서 한 건을 JSON 문서로 조회"},
     {"key": "graph", "title": "그래프", "how": "SEM_MATCH(SPARQL) — 개정 조항에 직접 의존하는 내규 조항"},
     {"key": "vector", "title": "벡터", "how": "VECTOR_DISTANCE — 질문과 가까운 내규 청크 상위 5건"},
     {"key": "one", "title": "한 문장", "how": "관계형 조인 · SEM_MATCH · VECTOR_DISTANCE · JSON_OBJECT를 SELECT 한 문장으로 실행"},
 )
 
 # 뷰의 정의는 여기 한 곳 — sql/setup/67_doc_impact_dv.sql 은 같은 문장이다(tests/test_di_converged.py 가 지킨다)
-VIEW_NAME = "DI_DOC_DV"
-VIEW_DDL = """CREATE JSON RELATIONAL DUALITY VIEW DI_DOC_DV AS
+VIEW_NAME = "DIA_DOC_DV"
+VIEW_DDL = """CREATE JSON RELATIONAL DUALITY VIEW DIA_DOC_DV AS
 SELECT JSON {'_id': d.doc_id, 'spaceKey': d.space_key, 'docCode': d.doc_code, 'version': d.version_label, 'title': d.title, 'internal': d.internal,
   'clauses': [ SELECT JSON {'clauseId': c.clause_id, 'addr': c.addr, 'seq': c.seq, 'parentId': c.parent_id, 'kind': c.kind, 'label': c.num_label, 'title': c.title, 'body': c.body,
-                 'prov': (SELECT JSON {'provId': p.prov_id, 'provKey': p.prov_key} FROM di_prov p WITH NOINSERT NOUPDATE NODELETE WHERE p.prov_id = c.prov_id)}
-               FROM di_clause c WITH NOINSERT NOUPDATE NODELETE WHERE c.doc_id = d.doc_id ]}
-FROM di_doc d WITH NOINSERT NOUPDATE NODELETE"""
+                 'prov': (SELECT JSON {'provId': p.prov_id, 'provKey': p.prov_key} FROM dia_prov p WITH NOINSERT NOUPDATE NODELETE WHERE p.prov_id = c.prov_id)}
+               FROM dia_clause c WITH NOINSERT NOUPDATE NODELETE WHERE c.doc_id = d.doc_id ]}
+FROM dia_doc d WITH NOINSERT NOUPDATE NODELETE"""
 
 SPARQL = "SELECT ?c ?t ?ctype ?x WHERE { ?c :changes ?t ; :changeType ?ctype . ?x :directlyDependsOn ?t }"
 
 RELATIONAL_SQL = """SELECT d.doc_code, d.title, d.version_label, COUNT(*) AS articles
-FROM   di_doc d
-JOIN   di_clause c ON c.doc_id = d.doc_id AND c.parent_id IS NULL AND c.tomb = 0 AND c.kind <> 'Addendum'
+FROM   dia_doc d
+JOIN   dia_clause c ON c.doc_id = d.doc_id AND c.parent_id IS NULL AND c.tomb = 0 AND c.kind <> 'Addendum'
 WHERE  d.space_key = :space AND d.internal = 1 AND d.graph_role = 'BASE'
 GROUP  BY d.doc_code, d.title, d.version_label
 ORDER  BY d.doc_code"""
 
-FIRST_DOC_SQL = "SELECT MIN(doc_id) KEEP (DENSE_RANK FIRST ORDER BY doc_code) FROM di_doc WHERE space_key = :space AND internal = 1 AND graph_role = 'BASE'"
+FIRST_DOC_SQL = "SELECT MIN(doc_id) KEEP (DENSE_RANK FIRST ORDER BY doc_code) FROM dia_doc WHERE space_key = :space AND internal = 1 AND graph_role = 'BASE'"
 
 JSON_SQL = f'SELECT JSON_SERIALIZE(v.data RETURNING CLOB)\nFROM   {VIEW_NAME} v\nWHERE  v.data."_id" = :id'
 
 # 조는 parent_id 를 따라 올라가 찾는다. path = 조에서 그 단위까지의 번호(`>` 로 구분)
-_TOPS = """(SELECT CONNECT_BY_ROOT clause_id AS top_id, clause_id, SYS_CONNECT_BY_PATH(NVL(num_label, '-'), '>') AS path FROM di_clause
+_TOPS = """(SELECT CONNECT_BY_ROOT clause_id AS top_id, clause_id, SYS_CONNECT_BY_PATH(NVL(num_label, '-'), '>') AS path FROM dia_clause
          START WITH parent_id IS NULL CONNECT BY PRIOR clause_id = parent_id)"""
 
 # 조항(그래프의 이름) → 화면에 보일 이름과 조. 내규 · 외부 규정의 기준 버전 전부
 ARTICLE_SQL = f"""SELECT :ns || p.doc_code || '_' || p.prov_key AS iri, d.internal, d.doc_code, NVL(d.short_title, d.title) AS doc_name, top.num_label, top.title, t.path
-FROM   di_prov p
-JOIN   di_clause c ON c.prov_id = p.prov_id
-JOIN   di_doc d ON d.doc_id = c.doc_id AND d.graph_role = 'BASE'
+FROM   dia_prov p
+JOIN   dia_clause c ON c.prov_id = p.prov_id
+JOIN   dia_doc d ON d.doc_id = c.doc_id AND d.graph_role = 'BASE'
 JOIN   {_TOPS} t ON t.clause_id = c.clause_id
-JOIN   di_clause top ON top.clause_id = t.top_id
+JOIN   dia_clause top ON top.clause_id = t.top_id
 WHERE  p.space_key = :space"""
 
 
@@ -123,11 +123,11 @@ FROM (
          COUNT(DISTINCT g.c) AS n_changes,
          '[' || LISTAGG(DISTINCT '"' || REGEXP_SUBSTR(g.ctype, '[^#]+$') || '"', ',') || ']' AS changes
   FROM  ({G.match_sql(sp, SPARQL, owner)}) g
-  JOIN  di_prov   p   ON :ns || p.doc_code || '_' || p.prov_key = g.x AND p.space_key = :space
-  JOIN  di_clause c   ON c.prov_id = p.prov_id
-  JOIN  di_doc    d   ON d.doc_id = c.doc_id AND d.internal = 1 AND d.graph_role = 'BASE'
+  JOIN  dia_prov   p   ON :ns || p.doc_code || '_' || p.prov_key = g.x AND p.space_key = :space
+  JOIN  dia_clause c   ON c.prov_id = p.prov_id
+  JOIN  dia_doc    d   ON d.doc_id = c.doc_id AND d.internal = 1 AND d.graph_role = 'BASE'
   JOIN  {_TOPS} t ON t.clause_id = c.clause_id
-  JOIN  di_clause top ON top.clause_id = t.top_id
+  JOIN  dia_clause top ON top.clause_id = t.top_id
   JOIN  vec_chunk k  ON k.doc_id = d.vec_doc_id
         AND REGEXP_REPLACE(REGEXP_SUBSTR(DBMS_LOB.SUBSTR(k.chunk_text, 1000, 1), '^[^' || CHR(10) || ']*'), '\\s', '')
           = REGEXP_REPLACE(d.title || ' ' || top.num_label || CASE WHEN top.title IS NULL THEN '' WHEN top.num_label LIKE '%.' THEN ' ' || top.title ELSE '(' || top.title || ')' END, '\\s', '')
@@ -221,7 +221,7 @@ async def _graph(conn, sp: G.Space, question: str) -> dict:
 
 async def _vector(conn, sp: G.Space, question: str) -> dict:
     sql = Z.search_sql()
-    titles = {r[0]: r[1] for r in await T._rows(conn, "SELECT doc_code, title FROM di_doc WHERE space_key = :space AND internal = 1", space=sp.key)}
+    titles = {r[0]: r[1] for r in await T._rows(conn, "SELECT doc_code, title FROM dia_doc WHERE space_key = :space AND internal = 1", space=sp.key)}
     found = await T._rows(conn, sql, q=question, space=sp.key, k=TOP_K)
     cols = ["순위", "문서", "청크 ID", "쪽", "청크 첫 줄", "거리"]
     rows = [dict(zip(cols, (i, titles.get(code, code), chunk, page, str(text or "").split("\n", 1)[0], round(float(distance), 4)), strict=True))

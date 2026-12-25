@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 """문서 변경 영향도 분석 — 문서 세트의 내규를 ② Vector Search 에 올리고 연결한다 (설계 docs/design/10 10.6).
 
-    ./venv/bin/python scripts/di_vector.py own --pdf <PDF 폴더>        # 아직 올리지 않은 내규를 조항 단위로 잘라 올리고 DI_DOC.vec_doc_id 에 연결한다
+    ./venv/bin/python scripts/di_vector.py own --pdf <PDF 폴더>        # 아직 올리지 않은 내규를 조항 단위로 잘라 올리고 DIA_DOC.vec_doc_id 에 연결한다
     ./venv/bin/python scripts/di_vector.py own                        # 무엇이 연결되어 있나
     ./venv/bin/python scripts/di_vector.py own --find "협회 심사 신청 기한"   # 그 내규들에서 찾아 본다(LLM 을 부르지 않는다)
     ./venv/bin/python scripts/di_vector.py own --drop                 # 이 스크립트가 올려 연결한 문서를 ② 에서 지우고 연결을 푼다
 
-  --pdf 폴더     파일 이름은 테이블의 것(DI_DOC.filename)과 같아야 한다. 그래프의 기준 버전만 올린다. 외부 규정은 올리지 않는다(찾을 대상이 내규다)
+  --pdf 폴더     파일 이름은 테이블의 것(DIA_DOC.filename)과 같아야 한다. 그래프의 기준 버전만 올린다. 외부 규정은 올리지 않는다(찾을 대상이 내규다)
   --replace      이미 올린 것도 지우고 다시 올린다
 
 올린 문서는 ② Vector Search 의 문서 목록에도 보인다(테이블이 같다). 올리는 길도 그 화면과 같다 — `vector_search.upload_document(chunker="clause")`.

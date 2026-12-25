@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""문서 변경 영향도 분석 — 원고 폴더의 문서를 추출하고 개정판을 비교해 테이블(`DI_*`)에 저장한다 (설계 docs/design/10 6절).
+"""문서 변경 영향도 분석 — 원고 폴더의 문서를 추출하고 개정판을 비교해 테이블(`DIA_*`)에 저장한다 (설계 docs/design/10 6절).
 
     ./venv/bin/python scripts/di_load.py <원고 폴더> --space own --graph DI_OWN --label "가상 회사 문서 세트" --pdf <PDF 폴더>
     ./venv/bin/python scripts/di_load.py --drop own          # 문서 세트를 지운다(문서 · 조문 · 추출한 사실 전부, 되돌릴 수 없다)
@@ -33,8 +33,8 @@ from app.di_graph import DiError, Space  # noqa: E402
 
 
 async def list_spaces(conn) -> None:
-    rows = await T._rows(conn, "SELECT s.space_key, s.graph_prefix, s.label, s.graph_status, (SELECT COUNT(*) FROM di_doc d WHERE d.space_key = s.space_key) "
-                               "FROM di_space s ORDER BY s.space_key")
+    rows = await T._rows(conn, "SELECT s.space_key, s.graph_prefix, s.label, s.graph_status, (SELECT COUNT(*) FROM dia_doc d WHERE d.space_key = s.space_key) "
+                               "FROM dia_space s ORDER BY s.space_key")
     for key, prefix, label, status, n in rows:
         print(f"{key:14s} {prefix:16s} 문서 버전 {n:3d}개 · 그래프 {status} · {label}")
     if not rows:
@@ -57,7 +57,7 @@ async def load(conn, args) -> int:
         rev = corpus.doc(vd.code, vd.version).revision or {}
         vd.given(rev.get("label"), str(rev["effective"]) if rev.get("effective") else None)
     files = {(r["code"], r["version"]): r["file"] for r in json.loads((Path(args.pdf) / "manifest.json").read_text(encoding="utf-8"))} if args.pdf else {}
-    there = (await T._rows(conn, "SELECT COUNT(*) FROM di_doc WHERE space_key = :k", k=sp.key))[0][0]
+    there = (await T._rows(conn, "SELECT COUNT(*) FROM dia_doc WHERE space_key = :k", k=sp.key))[0][0]
     if there and not args.replace:
         print(f"이미 있는 문서 세트입니다({sp.key}, 문서 버전 {there}개) — 다시 넣으려면 --replace")
         return 1

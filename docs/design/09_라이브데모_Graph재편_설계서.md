@@ -97,22 +97,22 @@ CREATE TABLE app_demo (
 
 ## 4. 문서 영향분석 — 데이터
 
-### 4.1 테이블 (접두어 `DI_`)
+### 4.1 테이블 (접두어 `DIA_`)
 
 테이블이 정본이고 RDF 는 여기서 만들어 낸다(5절). 문서 본문 조각과 임베딩은 지금의 `VEC_DOC`, `VEC_CHUNK` 를 그대로 쓴다.
 
 | 테이블 | 한 줄 | 주요 컬럼 |
 |---|---|---|
-| `DI_KIND` | 문서 종류 계층 | kind_code, parent_code, label, side(EXT, INT) |
-| `DI_TOPIC` | 주제 계층 | topic_code, parent_code, label, hint(낱말) |
-| `DI_DOC` | 문서의 속성 | doc_id(= `VEC_DOC.doc_id`), space_key, side, kind_code, issuer, title, version_label, effective_date, prev_doc_id(앞 판) |
+| `DIA_KIND` | 문서 종류 계층 | kind_code, parent_code, label, side(EXT, INT) |
+| `DIA_TOPIC` | 주제 계층 | topic_code, parent_code, label, hint(낱말) |
+| `DIA_DOC` | 문서의 속성 | doc_id(= `VEC_DOC.doc_id`), space_key, side, kind_code, issuer, title, version_label, effective_date, prev_doc_id(앞 판) |
 | `DOC_PAGES` | 쪽마다의 원문 | doc_id, page_num, text. 올릴 때 남긴다(7절) |
-| `DI_CLAUSE` | 조항 | clause_id, doc_id, label(제12조), art_no, para_no, title, body, page_from, page_to, parent_id, seq, embedding |
-| `DI_CLAUSE_TOPIC` | 조항의 주제 | clause_id, topic_code, confidence, method |
-| `DI_LINK` | 조항 사이의 관계 | link_id, from_clause_id, to_clause_id, to_doc_id, rel_type, method(RULE, LLM), confidence, evidence(근거 문장), active |
-| `DI_DIFF` | 앞 판과 뒤 판의 조항 대조 | old_doc_id, new_doc_id, old_clause_id, new_clause_id, change(ADDED, CHANGED, DELETED, SAME), similarity |
-| `DI_RUN`, `DI_RUN_ITEM` | 영향 분석 한 번과 찾은 조항 | run_id, 기준 조항, 방식, 걸린 시간 / clause_id, 방식(LLM, VECTOR, ONTO), 점수, 경로(JSON), 까닭 |
-| `DI_GUIDE` | 개정 안내 | run_id, clause_id, current_text, proposed_text, reason, basis(JSON), elapsed_ms |
+| `DIA_CLAUSE` | 조항 | clause_id, doc_id, label(제12조), art_no, para_no, title, body, page_from, page_to, parent_id, seq, embedding |
+| `DIA_CLAUSE_TOPIC` | 조항의 주제 | clause_id, topic_code, confidence, method |
+| `DIA_LINK` | 조항 사이의 관계 | link_id, from_clause_id, to_clause_id, to_doc_id, rel_type, method(RULE, LLM), confidence, evidence(근거 문장), active |
+| `DIA_DIFF` | 앞 판과 뒤 판의 조항 대조 | old_doc_id, new_doc_id, old_clause_id, new_clause_id, change(ADDED, CHANGED, DELETED, SAME), similarity |
+| `DIA_RUN`, `DIA_RUN_ITEM` | 영향 분석 한 번과 찾은 조항 | run_id, 기준 조항, 방식, 걸린 시간 / clause_id, 방식(LLM, VECTOR, ONTO), 점수, 경로(JSON), 까닭 |
+| `DIA_GUIDE` | 개정 안내 | run_id, clause_id, current_text, proposed_text, reason, basis(JSON), elapsed_ms |
 
 - 관계 종류(`rel_type`): `BASED_ON`(근거한다), `DELEGATED_BY`(위임받았다), `CITES`(인용한다). 뒤의 둘은 앞의 하위 종류다.
 - 문서 묶음(`space_key`)으로 데모마다 문서를 나눈다. 지금은 하나다.
@@ -146,11 +146,11 @@ CREATE TABLE app_demo (
 
 | 내용 | 트리플 | 나온 곳 |
 |---|---|---|
-| 문서 종류 계층 | `:InternalGuideline rdfs:subClassOf :InternalNorm` | `DI_KIND` |
-| 주제 계층 | `:TopicInfoBarrier :broader :TopicConflict` | `DI_TOPIC` |
-| 문서 | `:doc25 rdf:type :AssociationStandard`, 라벨, 시행일, 앞 판 | `DI_DOC` |
-| 조항 | `:c1203 :partOf :doc25`, 라벨, `:hasTopic` | `DI_CLAUSE`, `DI_CLAUSE_TOPIC` |
-| 관계 | `:c88 :delegatedBy :c1203` | `DI_LINK`(active 인 것) |
+| 문서 종류 계층 | `:InternalGuideline rdfs:subClassOf :InternalNorm` | `DIA_KIND` |
+| 주제 계층 | `:TopicInfoBarrier :broader :TopicConflict` | `DIA_TOPIC` |
+| 문서 | `:doc25 rdf:type :AssociationStandard`, 라벨, 시행일, 앞 판 | `DIA_DOC` |
+| 조항 | `:c1203 :partOf :doc25`, 라벨, `:hasTopic` | `DIA_CLAUSE`, `DIA_CLAUSE_TOPIC` |
+| 관계 | `:c88 :delegatedBy :c1203` | `DIA_LINK`(active 인 것) |
 | 규칙 | `:delegatedBy rdfs:subPropertyOf :basedOn`, `:basedOn rdf:type owl:TransitiveProperty`, `:partOf rdfs:domain :Clause` | 고정 |
 
 조항 본문과 임베딩은 넣지 않는다. IRI 의 끝이 테이블의 ID 라서 서로 잇는다.
@@ -228,7 +228,7 @@ CREATE TABLE app_demo (
 2. 문서 속성: 종류, 기관, 판, 시행일. 올릴 때 넣거나 첫 쪽에서 LLM 이 어림하고 사람이 고친다.
 3. 조항 나누기와 조항 임베딩.
 4. 주제와 관계 뽑기(4.4).
-5. 같은 문서의 앞 판이 있으면 조항 대조(`DI_DIFF`).
+5. 같은 문서의 앞 판이 있으면 조항 대조(`DIA_DIFF`).
 6. RDF 반영(5.2).
 
 ### 9.2 영향 분석
@@ -239,7 +239,7 @@ CREATE TABLE app_demo (
 4. 합치기: 온톨로지로 찾은 것을 위에, 벡터로만 찾은 것은 「글이 비슷함」 으로 따로 표시한다.
 5. 개정 안내: 영향 조항마다 LLM 이 현행, 개정안, 사유, 근거 조항을 만든다. 「사람이 확인할 초안」 으로 표시한다.
 
-개정 안내는 조항마다 LLM 을 부르므로 미리 만들어 `DI_GUIDE` 에 저장한다. 시연에서는 저장된 결과를 열고, 고른 한 조항만 즉석에서 다시 만든다.
+개정 안내는 조항마다 LLM 을 부르므로 미리 만들어 `DIA_GUIDE` 에 저장한다. 시연에서는 저장된 결과를 열고, 고른 한 조항만 즉석에서 다시 만든다.
 
 ### 9.3 세 방식 비교
 

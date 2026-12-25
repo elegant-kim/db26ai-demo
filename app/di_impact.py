@@ -33,7 +33,7 @@ from app.di_book import Book, Doc, Proof
 
 logger = logging.getLogger(__name__)
 
-# 엔진이 쓰는 질의(`di_queries.QUERIES` 의 키). 조항 사이의 경로 질의는 없다 — 영향 범위는 한 단계 관계(DI_EDGE)로 푼다
+# 엔진이 쓰는 질의(`di_queries.QUERIES` 의 키). 조항 사이의 경로 질의는 없다 — 영향 범위는 한 단계 관계(DIA_EDGE)로 푼다
 NEEDS = ("changes", "added", "aspects", "effective", "added_basis", "internal_units", "units", "parts", "topics", "term_users", "term_adopters", "term_renamed",
          "value_check", "value_impact", "deferred", "gap", "covered", "renumbered_cited", "owners", "approvals", "responsible", "scope_stated", "scope_pairs",
          "company_scopes")
@@ -71,7 +71,7 @@ class Answers:
 
 @dataclass(frozen=True)
 class Edge:
-    """DI_EDGE 의 한 줄."""
+    """DIA_EDGE 의 한 줄."""
     src: str
     rel: str
     dst: str

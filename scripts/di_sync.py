@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""문서 변경 영향도 분석 — 테이블(`DI_*`)의 문서 세트를 RDF 그래프에 반영한다 (설계 docs/design/10 6.3).
+"""문서 변경 영향도 분석 — 테이블(`DIA_*`)의 문서 세트를 RDF 그래프에 반영한다 (설계 docs/design/10 6.3).
 
     ./venv/bin/python scripts/di_sync.py own                               # 그래프와 비교해 다른 만큼만 고친다(처음이면 만든다)
     ./venv/bin/python scripts/di_sync.py own --base XS=2026-07-01        # 기준 버전을 정한다(문서마다 하나씩, 안 주면 가장 최근 개정의 바로 앞)

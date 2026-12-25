@@ -20,7 +20,7 @@ watch(() => props.store.space, async (space) => {
   try { model.value = await getTables(space); error.value = '' } catch (e) { error.value = errorMessage(e, '테이블 모델을 조회하지 못했습니다.') }
 }, { immediate: true })
 
-const selected = ref('DI_CLAUSE')
+const selected = ref('DIA_CLAUSE')
 const use = ref('')
 const table = computed(() => model.value?.tables.find((t) => t.name === selected.value) ?? model.value?.tables[0] ?? null)
 const uses = computed(() => [{ value: '', label: '전체' }, ...Object.entries(model.value?.uses ?? {}).map(([value, label]) => ({ value, label }))])
@@ -41,7 +41,7 @@ function pickUse(v: string) {
         <span class="key"><i class="solid"></i>외래키</span><span class="key"><i class="dash"></i>참조</span>
       </div>
       <TableDiagram :model="model" :selected="table.name" :use="use" @select="(v: string) => (selected = v)" />
-      <p class="foot">주요 테이블 {{ model.tables.length }}개(DI_ 테이블은 전체 {{ model.total }}개)</p>
+      <p class="foot">주요 테이블 {{ model.tables.length }}개(DIA_ 테이블은 전체 {{ model.total }}개)</p>
     </Card>
 
     <Card class="lg:col-span-5 min-w-0" :title="table.name" :icon="Table2">

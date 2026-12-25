@@ -63,7 +63,7 @@ export interface IndexInfo {
 export interface VizPoint { chunk_id: number; source_file: string; page_num: number; x: number; y: number; matched: boolean }
 export interface VizData { success: boolean; points: VizPoint[]; query_point?: { x: number; y: number; label: string }; total_chunks?: number; error?: string }
 export interface DocItem { doc_id: number; filename: string; upload_date: string; status: string; chunks_count: number; embed_dim?: number | null; linked?: DocLinks }
-/** 문서에 연결된 것 — 라이브 데모의 내규(DI_DOC, 삭제 차단) · 패턴이 맞는 시연 카드. null = 확인 실패 */
+/** 문서에 연결된 것 — 라이브 데모의 내규(DIA_DOC, 삭제 차단) · 패턴이 맞는 시연 카드. null = 확인 실패 */
 export interface DocLinks { rules: string[] | null; card_ids: number[] | null }
 export interface TableAction { success: boolean; tables?: { table: string; status: string; message?: string }[]; created?: string[]; existing?: string[]; sql_executed?: string; error?: string }
 export interface EmbeddingConfig { success: boolean; source: 'database' | 'external'; model: string; external_api_url?: string; external_api_key_set?: boolean; message?: string; error?: string }

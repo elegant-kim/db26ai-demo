@@ -11,9 +11,9 @@
 --   · payload 에는 문서의 글이 들어 있다 — 문서 세트를 지우면 함께 지워진다(ON DELETE CASCADE).
 -- 멱등이 아니다(테이블이 있으면 ORA-00955). 원복: 66_doc_impact_runs_rollback.sql
 
-CREATE TABLE di_run (
+CREATE TABLE dia_run (
   run_id         NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  space_key      VARCHAR2(30) NOT NULL REFERENCES di_space ON DELETE CASCADE,
+  space_key      VARCHAR2(30) NOT NULL REFERENCES dia_space ON DELETE CASCADE,
   run_kind       VARCHAR2(10) NOT NULL CHECK (run_kind IN ('IMPACT', 'ADVICE', 'COMPARE')),
   method         VARCHAR2(10) CHECK (method IN ('nlp', 'vector', 'ontology')),            -- COMPARE 의 방식
   question       VARCHAR2(1000 CHAR),                     -- COMPARE 의 자연어 질의
@@ -21,11 +21,11 @@ CREATE TABLE di_run (
   status         VARCHAR2(10) DEFAULT 'OK' NOT NULL CHECK (status IN ('OK', 'PARTIAL', 'ERROR')),
   payload        CLOB NOT NULL CHECK (payload IS JSON),
   elapsed_ms     NUMBER,
-  graph_built_at VARCHAR2(20),                            -- 실행할 때의 그래프 — DI_SPACE.graph_built_at 을 ISO 글자로(UTC)
+  graph_built_at VARCHAR2(20),                            -- 실행할 때의 그래프 — DIA_SPACE.graph_built_at 을 ISO 글자로(UTC)
   pinned         NUMBER(1) DEFAULT 0 NOT NULL,            -- 1 = 자동으로 지우지 않는다
   note           VARCHAR2(400 CHAR),
   created_at     TIMESTAMP DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL,
-  CONSTRAINT di_run_method_ck CHECK ((run_kind = 'COMPARE' AND method IS NOT NULL) OR (run_kind <> 'COMPARE' AND method IS NULL))
+  CONSTRAINT dia_run_method_ck CHECK ((run_kind = 'COMPARE' AND method IS NOT NULL) OR (run_kind <> 'COMPARE' AND method IS NULL))
 );
-CREATE INDEX di_run_space_ix ON di_run (space_key, run_kind, method, run_id);
-COMMENT ON TABLE di_run IS '문서 변경 영향도 분석 — 화면에서 실행한 분석, 의견, 비교의 결과(app/di_runs.py)';
+CREATE INDEX dia_run_space_ix ON dia_run (space_key, run_kind, method, run_id);
+COMMENT ON TABLE dia_run IS '문서 변경 영향도 분석 — 화면에서 실행한 분석, 의견, 비교의 결과(app/di_runs.py)';

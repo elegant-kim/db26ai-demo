@@ -73,7 +73,7 @@ def leaks(text: str) -> list[str]:
 
 # ── ① 생성된 SQL ─────────────────────────────────────────────────────────────
 OWNER = "DEMO26AI"
-GOOD = "SELECT c.CLAUSE_ID, d.TITLE FROM \"DEMO26AI\".\"DI_CLAUSE\" c JOIN DI_DOC d ON d.DOC_ID = c.DOC_ID WHERE d.INTERNAL = 1 AND UPPER(c.BODY) LIKE UPPER('%영업일%')"
+GOOD = "SELECT c.CLAUSE_ID, d.TITLE FROM \"DEMO26AI\".\"DIA_CLAUSE\" c JOIN DIA_DOC d ON d.DOC_ID = c.DOC_ID WHERE d.INTERNAL = 1 AND UPPER(c.BODY) LIKE UPPER('%영업일%')"
 
 
 class TestGeneratedSql:
@@ -82,41 +82,41 @@ class TestGeneratedSql:
         assert N.tidy(text) == GOOD
 
     @pytest.mark.parametrize("sql", [
-        GOOD, "WITH hit AS (SELECT CLAUSE_ID FROM DI_CLAUSE WHERE DBMS_LOB.INSTR(BODY, '심사') > 0) SELECT CLAUSE_ID FROM hit",
-        "SELECT CLAUSE_ID FROM DI_CLAUSE WHERE BODY LIKE '%DROP; DELETE%' OR TITLE LIKE '%O''Reilly%'",
-        "SELECT CLAUSE_ID FROM DI_CLAUSE WHERE DOC_ID IN (SELECT DOC_ID FROM DI_DOC WHERE SPACE_KEY = 'own')",
-        "SELECT EXTRACT(YEAR FROM SYSDATE) AS Y, CLAUSE_ID FROM DI_CLAUSE", "SELECT TRIM(LEADING '0' FROM TITLE) AS Y, CLAUSE_ID FROM DI_CLAUSE",
-        "SELECT CLAUSE_ID FROM DEMO26AI.DI_CLAUSE c, demo26ai.di_doc d WHERE c.DOC_ID = d.DOC_ID (+) ORDER BY c.SEQ OFFSET 5 ROWS FETCH NEXT 10 ROWS ONLY",
-        "WITH a (n) AS (SELECT CLAUSE_ID FROM DI_CLAUSE), b AS (SELECT n FROM a) SELECT n AS CLAUSE_ID FROM b JOIN a USING (n)",
-        "SELECT CLAUSE_ID, COUNT(*) OVER (PARTITION BY DOC_ID) FROM (DI_CLAUSE INNER JOIN DI_DOC USING (DOC_ID)) WHERE TITLE IS NOT DISTINCT FROM '가'",
-        "SELECT c.CLAUSE_ID AS \"조항 번호\", d.TITLE AS \"문서's\" FROM DI_CLAUSE c JOIN DI_DOC d ON d.DOC_ID = c.DOC_ID -- 내규만",
-        "SELECT CLAUSE_ID FROM DI_CLAUSE WHERE TITLE = '가' EXCEPT SELECT CLAUSE_ID FROM DI_CLAUSE WHERE TITLE = '나'"])
+        GOOD, "WITH hit AS (SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE DBMS_LOB.INSTR(BODY, '심사') > 0) SELECT CLAUSE_ID FROM hit",
+        "SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE BODY LIKE '%DROP; DELETE%' OR TITLE LIKE '%O''Reilly%'",
+        "SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE DOC_ID IN (SELECT DOC_ID FROM DIA_DOC WHERE SPACE_KEY = 'own')",
+        "SELECT EXTRACT(YEAR FROM SYSDATE) AS Y, CLAUSE_ID FROM DIA_CLAUSE", "SELECT TRIM(LEADING '0' FROM TITLE) AS Y, CLAUSE_ID FROM DIA_CLAUSE",
+        "SELECT CLAUSE_ID FROM DEMO26AI.DIA_CLAUSE c, demo26ai.dia_doc d WHERE c.DOC_ID = d.DOC_ID (+) ORDER BY c.SEQ OFFSET 5 ROWS FETCH NEXT 10 ROWS ONLY",
+        "WITH a (n) AS (SELECT CLAUSE_ID FROM DIA_CLAUSE), b AS (SELECT n FROM a) SELECT n AS CLAUSE_ID FROM b JOIN a USING (n)",
+        "SELECT CLAUSE_ID, COUNT(*) OVER (PARTITION BY DOC_ID) FROM (DIA_CLAUSE INNER JOIN DIA_DOC USING (DOC_ID)) WHERE TITLE IS NOT DISTINCT FROM '가'",
+        "SELECT c.CLAUSE_ID AS \"조항 번호\", d.TITLE AS \"문서's\" FROM DIA_CLAUSE c JOIN DIA_DOC d ON d.DOC_ID = c.DOC_ID -- 내규만",
+        "SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE TITLE = '가' EXCEPT SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE TITLE = '나'"])
     def test_reading_the_two_tables_is_allowed(self, sql):
         assert N.check(sql, OWNER) == ""
 
     @pytest.mark.parametrize("sql, why", [
-        ("", "SELECT 문이 아닙니다"), ("죄송합니다. 만들 수 없습니다", "SELECT 문이 아닙니다"), ("DELETE FROM DI_CLAUSE", "SELECT 문이 아닙니다"), (f"{GOOD}; DROP TABLE DI_DOC", "문장이 둘 이상"),
-        ("SELECT CLAUSE_ID FROM DI_CLAUSE FOR UPDATE", "허용하지 않는 구문"), ("WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM DI_DOC", "문장이 둘 이상"),
-        ("SELECT CLAUSE_ID FROM DI_CLAUSE WHERE (TITLE = '가'", "괄호가 맞지 않습니다"), ("SELECT CLAUSE_ID FROM DI_CLAUSE WHERE TITLE LIKE '%가", "허용하지 않는 구문입니다: '"),
+        ("", "SELECT 문이 아닙니다"), ("죄송합니다. 만들 수 없습니다", "SELECT 문이 아닙니다"), ("DELETE FROM DIA_CLAUSE", "SELECT 문이 아닙니다"), (f"{GOOD}; DROP TABLE DIA_DOC", "문장이 둘 이상"),
+        ("SELECT CLAUSE_ID FROM DIA_CLAUSE FOR UPDATE", "허용하지 않는 구문"), ("WITH FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END; SELECT f FROM DIA_DOC", "문장이 둘 이상"),
+        ("SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE (TITLE = '가'", "괄호가 맞지 않습니다"), ("SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE TITLE LIKE '%가", "허용하지 않는 구문입니다: '"),
         # 다른 테이블 — FROM 절을 어떻게 적든
         ("SELECT * FROM USER_TABLES", "허용하지 않는 테이블입니다: USER_TABLES"), ("SELECT CLAUSE_ID FROM V$SQL", "V$SQL"), ("SELECT CLAUSE_ID FROM/**/USER_TABLES", "USER_TABLES"),
-        ("SELECT CLAUSE_ID FROM DI_CLAUSE JOIN SYS.USER$ u ON 1 = 1", "SYS.USER$"), ("SELECT CLAUSE_ID FROM OTHER.DI_CLAUSE", "OTHER.DI_CLAUSE"),
-        ("SELECT c.CLAUSE_ID, u.TEXT FROM DI_CLAUSE c, USER_SOURCE u", "허용하지 않는 테이블입니다: USER_SOURCE"), ("SELECT 1 FROM DI_DOC d JOIN DI_CLAUSE c ON c.DOC_ID = d.DOC_ID, ALL_USERS u", "ALL_USERS"),
-        ("SELECT 1 FROM DI_CLAUSE JOIN DI_DOC USING (DOC_ID), ALL_USERS u", "ALL_USERS"), ("SELECT CLAUSE_ID FROM DI_CLAUSE c CROSS JOIN /* 주석 */ \"SH\" . \"SALES\" s", "SH.SALES"),
-        ("SELECT CLAUSE_ID FROM (SELECT 1 AS CLAUSE_ID FROM DI_DOC, USER_OBJECTS)", "USER_OBJECTS"), ("SELECT 1 FROM (DI_CLAUSE c CROSS JOIN ALL_USERS u)", "ALL_USERS"), ("SELECT 1 FROM (ALL_USERS) u", "ALL_USERS"),
-        ("SELECT 1 FROM ((DI_CLAUSE c JOIN DI_DOC d ON d.DOC_ID = c.DOC_ID) JOIN ALL_USERS u ON 1 = 1)", "ALL_USERS"), ("SELECT 1 FROM DI_CLAUSE c, LATERAL (SELECT USERNAME FROM ALL_USERS) x", "ALL_USERS"),
-        ("SELECT CLAUSE_ID FROM DI_CLAUSE UNION ALL SELECT USER_ID FROM ALL_USERS", "ALL_USERS"), ("SELECT 1 FROM DI_CLAUSE PARTITION BY (X) RIGHT OUTER JOIN ALL_USERS ON 1 = 1", "ALL_USERS"),
-        ("SELECT TRIM(SELECT MAX(USERNAME) FROM ALL_USERS) FROM DI_CLAUSE", "ALL_USERS"), ("SELECT 1 FROM DI_CLAUSE WHERE TITLE IS DISTINCT FROM (SELECT MAX(USERNAME) FROM ALL_USERS)", "ALL_USERS"),
+        ("SELECT CLAUSE_ID FROM DIA_CLAUSE JOIN SYS.USER$ u ON 1 = 1", "SYS.USER$"), ("SELECT CLAUSE_ID FROM OTHER.DIA_CLAUSE", "OTHER.DIA_CLAUSE"),
+        ("SELECT c.CLAUSE_ID, u.TEXT FROM DIA_CLAUSE c, USER_SOURCE u", "허용하지 않는 테이블입니다: USER_SOURCE"), ("SELECT 1 FROM DIA_DOC d JOIN DIA_CLAUSE c ON c.DOC_ID = d.DOC_ID, ALL_USERS u", "ALL_USERS"),
+        ("SELECT 1 FROM DIA_CLAUSE JOIN DIA_DOC USING (DOC_ID), ALL_USERS u", "ALL_USERS"), ("SELECT CLAUSE_ID FROM DIA_CLAUSE c CROSS JOIN /* 주석 */ \"SH\" . \"SALES\" s", "SH.SALES"),
+        ("SELECT CLAUSE_ID FROM (SELECT 1 AS CLAUSE_ID FROM DIA_DOC, USER_OBJECTS)", "USER_OBJECTS"), ("SELECT 1 FROM (DIA_CLAUSE c CROSS JOIN ALL_USERS u)", "ALL_USERS"), ("SELECT 1 FROM (ALL_USERS) u", "ALL_USERS"),
+        ("SELECT 1 FROM ((DIA_CLAUSE c JOIN DIA_DOC d ON d.DOC_ID = c.DOC_ID) JOIN ALL_USERS u ON 1 = 1)", "ALL_USERS"), ("SELECT 1 FROM DIA_CLAUSE c, LATERAL (SELECT USERNAME FROM ALL_USERS) x", "ALL_USERS"),
+        ("SELECT CLAUSE_ID FROM DIA_CLAUSE UNION ALL SELECT USER_ID FROM ALL_USERS", "ALL_USERS"), ("SELECT 1 FROM DIA_CLAUSE PARTITION BY (X) RIGHT OUTER JOIN ALL_USERS ON 1 = 1", "ALL_USERS"),
+        ("SELECT TRIM(SELECT MAX(USERNAME) FROM ALL_USERS) FROM DIA_CLAUSE", "ALL_USERS"), ("SELECT 1 FROM DIA_CLAUSE WHERE TITLE IS DISTINCT FROM (SELECT MAX(USERNAME) FROM ALL_USERS)", "ALL_USERS"),
         # 이름과 글로 감춘 것
-        ("SELECT \"WHERE\".CLAUSE_ID FROM DI_CLAUSE \"WHERE\", ALL_USERS u", "ALL_USERS"), ("SELECT 1 FROM DI_CLAUSE MODEL, ALL_USERS u", "MODEL"), ("SELECT 1 FROM DI_CLAUSE FETCH, ALL_USERS u", "FETCH"),
-        ("SELECT 1 FROM DI_CLAUSE OFFSET, ALL_USERS u", "OFFSET"), ("SELECT 1 FROM DI_CLAUSE EXCEPT, ALL_USERS u", "EXCEPT"),
-        ("SELECT TITLE AS \"a'\", (SELECT MAX(USERNAME) FROM ALL_USERS) AS \"b'\" FROM DI_CLAUSE", "ALL_USERS"), ("SELECT TITLE AS \"/*\", (SELECT 1 FROM ALL_USERS) AS \"*/\" FROM DI_CLAUSE", "ALL_USERS"),
-        ("SELECT q'X'X' AS a, (SELECT 1 FROM ALL_USERS) AS b, 'z' FROM DI_CLAUSE", "Q 따옴표"), ("SELECT CLAUSE_ID FROM DI_CLAUSE WHERE BODY LIKE q'[it's]' OR 1 = 1", "Q 따옴표"),
-        ("WITH sales AS (SELECT * FROM sh.sales) SELECT 1 FROM sales", "SH.SALES"), ("SELECT (SELECT 1 FROM ALL_USERS) FROM DI_CLAUSE WHERE EXISTS (WITH ALL_USERS AS (SELECT 1 n FROM DUAL) SELECT n FROM ALL_USERS)", "ALL_USERS"),
-        ("SELECT CLAUSE_ID FROM DI_CLAUSE@OTHER_DB", "허용하지 않는 구문입니다: @"),
+        ("SELECT \"WHERE\".CLAUSE_ID FROM DIA_CLAUSE \"WHERE\", ALL_USERS u", "ALL_USERS"), ("SELECT 1 FROM DIA_CLAUSE MODEL, ALL_USERS u", "MODEL"), ("SELECT 1 FROM DIA_CLAUSE FETCH, ALL_USERS u", "FETCH"),
+        ("SELECT 1 FROM DIA_CLAUSE OFFSET, ALL_USERS u", "OFFSET"), ("SELECT 1 FROM DIA_CLAUSE EXCEPT, ALL_USERS u", "EXCEPT"),
+        ("SELECT TITLE AS \"a'\", (SELECT MAX(USERNAME) FROM ALL_USERS) AS \"b'\" FROM DIA_CLAUSE", "ALL_USERS"), ("SELECT TITLE AS \"/*\", (SELECT 1 FROM ALL_USERS) AS \"*/\" FROM DIA_CLAUSE", "ALL_USERS"),
+        ("SELECT q'X'X' AS a, (SELECT 1 FROM ALL_USERS) AS b, 'z' FROM DIA_CLAUSE", "Q 따옴표"), ("SELECT CLAUSE_ID FROM DIA_CLAUSE WHERE BODY LIKE q'[it's]' OR 1 = 1", "Q 따옴표"),
+        ("WITH sales AS (SELECT * FROM sh.sales) SELECT 1 FROM sales", "SH.SALES"), ("SELECT (SELECT 1 FROM ALL_USERS) FROM DIA_CLAUSE WHERE EXISTS (WITH ALL_USERS AS (SELECT 1 n FROM DUAL) SELECT n FROM ALL_USERS)", "ALL_USERS"),
+        ("SELECT CLAUSE_ID FROM DIA_CLAUSE@OTHER_DB", "허용하지 않는 구문입니다: @"),
         # 함수 — 허용 목록에 없는 것은 모두
-        ("SELECT DBMS_CLOUD_AI.GENERATE('x') FROM DI_CLAUSE", "허용하지 않는 함수입니다: DBMS_CLOUD_AI.GENERATE"), ("SELECT HTTPURITYPE('http://x').getclob() FROM DI_CLAUSE", "HTTPURITYPE"),
-        ("SELECT APEX_WEB_SERVICE.MAKE_REST_REQUEST('http://x') FROM DI_CLAUSE", "APEX_WEB_SERVICE"), ("SELECT MY_FUNC(BODY) FROM DI_CLAUSE", "MY_FUNC"), ("SELECT CLAUSE_ID, SOME_PKG.SOME_FUNC AS x FROM DI_CLAUSE", "허용하지 않는 이름입니다: SOME_PKG"),
+        ("SELECT DBMS_CLOUD_AI.GENERATE('x') FROM DIA_CLAUSE", "허용하지 않는 함수입니다: DBMS_CLOUD_AI.GENERATE"), ("SELECT HTTPURITYPE('http://x').getclob() FROM DIA_CLAUSE", "HTTPURITYPE"),
+        ("SELECT APEX_WEB_SERVICE.MAKE_REST_REQUEST('http://x') FROM DIA_CLAUSE", "APEX_WEB_SERVICE"), ("SELECT MY_FUNC(BODY) FROM DIA_CLAUSE", "MY_FUNC"), ("SELECT CLAUSE_ID, SOME_PKG.SOME_FUNC AS x FROM DIA_CLAUSE", "허용하지 않는 이름입니다: SOME_PKG"),
         ("SELECT CLAUSE_ID FROM TABLE(F())", "허용하지 않는"), ("SELECT 1 FROM GRAPH_TABLE(g MATCH (a) COLUMNS (a.name AS n))", "GRAPH_TABLE"), ("SELECT XMLTYPE(BFILENAME('D', 'a.xml'), 873) FROM DUAL", "XMLTYPE")])
     def test_anything_else_is_refused(self, sql, why):
         assert why in N.check(sql, OWNER)
@@ -178,7 +178,7 @@ class TestGeneratedSql:
         assert "CLAUSE_ID 컬럼이 없습니다" in self._run(columns=("TITLE", "BODY"))[0]
         said, ran = self._run(error=RuntimeError("ORA-00904: \"X\": invalid identifier\n자세한 것"))
         assert said == 'ORA-00904: "X": invalid identifier' and ran[-1] == "ROLLBACK"
-        assert self._run(sql="DELETE FROM DI_DOC")[1] == []                                          # 검사에 걸린 문장은 접속도 빌리지 않는다
+        assert self._run(sql="DELETE FROM DIA_DOC")[1] == []                                          # 검사에 걸린 문장은 접속도 빌리지 않는다
 
 
 # ── ② 질의 분석 ──────────────────────────────────────────────────────────────
@@ -806,7 +806,7 @@ class TestService:
         for where, name, fn in ((L.J, "truth", truth), (L.C, "nlp", guess)):
             monkeypatch.setattr(where, name, fn)
         got = asyncio.run(L.compare(live.pool, "s", method=C.NLP, question="심사 기한은?", cards=["d:XB_a2-1"], kind="order", docs=["R01"], asked={"ms": 1, "calls": 5, "cards": []}, tell=told.append))
-        assert seen == [("심사 기한은?", 8, "RULE_S_PROFILE")] and told == [{"card": "", "key": "pick", "label": "조항 판정", "status": "done"}]
+        assert seen == [("심사 기한은?", 8, "DIA_S_PROFILE")] and told == [{"card": "", "key": "pick", "label": "조항 판정", "status": "done"}]
         assert got["cards"] == ["d:XB_a2-10", "d:XS_a30"] and (got["text"], got["calls"], got["kind"], got["kind_label"], got["docs"]) == ("답", 4, "", "", []) and "asked" not in got
         a, b = (x["score"] for x in got["answers"])
         assert a["fix"] == ["d:G03_a7"] and b["fix"] == ["d:M02_n12"] and a["wrong"] == b["wrong"] == [] and "d:M02_n12" in a["allowed"]

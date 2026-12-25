@@ -86,7 +86,7 @@ def is_missing_table(e: Exception) -> bool:
 
 # === 문서에 연결된 것 (삭제 전 경고) — 읽기만 한다 ===
 
-LINKED_RULES_SQL = """SELECT d.vec_doc_id, d.title FROM di_doc d
+LINKED_RULES_SQL = """SELECT d.vec_doc_id, d.title FROM dia_doc d
 WHERE d.vec_doc_id IS NOT NULL ORDER BY d.space_key, d.doc_code, d.version_label"""
 LINKED_CARDS_SQL = """SELECT d.doc_id, c.id FROM vec_doc d
 JOIN vec_demo_card c ON c.doc_pattern IS NOT NULL AND UPPER(d.filename) LIKE UPPER(c.doc_pattern)

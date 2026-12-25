@@ -1,9 +1,9 @@
-"""문서 변경 영향도 분석 — 조항의 이름과 글, 관계의 근거 문장을 테이블(`DI_*`)에서 읽는다. 설계 `docs/design/10` 5.7.
+"""문서 변경 영향도 분석 — 조항의 이름과 글, 관계의 근거 문장을 테이블(`DIA_*`)에서 읽는다. 설계 `docs/design/10` 5.7.
 
 그래프에는 조항의 글이 없다(이름과 관계만 있다). 영향 분석의 결과(`di_impact`)에 붙일 것을 여기서 읽는다:
   조항의 번호 · 제목 · 글(기준 버전과 개정된 버전), 관계마다의 근거 문장과 인용 문구, 요건과 용어의 이름, 변경의 앞뒤 글, 새 의무의 일부만 정해 둔 조항,
   부서 · 역할 · 주제 · 범위의 이름.
-이름은 그래프의 짧은 이름 그대로다(`d:G03_a8_p1`) — 질의의 답과 바로 이어진다. 그래프에 든 버전(`DI_DOC.graph_role`)만 읽는다.
+이름은 그래프의 짧은 이름 그대로다(`d:G03_a8_p1`) — 질의의 답과 바로 이어진다. 그래프에 든 버전(`DIA_DOC.graph_role`)만 읽는다.
 그래프가 테이블보다 낡았으면(STALE) 이름이 없는 조항이 있을 수 있다 — `Book.unit` 이 이름만 있는 것을 돌려준다.
 """
 from __future__ import annotations
@@ -196,9 +196,9 @@ def _say(why: str | None) -> str:
 async def read_book(conn, key: str) -> Book:
     """문서 세트의 그래프에 든 버전에서 — 조항의 이름과 글, 근거 문장, 요건과 용어, 변경의 앞뒤 글."""
     rows, b = T._rows, Book()
-    in_graph = "JOIN di_doc d ON d.doc_id = {} AND d.space_key = :s AND d.graph_role IS NOT NULL"
+    in_graph = "JOIN dia_doc d ON d.doc_id = {} AND d.space_key = :s AND d.graph_role IS NOT NULL"
     for code, version, title, short, kind, owner, role in await rows(
-            conn, "SELECT doc_code, version_label, title, short_title, kind, owner_org, graph_role FROM di_doc WHERE space_key = :s AND graph_role IS NOT NULL "
+            conn, "SELECT doc_code, version_label, title, short_title, kind, owner_org, graph_role FROM dia_doc WHERE space_key = :s AND graph_role IS NOT NULL "
                   "ORDER BY doc_code, version_label", s=key):
         old = b.docs.get(code)
         base = version if role == M.BASE or old is None else old.version
@@ -210,10 +210,10 @@ async def read_book(conn, key: str) -> Book:
         b.names[f"d:{cfg['company'].get('key', 'Company')}"] = cfg["company"].get("label", "")
 
     await _units(conn, key, b, in_graph)
-    src = f"JOIN di_clause c ON c.clause_id = {{}} JOIN di_prov p ON p.prov_id = c.prov_id {in_graph.format('c.doc_id')}"
+    src = f"JOIN dia_clause c ON c.clause_id = {{}} JOIN dia_prov p ON p.prov_id = c.prov_id {in_graph.format('c.doc_id')}"
     for code, unit, rel, tdoc, target, layer, sentence, cited, why, share in await rows(
-            conn, f"SELECT d.doc_code, p.prov_key, l.rel_type, td.doc_code, tp.prov_key, l.layer, l.evidence, l.cited_as, l.why, l.confidence FROM di_link l {src.format('l.src_clause_id')} "
-                  "JOIN di_clause t ON t.clause_id = l.dst_clause_id JOIN di_prov tp ON tp.prov_id = t.prov_id JOIN di_doc td ON td.doc_id = t.doc_id "
+            conn, f"SELECT d.doc_code, p.prov_key, l.rel_type, td.doc_code, tp.prov_key, l.layer, l.evidence, l.cited_as, l.why, l.confidence FROM dia_link l {src.format('l.src_clause_id')} "
+                  "JOIN dia_clause t ON t.clause_id = l.dst_clause_id JOIN dia_prov tp ON tp.prov_id = t.prov_id JOIN dia_doc td ON td.doc_id = t.doc_id "
                   "WHERE l.active = 1 AND l.status = 'ok' ORDER BY d.version_label, l.link_id", s=key):
         me, to = _node(code, unit), _node(tdoc, target)
         proof = Proof(layer, sentence or "", cited or "", _say(why), float(share) if share is not None else None)
@@ -223,33 +223,33 @@ async def read_book(conn, key: str) -> Book:
             b.links[(me, rel, to)] = proof                         # 같은 관계를 규칙도 LLM 도 적었으면 규칙의 문장(먼저 적힌 버전의 것)
     for code, name, unit, label, text, kind, layer, value, unit_of, direction in await rows(
             conn, "SELECT d.doc_code, q.req_key, p.prov_key, q.label, q.text, q.kind, q.layer, q.value, q.unit_of, q.direction "
-                  f"FROM di_req q {src.format('q.clause_id')} WHERE q.active = 1 ORDER BY d.version_label", s=key):
+                  f"FROM dia_req q {src.format('q.clause_id')} WHERE q.active = 1 ORDER BY d.version_label", s=key):
         b.reqs[_node(code, name)] = Req(_node(code, name), _node(code, unit), bare_label(label), text or "", kind, layer,
                                         float(value) if value is not None else None, unit_of or "", direction or "")
     for code, name, tdoc, target, layer, why in await rows(
-            conn, "SELECT d.doc_code, q.req_key, td.doc_code, o.req_key, r.layer, r.why FROM di_req_link r JOIN di_req q ON q.req_id = r.req_id AND q.active = 1 "
-                  f"{in_graph.format('q.doc_id')} JOIN di_req o ON o.req_id = r.to_req_id JOIN di_doc td ON td.doc_id = o.doc_id WHERE r.active = 1", s=key):
+            conn, "SELECT d.doc_code, q.req_key, td.doc_code, o.req_key, r.layer, r.why FROM dia_req_link r JOIN dia_req q ON q.req_id = r.req_id AND q.active = 1 "
+                  f"{in_graph.format('q.doc_id')} JOIN dia_req o ON o.req_id = r.to_req_id JOIN dia_doc td ON td.doc_id = o.doc_id WHERE r.active = 1", s=key):
         b.req_links[(_node(code, name), _node(tdoc, target))] = Proof(layer, why=_say(why))
     for code, name, label, unit in await rows(
-            conn, f"SELECT d.doc_code, t.term_key, t.label, p.prov_key FROM di_term t {src.format('t.def_clause_id')} ORDER BY d.version_label", s=key):
+            conn, f"SELECT d.doc_code, t.term_key, t.label, p.prov_key FROM dia_term t {src.format('t.def_clause_id')} ORDER BY d.version_label", s=key):
         b.terms.setdefault(_node(code, name), Term(_node(code, name), label, _node(code, unit)))
     for code, name, tdoc, target, layer, rel in await rows(
-            conn, "SELECT d.doc_code, t.term_key, td.doc_code, o.term_key, r.layer, r.rel_type FROM di_term_rel r JOIN di_term t ON t.term_id = r.term_id "
-                  f"{in_graph.format('t.doc_id')} JOIN di_term o ON o.term_id = r.to_term_id JOIN di_doc td ON td.doc_id = o.doc_id", s=key):
+            conn, "SELECT d.doc_code, t.term_key, td.doc_code, o.term_key, r.layer, r.rel_type FROM dia_term_rel r JOIN dia_term t ON t.term_id = r.term_id "
+                  f"{in_graph.format('t.doc_id')} JOIN dia_term o ON o.term_id = r.to_term_id JOIN dia_doc td ON td.doc_id = o.doc_id", s=key):
         pair = (_node(code, name), _node(tdoc, target))
         b.term_rels[pair] = Proof(layer)
         if rel == "adoptsTerm":
             b.adopts.add(pair)
     for code, unit, tdoc, target, layer in await rows(
-            conn, f"SELECT d.doc_code, p.prov_key, td.doc_code, t.term_key, u.layer FROM di_term_use u {src.format('u.clause_id')} "
-                  "JOIN di_term t ON t.term_id = u.term_id JOIN di_doc td ON td.doc_id = t.doc_id", s=key):
+            conn, f"SELECT d.doc_code, p.prov_key, td.doc_code, t.term_key, u.layer FROM dia_term_use u {src.format('u.clause_id')} "
+                  "JOIN dia_term t ON t.term_id = u.term_id JOIN dia_doc td ON td.doc_id = t.doc_id", s=key):
         b.uses[(_node(code, unit), _node(tdoc, target))] = Proof(layer)
     for name, code, label, day, notes in await rows(
-            conn, f"SELECT r.rev_key, d.doc_code, r.label, r.effective, r.notes FROM di_revision r {in_graph.format('r.to_doc_id')}", s=key):
+            conn, f"SELECT r.rev_key, d.doc_code, r.label, r.effective, r.notes FROM dia_revision r {in_graph.format('r.to_doc_id')}", s=key):
         b.revisions[f"d:{name}"] = Revision(f"d:{name}", code, label or "", day, tuple(T._unjson(notes, [])))
     for rev, name, note, layer, old, new in await rows(
-            conn, "SELECT r.rev_key, x.change_key, x.note, x.layer, o.body, n.body FROM di_change x JOIN di_revision r ON r.revision_id = x.revision_id "
-                  f"{in_graph.format('r.to_doc_id')} LEFT JOIN di_clause o ON o.clause_id = x.old_clause_id LEFT JOIN di_clause n ON n.clause_id = x.new_clause_id", s=key):
+            conn, "SELECT r.rev_key, x.change_key, x.note, x.layer, o.body, n.body FROM dia_change x JOIN dia_revision r ON r.revision_id = x.revision_id "
+                  f"{in_graph.format('r.to_doc_id')} LEFT JOIN dia_clause o ON o.clause_id = x.old_clause_id LEFT JOIN dia_clause n ON n.clause_id = x.new_clause_id", s=key):
         b.changes["d:" + M.local(rev, name)] = ChangeText(old or "", new or "", note or "", layer, f"d:{rev}")
     return b
 
@@ -260,7 +260,7 @@ async def _units(conn, key: str, b: Book, in_graph: str) -> None:
     many: dict[tuple[str, str], int] = {}
     data = await T._rows(
         conn, "SELECT d.doc_code, d.version_label, d.graph_role, c.clause_id, c.parent_id, c.addr, c.seq, c.kind, c.num_label, c.marker, c.title, c.body, p.prov_key "
-              f"FROM di_clause c JOIN di_prov p ON p.prov_id = c.prov_id {in_graph.format('c.doc_id')} WHERE c.tomb = 0 ORDER BY d.graph_role, d.version_label, c.seq", s=key)
+              f"FROM dia_clause c JOIN dia_prov p ON p.prov_id = c.prov_id {in_graph.format('c.doc_id')} WHERE c.tomb = 0 ORDER BY d.graph_role, d.version_label, c.seq", s=key)
     for r in data:
         by_id[r[3]] = r
         if r[7] == "Addendum":

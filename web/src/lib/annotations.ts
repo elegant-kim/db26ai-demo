@@ -135,7 +135,7 @@ export const ANNOTATION_SETS: Record<string, AnnotationSet> = {
 export function annotationSetFor(profile: string): { tables: AnnotationSet } | null {
   const p = (profile || '').toUpperCase()
   if (p.includes('RETAIL')) return { tables: ANNOTATION_SETS.RETAIL }
-  if (p.startsWith('RULE')) return { tables: ANNOTATION_SETS.RULE }
+  if (p.startsWith('DIA_')) return { tables: ANNOTATION_SETS.RULE }
   if (p.includes('SH')) return { tables: ANNOTATION_SETS.SH }
   return null
 }

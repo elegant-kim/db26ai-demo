@@ -1,4 +1,4 @@
-"""문서 변경 영향도 분석 — 화면에서 실행한 것의 결과를 저장하고 읽는다(DI_RUN, `sql/setup/65_doc_impact_runs.sql`). 설계 `docs/design/10` 11절.
+"""문서 변경 영향도 분석 — 화면에서 실행한 것의 결과를 저장하고 읽는다(DIA_RUN, `sql/setup/65_doc_impact_runs.sql`). 설계 `docs/design/10` 11절.
 
   IMPACT   영향 분석의 결과(`di_report.view`)          ADVICE   개정 검토 의견(`di_advice.Advices.dump`)
   COMPARE  세 방식 비교에서 방식 하나를 실행한 결과(`di_live` 가 화면에 준 것 그대로)
@@ -51,38 +51,38 @@ async def save(conn, space: str, kind: str, payload: dict, *, method: str = "", 
         out = cur.var(oracledb.DB_TYPE_NUMBER)
         cur.setinputsizes(payload=oracledb.DB_TYPE_CLOB)            # 32KB 를 넘는 글
         await cur.execute(
-            "INSERT INTO di_run (space_key, run_kind, method, question, subject, status, payload, elapsed_ms, graph_built_at, pinned, note) "
+            "INSERT INTO dia_run (space_key, run_kind, method, question, subject, status, payload, elapsed_ms, graph_built_at, pinned, note) "
             "VALUES (:space, :kind, :method, :question, :subject, :status, :payload, :ms, :built, :pinned, :note) RETURNING run_id INTO :id",
             {"space": space, "kind": kind, "method": method or None, "question": question[:1000] or None, "subject": ",".join(subject)[:1000] or None, "status": status,
              "payload": json.dumps(payload, ensure_ascii=False), "ms": elapsed_ms, "built": graph_built_at or None, "pinned": int(pinned), "note": note[:400] or None, "id": out})
         run_id = int(out.getvalue()[0])
         await cur.execute(
-            "DELETE FROM di_run WHERE space_key = :space AND run_kind = :kind AND NVL(method, '-') = :method AND pinned = 0 AND run_id NOT IN "
-            "(SELECT run_id FROM di_run WHERE space_key = :space AND run_kind = :kind AND NVL(method, '-') = :method AND pinned = 0 ORDER BY run_id DESC FETCH FIRST :keep ROWS ONLY)",
+            "DELETE FROM dia_run WHERE space_key = :space AND run_kind = :kind AND NVL(method, '-') = :method AND pinned = 0 AND run_id NOT IN "
+            "(SELECT run_id FROM dia_run WHERE space_key = :space AND run_kind = :kind AND NVL(method, '-') = :method AND pinned = 0 ORDER BY run_id DESC FETCH FIRST :keep ROWS ONLY)",
             {"space": space, "kind": kind, "method": method or "-", "keep": KEEP})
     return run_id
 
 
 async def read(conn, space: str, run_id: int) -> Run | None:
-    rows = await T._rows(conn, f"SELECT {_COLS}, payload FROM di_run WHERE space_key = :s AND run_id = :r", s=space, r=run_id)
+    rows = await T._rows(conn, f"SELECT {_COLS}, payload FROM dia_run WHERE space_key = :s AND run_id = :r", s=space, r=run_id)
     return _run_of(rows[0], T._unjson(rows[0][11], {})) if rows else None
 
 
 async def latest(conn, space: str, kind: str, method: str = "") -> Run | None:
-    rows = await T._rows(conn, f"SELECT {_COLS}, payload FROM di_run WHERE space_key = :s AND run_kind = :k AND NVL(method, '-') = :m ORDER BY run_id DESC FETCH FIRST 1 ROWS ONLY",
+    rows = await T._rows(conn, f"SELECT {_COLS}, payload FROM dia_run WHERE space_key = :s AND run_kind = :k AND NVL(method, '-') = :m ORDER BY run_id DESC FETCH FIRST 1 ROWS ONLY",
                          s=space, k=kind, m=method or "-")
     return _run_of(rows[0], T._unjson(rows[0][11], {})) if rows else None
 
 
 async def listing(conn, space: str, kind: str, *, limit: int = 60) -> list[Run]:
     """실행 이력 — 새것부터, payload 없이."""
-    return [_run_of(r) for r in await T._rows(conn, f"SELECT {_COLS} FROM di_run WHERE space_key = :s AND run_kind = :k ORDER BY run_id DESC FETCH FIRST :n ROWS ONLY",
+    return [_run_of(r) for r in await T._rows(conn, f"SELECT {_COLS} FROM dia_run WHERE space_key = :s AND run_kind = :k ORDER BY run_id DESC FETCH FIRST :n ROWS ONLY",
                                               s=space, k=kind, n=limit)]
 
 
 async def pin(conn, space: str, run_id: int, on: bool) -> bool:
-    return await T._run(conn, "UPDATE di_run SET pinned = :p WHERE space_key = :s AND run_id = :r", p=int(on), s=space, r=run_id) > 0
+    return await T._run(conn, "UPDATE dia_run SET pinned = :p WHERE space_key = :s AND run_id = :r", p=int(on), s=space, r=run_id) > 0
 
 
 async def remove(conn, space: str, run_id: int) -> bool:
-    return await T._run(conn, "DELETE FROM di_run WHERE space_key = :s AND run_id = :r", s=space, r=run_id) > 0
+    return await T._run(conn, "DELETE FROM dia_run WHERE space_key = :s AND run_id = :r", s=space, r=run_id) > 0

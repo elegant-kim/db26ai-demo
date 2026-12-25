@@ -2,7 +2,7 @@
 
 상단 「라이브 데모」 를 누르면 이 목록이 펼쳐지고, 고른 항목의 `kind` 가 어느 화면을 열지 정한다:
 `docimpact` = 문서 변경 영향도 분석(영향도 분석 · 자연어 질의 · 문서), `agent` = Select AI Agent(정의 · 실행 · Agent History).
-`docimpact` 는 문서 세트(`space_key` → `DI_SPACE`)마다 한 줄이다 — 같은 화면을 다른 문서로 연다.
+`docimpact` 는 문서 세트(`space_key` → `DIA_SPACE`)마다 한 줄이다 — 같은 화면을 다른 문서로 연다.
 
 **목록의 이름은 DB 에 둔다** — 저장소가 공개라 시연 대상의 이름을 코드 · 화면 문구 · 주소에 적지 않는다.
 시드(`sql/setup/62_live_demo.sql`)에는 중립 이름만 있고, 주소에는 `demo_key`(중립 키)만 실린다.
@@ -30,7 +30,7 @@ LIST_SQL = """SELECT demo_key, label, kind, space_key, note, sort_order
 FROM app_demo WHERE hidden = 0 ORDER BY sort_order, demo_key"""
 
 
-GRAPH_SQL = "SELECT space_key, graph_status FROM di_space WHERE graph_status <> 'NONE'"
+GRAPH_SQL = "SELECT space_key, graph_status FROM dia_space WHERE graph_status <> 'NONE'"
 
 
 def is_missing_table(e: Exception) -> bool:

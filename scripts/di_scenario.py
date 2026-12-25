@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""문서 변경 영향도 분석 — 화면의 예시 질문과 정답표를 테이블(DI_SCENARIO · DI_ANSWER)에 넣는다 (설계 docs/design/10 10.2 · 11.2).
+"""문서 변경 영향도 분석 — 화면의 예시 질문과 정답표를 테이블(DIA_SCENARIO · DIA_ANSWER)에 넣는다 (설계 docs/design/10 10.2 · 11.2).
 
     ./venv/bin/python scripts/di_scenario.py own --questions <질문.txt> --truth <정답표.toml>
     ./venv/bin/python scripts/di_scenario.py own                       # 들어 있는 것을 보인다

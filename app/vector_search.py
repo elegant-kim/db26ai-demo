@@ -1490,7 +1490,7 @@ async def delete_document(pool, doc_id: int) -> bool:
             return True
 
 
-# === 삭제 보호 — 라이브 데모의 내규(DI_DOC.vec_doc_id)와 연결된 문서 · 테이블은 삭제하지 않는다 ===
+# === 삭제 보호 — 라이브 데모의 내규(DIA_DOC.vec_doc_id)와 연결된 문서 · 테이블은 삭제하지 않는다 ===
 
 class DeleteBlocked(Exception):
     """연결이 있거나 확인하지 못해 삭제를 거부한다. linked = read_rule_links 의 결과."""
@@ -1503,11 +1503,11 @@ class DeleteBlocked(Exception):
 async def read_rule_links(cursor, doc_id: int | None = None) -> dict | None:
     """{"rules": [내규 제목], "spaces": [문서 세트]} — doc_id 가 없으면 연결 전부.
 
-    DI_DOC 테이블이 없으면(ORA-00942) 연결 없음, 그 밖의 조회 실패는 None(확인하지 못함).
+    DIA_DOC 테이블이 없으면(ORA-00942) 연결 없음, 그 밖의 조회 실패는 None(확인하지 못함).
     """
     one = "" if doc_id is None else " AND vec_doc_id = :doc_id"
     try:
-        await cursor.execute(f"SELECT space_key, title FROM di_doc WHERE vec_doc_id IS NOT NULL{one} ORDER BY space_key, doc_code, version_label",
+        await cursor.execute(f"SELECT space_key, title FROM dia_doc WHERE vec_doc_id IS NOT NULL{one} ORDER BY space_key, doc_code, version_label",
                              {} if doc_id is None else {"doc_id": doc_id})
         rows = await cursor.fetchall()
     except Exception as e:
@@ -1521,7 +1521,7 @@ async def read_rule_links(cursor, doc_id: int | None = None) -> dict | None:
 def delete_blocked(linked: dict | None) -> str | None:
     """삭제를 거부할 사유. None = 삭제해도 된다. 시연 카드만 걸린 것(card_ids)은 막지 않는다."""
     if linked is None or linked.get("rules") is None:
-        return "삭제할 수 없습니다 — 라이브 데모 내규와의 연결을 확인하지 못했습니다(DI_DOC 조회 실패)."
+        return "삭제할 수 없습니다 — 라이브 데모 내규와의 연결을 확인하지 못했습니다(DIA_DOC 조회 실패)."
     rules = linked["rules"]
     if not rules:
         return None

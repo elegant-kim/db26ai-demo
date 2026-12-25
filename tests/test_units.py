@@ -485,8 +485,8 @@ class TestChatPool:
             return "SELECT 1 FROM dual"
         monkeypatch.setattr("app.llm_client._generate", generate)
         async with llm_client.ChatPool(1, {"temperature": 0}) as chat:
-            await chat.ask(["가"], action="showsql", profile="RULE_OWN_PROFILE")
-        assert got == [("가", None, "showsql", "RULE_OWN_PROFILE")]
+            await chat.ask(["가"], action="showsql", profile="DIA_OWN_PROFILE")
+        assert got == [("가", None, "showsql", "DIA_OWN_PROFILE")]
 
     async def test_답이_늦으면_하나_더_보내고_먼저_온_답을_쓴다(self, monkeypatch):
         """2026-12-24: 화면에서 돌리던 질문 하나가 60초 제한까지 답이 없었다. 늦은 쪽의 커넥션도 끝나면 닫힌다."""
