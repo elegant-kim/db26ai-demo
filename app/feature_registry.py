@@ -32,7 +32,7 @@ TAB_LABELS = {
 _F = [
  # ── ① NL2SQL ──────────────────────────────────────────────
  ("nl2sql", "AI 프로필 선택", "Select AI 프로필(LLM 제공자·모델·참조 테이블 묶음) 전환",
-  "페이지 우상단 셀렉트 — 모든 서브탭이 같은 프로필을 본다. OCI_SH(SH 8 표, Llama 3.3) / OCI_SH_GPTOSS · OCI_SH_COHERE(같은 표, 다른 모델 — 프로필 비교용) / RETAIL_DEMO(POC_ 4 표). 전부 OCI Generative AI(오사카, 리소스 주체).",
+  "페이지 우상단 셀렉트 — 모든 서브탭이 같은 프로필을 본다. OCI_SH_GPTOSS(SH 8 표, gpt-oss-120b — 기본) / OCI_SH_PROFILE(Llama 3.3) · OCI_SH_COHERE(같은 표, 다른 모델 — 프로필 비교용) / RETAIL_DEMO(POC_ 4 표). 전부 OCI Generative AI(오사카, 리소스 주체).",
   "/nl2sql?sub=env", "profile 프로필 oci generative ai llama gpt-oss cohere retail select ai"),
  ("nl2sql", "실행 모드 7종", "runsql·showsql·narrate·explainsql·showprompt·summarize·chat",
   "SQL 만 보려면 showsql, 바로 실행하려면 runsql, 생성된 SQL 해설은 explainsql(한국어).",
@@ -67,7 +67,7 @@ _F = [
  ("nl2sql", "프로필(모델) 비교 실행", "같은 질문을 고른 프로필 2~3개로 순차 실행 — 프로필마다 모델 · 생성 SQL · 결과 앞 5행 · 생성/실행 소요를 한 열씩. 이력 탭 「프로필(모델)별 소요」 가 누적 평균",
   "\"모델을 바꾸면 SQL 이 어떻게 달라지나, 얼마나 빠른가\" 를 보여줄 때. 같은 테이블을 보는 프로필끼리 비교해야 뜻이 있다(다르면 경고). 2026-09-30 PoC 3-C.",
   "/nl2sql?sub=ask", "compare 비교 프로필 모델 elapsed 속도 벤치마크"),
- ("nl2sql", "Few-shot 일괄 등록", "시연자가 만든 (질문, 정답 SQL, 설명) CSV/JSON/XLSX 를 올려 미리보기 → EXPLAIN PLAN 검증 → positive 피드백으로 일괄 등록(진행률·실패만 재시도) + 등록된 피드백 목록·개별/전체 삭제",
+ ("nl2sql", "Few-shot 일괄 등록", "시연자가 만든 (질문, 정답 SQL, 설명) CSV/JSON/XLSX 를 올려 미리보기 → EXPLAIN PLAN 검증 → 정답 예시(negative + response)로 일괄 등록(진행률·실패만 재시도) + 등록된 피드백 목록·개별/전체 삭제",
   "인수인계 때 시연자가 검증한 정답 SQL 수십 건을 한 번에 가르칠 때. 행마다 SELECT AI 가 1회 돌아 수 초씩 걸린다. 2026-09-30 PoC 2-A.",
   "/nl2sql?sub=fewshot", "few-shot fewshot 일괄 등록 업로드 csv xlsx 피드백 목록 전체 삭제 정확도"),
  ("nl2sql", "질의 이력", "모든 Select AI 호출(질문·후속 버튼·SELECT AI 직접 실행)이 AI_QUERY_LOG 에 남는다 — 요약 카드 · 프로필(모델)별 소요 · 필터(질문·기간·프로필·액션·상태·피드백) · 행 클릭 상세",

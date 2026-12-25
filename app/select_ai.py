@@ -19,7 +19,7 @@ async def _lob_to_str(value):
 
 
 _DEFAULT_PROFILE_CACHE: str | None = None
-DEFAULT_PROFILE_PREFER = ("OCI_SH_PROFILE",)   # 2026-11-28 Gemini → OCI Generative AI (Llama 3.3 70B, 오사카)
+DEFAULT_PROFILE_PREFER = ("OCI_SH_GPTOSS",)   # 2026-12-25 기본 모델 = openai.gpt-oss-120b (OCI Generative AI, 오사카)
 
 
 async def resolve_profile(pool, profile_name: str) -> str:

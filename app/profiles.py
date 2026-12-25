@@ -39,7 +39,7 @@ OCI_GENAI_REGIONS = [
     {"id": "sa-saopaulo-1", "label": "브라질 상파울루 (sa-saopaulo-1)"},
 ]
 # 오사카 온디맨드에서 2026-11-28 실측으로 된 것이 앞(한국어 NL2SQL 5문항: Llama 5/5 2.7초 · gpt-oss 5/5 4.2초 · Command A 4/5 4.7초), 뒤는 시카고 위주
-OCI_MODELS = ["meta.llama-3.3-70b-instruct", "openai.gpt-oss-120b", "cohere.command-a-03-2025", "openai.gpt-oss-20b",
+OCI_MODELS = ["openai.gpt-oss-120b", "meta.llama-3.3-70b-instruct", "cohere.command-a-03-2025", "openai.gpt-oss-20b",
               "google.gemini-2.5-flash", "google.gemini-2.5-pro", "meta.llama-4-maverick-17b-128e-instruct-fp8", "xai.grok-4.3"]
 DEFAULT_ENDPOINTS = {"openai": "https://api.openai.com/v1"}
 ENDPOINT_PRESETS = [

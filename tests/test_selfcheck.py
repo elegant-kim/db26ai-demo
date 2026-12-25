@@ -29,8 +29,8 @@ class TestJudge:
         assert sc.judge_calls([ok] + [bad] * 10).status == "warn"    # 마지막 하나는 성공
 
     def test_기본_프로필(self):
-        profiles = [("A", "DISABLED"), ("B", "ENABLED"), ("OCI_SH_PROFILE", "ENABLED")]
-        assert sc.resolve_default("", profiles) == "OCI_SH_PROFILE"
+        profiles = [("A", "DISABLED"), ("B", "ENABLED"), ("OCI_SH_GPTOSS", "ENABLED")]
+        assert sc.resolve_default("", profiles) == "OCI_SH_GPTOSS"
         assert sc.resolve_default("", profiles[:2]) == "B"
         assert sc.resolve_default("X", profiles) == "X"
         assert sc.judge_profiles([], "").status == "fail"

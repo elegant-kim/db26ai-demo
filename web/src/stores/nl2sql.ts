@@ -270,7 +270,7 @@ export const useNl2sqlStore = defineStore('nl2sql', () => {
           profilesLoaded.value = true
           if (!profiles.value.length) { lastError.value = 'DB 에 등록된 AI 프로필이 없습니다.'; return }
           // 기본 프로필 우선순위 — 2026-11-28 Gemini 를 OCI Generative AI 로 대체(Groq 는 2026-10-11 제거).
-          const PREFER = [want, 'OCI_SH_PROFILE']
+          const PREFER = [want, 'OCI_SH_GPTOSS']
           const def = PREFER.map((n) => profiles.value.find((p) => p.profile_name === n)).find(Boolean) ?? profiles.value[0]
           await selectProfile(def.profile_name)
           if (!messages.value.length) pushGreeting()
