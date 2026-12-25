@@ -73,7 +73,7 @@
 | `tests/test_api_smoke.py` | 기능 지도의 탭 수(7 그대로), 새 API 검사 |
 | 문서 | `CLAUDE.md` 탭 표와 API 목록, `docs/guides/01`, `04`, `docs/design/03`, `04`, `docs/SESSION_HANDOFF.md` |
 
-> **지금 상태(2026-12-25, 이 절의 표는 12-17 의 계획)**: 상단 메뉴는 Graph 가 Duality 앞이다(③ Graph · ④ Duality). Graph 의 위 나눔은 「공통 · Property Graph · RDF」(`?sub=common|pg|rdf`), Property Graph 에 「정의」, RDF 에 「그래프 탐색」(2D)이 더해졌다. 정본은 CLAUDE.md.
+> **지금 상태(2026-12-25, 이 절의 표는 12-17 의 계획)**: 상단 메뉴는 Graph 가 Duality 앞이다(③ Graph · ④ Duality). Graph 의 위 나눔은 「공통 · Property Graph · RDF」(`?sub=common|pg|rdf`), Property Graph 에 「정의」, RDF 에 「그래프 탐색」(2D)이 더해졌다. RDF 기본 예제 = 가족 관계(2026-12-25 — 규범 문서 표본을 바꿨다), Property Graph 는 SNS · 계좌 이체 · OCI 환경. 정본은 CLAUDE.md.
 
 ## 3. 「라이브 데모」 메뉴
 

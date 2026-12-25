@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **159개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **168개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -127,6 +127,20 @@
 | `GET` | `/api/env/pgq/queries` | — | JOIN vs SQL/PGQ 비교 질문 목록 (정본은 envgraph.COMPARE_QUERIES). | `app/routers/envgraph.py:152` |
 | `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:185` |
 | `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:98` |
+
+## ③ Graph › Property Graph 예제 — SNS · 계좌 이체 · 대학 수강
+
+| Method | 경로 | 요청 | 설명 | 구현 |
+|---|---|---|---|---|
+| `POST` | `/api/pgx/compare` | PgxCompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 — 응답은 /api/env/pgq/compare 와 같은 평면 모양(sql_* · pgq_* + 양쪽 실행계획). 예제가 없으면 400 | `app/routers/pgx.py:132` |
+| `POST` | `/api/pgx/drop` | PgxSetRequest | 예제 세트 삭제 — 그 세트의 그래프와 테이블만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message} | `app/routers/pgx.py:90` |
+| `POST` | `/api/pgx/expand` | PgxNodeRequest | 노드 하나의 이웃 한 단계 — node · nodes[] · edges[] · neighbors[{direction, edge, edge_kind, edge_label, id, label, kind}] · sql_executed · binds · elapsed_ms | `app/routers/pgx.py:105` |
+| `GET` | `/api/pgx/graph` | — | 세트 전체 — nodes[{id, label, kind, props}] · edges[{id, s, t, kind, props}] · kinds · sql(읽는 데 쓴 SQL/PGQ) · elapsed_ms · truncated. 예제가 없으면 400 | `app/routers/pgx.py:99` |
+| `GET` | `/api/pgx/meta` | — | 예제 세트 전부의 상태 — sets[{id, label, desc, hidden, graph_name, exists, reason, counts{nodes, edges, by_label}, seed, tables[], kinds{nodes[], edges[]}, queries(수), ddl, statements[{key, label, note, sql}]}] · busy | `app/routers/pgx.py:75` |
+| `GET` | `/api/pgx/queries` | — | 대표 질의 목록 — queries[{index, key, title, question, what, expect, hops, pgq, sql}]. 예제가 없어도 문장은 준다 | `app/routers/pgx.py:111` |
+| `GET` | `/api/pgx/recent-queries` | — | V$SQL 최근 10건 — 그 세트의 그래프를 읽은 문장. {columns, data, row_count, sql_executed} | `app/routers/pgx.py:120` |
+| `POST` | `/api/pgx/run` | PgxRunRequest | 대표 질의 하나를 SQL/PGQ 로 실행 — columns · rows[{열: 값}] · row_count · expect · elapsed_ms · sql_executed · highlight{nodes[id], edges[id]}. 예제가 없으면 400 | `app/routers/pgx.py:126` |
+| `POST` | `/api/pgx/setup` | PgxSetRequest | 예제 세트 생성 — SSE(step · done · error). 있으면 삭제하고 테이블 → 데이터 → 그래프 정의. 화면이 끊겨도 끝까지 돈다. 실행 중이면 409, 모르는 세트는 400 | `app/routers/pgx.py:81` |
 
 ## ③ Graph › RDF — 기본 예제 · 그래프 · 트리플 · 추론 · SPARQL
 
@@ -529,6 +543,37 @@
     mask: bool | None = None
     include_system: bool = False
     include_compartment: bool = False
+```
+
+### `PgxCompareRequest`
+
+```python
+    set: str = 'social'
+    query_index: int = 0
+    test: bool = False
+```
+
+### `PgxNodeRequest`
+
+```python
+    set: str = 'social'
+    id: str (필수)
+    test: bool = False
+```
+
+### `PgxRunRequest`
+
+```python
+    set: str = 'social'
+    index: int = 0
+    test: bool = False
+```
+
+### `PgxSetRequest`
+
+```python
+    set: str = 'social'
+    test: bool = False
 ```
 
 ### `PinRequest`
