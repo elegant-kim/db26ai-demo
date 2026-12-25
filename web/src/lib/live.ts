@@ -18,7 +18,7 @@ export const LIVE_FALLBACK: LiveDemo[] = [
 export const DOCIMPACT_TABS = [
   { id: 'docs', label: '문서 정보' },
   { id: 'impact', label: '문서변경 영향도 (기본)분석' },
-  { id: 'compare', label: '처리방식 비교' },
+  { id: 'compare', label: '문서변경 영향도 (자연어)질의' },
   { id: 'converged', label: '컨버지드 질의' },
 ] as const
 export type DocImpactTabId = (typeof DOCIMPACT_TABS)[number]['id']
@@ -27,6 +27,6 @@ export type DocImpactTabId = (typeof DOCIMPACT_TABS)[number]['id']
 export const DOCIMPACT_SUMMARY = {
   impact: ['외부 규정의 개정 내용을 기준으로 영향을 받는 내규 조항을 찾아, 정비 대상과 조항별 개정안을 제시합니다.',
     '정비 대상은 문서 간 관계를 구성한 RDF 그래프의 추론으로 찾고, 개정안은 그 결과를 바탕으로 규칙과 LLM이 작성합니다.'],
-  compare: ['개정 내용에 대한 질문 하나를 세 가지 방식으로 각각 처리해, 방식별로 찾은 내규 조항과 처리 과정을 비교합니다.',
-    '「자연어 처리만」은 Select AI가 생성한 SQL로, 「벡터 검색 포함」은 AI Vector Search로, 「온톨로지 함께」는 RDF 그래프의 추론으로 조항을 찾습니다.'],
+  compare: ['개정 내용에 대한 자연어 질문 하나를 Oracle AI Database 26ai의 세 가지 기능으로 각각 처리해, 찾은 내규 조항과 처리 과정을 비교합니다.',
+    'Select AI는 질문을 SQL로 변환해, AI Vector Search는 의미가 가까운 조항을 검색해, RDF Graph는 조항 간 관계를 추론해 관련 조항을 찾습니다.'],
 } as const

@@ -57,13 +57,20 @@ class LiveAskRequest(BaseModel):
     question: str = ""
 
 
+class LiveAskedInfo(BaseModel):
+    ms: int = 0
+    calls: int = 0                       # 질의 분석의 LLM 호출 수
+    cards: list[str] = []                # 질의 분석이 고른 개정 조항 — 사용자가 바꾼 것과 가른다
+
+
 class LiveCompareRequest(BaseModel):
     question: str = ""
     method: str = "nlp"                  # nlp · vector · ontology
     cards: list[str] = []                # 개정된 외부 조항(그래프의 이름)
     kind: str = "fix"                    # 질의 분석이 정한 질문의 종류
     docs: list[str] = []                 # 대상 내규(문서 코드) — 비우면 내규 전체
-    near_run: int | None = None          # 온톨로지 — 검토 후보를 가져올 벡터 방식의 실행 번호
+    near_run: int | None = None          # RDF Graph 추론 — 검토 후보를 가져올 벡터 방식의 실행 번호
+    asked: LiveAskedInfo | None = None   # 앞서 한 질의 분석 — 결과와 함께 저장한다
 
 
 class LiveImpactRequest(BaseModel):
@@ -180,7 +187,7 @@ async def live_compare(space: str, req: LiveCompareRequest):
     pool = await get_pool()
     if pool is None:
         return _fail(503, NO_DB)
-    return _stream(lambda tell: di_live.compare(pool, space, method=req.method, question=req.question, cards=req.cards, kind=req.kind, docs=req.docs, near_run=req.near_run, tell=tell))
+    return _stream(lambda tell: di_live.compare(pool, space, method=req.method, question=req.question, cards=req.cards, kind=req.kind, docs=req.docs, near_run=req.near_run, asked=req.asked.model_dump() if req.asked else None, tell=tell))
 
 
 @router.get("/spaces/{space}/runs")

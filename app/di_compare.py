@@ -1,12 +1,12 @@
-"""문서 변경 영향도 분석 — 같은 질문을 세 방식으로 푼다: 자연어 처리만, 벡터 검색 포함, 온톨로지 함께. 설계 `docs/design/10` 10절 · 11.2.
+"""문서 변경 영향도 분석 — 같은 질문을 세 방식으로 푼다: Select AI, AI Vector Search, RDF Graph 추론. 설계 `docs/design/10` 10절 · 11.2.
 
 묻는 단위는 **개정된 외부 조항 하나**(`Card`)와 사람이 적은 질문이다. 질문이 어느 개정 조항에 관한 것인지는 `di_ask` 가 먼저 가린다.
 세 방식 모두 같은 재료(질문, 바뀐 조항의 앞뒤 글)를 받고 같은 모양(`Answer` — 질문에 대한 답, 내규의 조마다 개정 대상인가 연동 확인인가, 사유, 개정 내용)으로 답한다.
 
-  nlp        자연어 처리만     Select AI 가 질문을 SQL 로 바꾸고(`di_nlsql`) 앱이 그것을 실행해, 찾은 조항의 글을 LLM 이 읽고 판정한다. 글자(LIKE)로 찾는다
-  vector     벡터 검색 포함    개정된 글을 내규의 말투로 재작성해 찾고(AI Vector Search, 조항 단위 청크), 찾은 조항의 글을 LLM 이 읽고 판정한다. 개정 대상마다 그 글로
+  nlp        Select AI           Select AI 가 질문을 SQL 로 바꾸고(`di_nlsql`) 앱이 그것을 실행해, 찾은 조항의 글을 LLM 이 읽고 판정한다. 글자(LIKE)로 찾는다
+  vector     AI Vector Search    개정된 글을 내규의 말투로 재작성해 찾고(AI Vector Search, 조항 단위 청크), 찾은 조항의 글을 LLM 이 읽고 판정한다. 개정 대상마다 그 글로
                            한 번 더 찾아 연동 확인을 고른다
-  ontology   온톨로지 함께     RDF 그래프의 관계와 추론으로 답한다(`di_impact` 의 결과를 그 조항의 것만). LLM 을 부르지 않는다. 벡터 검색이 고른 것 가운데 그래프에
+  ontology   RDF Graph 추론      RDF 그래프의 관계와 추론으로 답한다(`di_impact` 의 결과를 그 조항의 것만). LLM 을 부르지 않는다. 벡터 검색이 고른 것 가운데 그래프에
                            관계가 없는 조항은 **따로** 「검토 후보」 로 붙인다 — 확정한 답과 섞지 않는다
 
 방식마다 **과정**을 남긴다(`Answer.steps`) — 단계의 이름과 시간, 실행한 문장(SQL · SPARQL)과 리턴 결과, 처리 방식. 화면이 그대로 보인다.
@@ -36,7 +36,7 @@ from app.di_vector import CLAUSE_MAX, Hit, chunk_head, fuse, search_sql, tops_of
 logger = logging.getLogger(__name__)
 
 NLP, VECTOR, ONTOLOGY = "nlp", "vector", "ontology"
-METHODS = {NLP: "자연어 처리만", VECTOR: "벡터 검색 포함", ONTOLOGY: "온톨로지 함께"}
+METHODS = {NLP: "Select AI", VECTOR: "AI Vector Search", ONTOLOGY: "RDF Graph 추론"}
 FIX, CHECK = "fix", "check"
 PICKS = {FIX: "개정 대상", CHECK: "연동 확인"}
 QUESTION = "이번 개정으로 고치거나 확인해야 하는 내규 조항은 어디이고, 어떻게 고쳐야 하나?"      # 질문을 주지 않았을 때
@@ -375,7 +375,7 @@ def _early(out: Answer, book: Book) -> list[dict]:
     return [{"node": p.node, "name": book.name(p.node), "title": book.unit(p.node).title, "action": p.action, "why": p.why, "change": p.change} for p in out.picks]
 
 
-# ── ① 자연어 처리만 ──────────────────────────────────────────────────────────
+# ── ① Select AI ──────────────────────────────────────────────────────────
 def sql_prompt(card: Card, space: str, question: str = "") -> str:
     """Select AI 에게 주는 글 — 무엇을 찾을지와, 테이블에 무엇이 들어 있는지."""
     asked = f"[질문]\n{question}\n\n" if question else ""
@@ -489,7 +489,7 @@ def _sql_result(got: N.Rows, words: list[str], book: Book) -> dict:
     return {"kind": "sql", "count": len(got.rows), "more": got.more, "rows": rows}
 
 
-# ── ② 벡터 검색 포함 ─────────────────────────────────────────────────────────
+# ── ② AI Vector Search ─────────────────────────────────────────────────────────
 async def vector(card: Card, book: Book, ask: Ask, find: Find, *, question: str = "", shown: int = SHOWN, effort: str = EFFORT, tell: Tell | None = None) -> Answer:
     out = Answer(VECTOR, card.node)
     clock, names = _Clock(out, tell), Names(book)
@@ -557,7 +557,7 @@ async def _next(out: Answer, fixes: list[Pick], ask: Ask, find: Find, names: Nam
     return rows
 
 
-# ── ③ 온톨로지 함께 ──────────────────────────────────────────────────────────
+# ── ③ RDF Graph 추론 ──────────────────────────────────────────────────────────
 def ontology(card: Card, result: E.Result, book: Book, advices: V.Advices | None = None, near: Answer | None = None, *, shared_ms: int = 0, steps: Iterable[dict] = (),
              text: str = "") -> Answer:
     """영향 분석의 결과에서 이 조항의 것만 — 개정 대상(개정 필요 · 신설 필요 · 개정 검토)과 연동 확인.

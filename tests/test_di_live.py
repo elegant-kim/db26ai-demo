@@ -244,6 +244,7 @@ class TestAsk:
         asked, cards = [], [dataclasses.replace(card(n), gist="요지: 심사 기한" if n == "XB_a2-10" else "") for n in self.NAMES.values()]
         got = asyncio.run(K.understand("심의 지침의 심사 기한은?", cards, self._answers(asked, rules='{"rules": ["D1"]}'), self.RULES))
         assert (got.kind, got.cards, got.docs, got.error) == ("fix", ["d:XB_a2-10"], ["G03"], "") and got.view()["kind_label"] == "개정 대상"
+        assert got.view()["calls"] == len(asked[0][1]) == 2 + K.VOTES
         [(effort, prompts)] = asked
         kind, articles, rules = prompts[0], prompts[1], prompts[-1]
         assert effort == "low" and len(prompts) == 2 + K.VOTES and set(prompts[1:-1]) == {articles}                 # 개정 조항은 여러 번 물어 과반을 쓴다
@@ -270,7 +271,7 @@ class TestAsk:
             return ask
         good, votes = '{"articles": ["R1"]}', K.VOTES
         got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with(['{"kind": "fix"}', *[bad] * votes], good)))
-        assert (got.kind, got.cards, got.error, turns) == ("fix", ["d:XB_a2-1"], "", [1 + votes, 1])      # 읽은 것은 다시 묻지 않는다
+        assert (got.kind, got.cards, got.error, turns) == ("fix", ["d:XB_a2-1"], "", [1 + votes, 1]) and got.calls == 2 + votes      # 읽은 것은 다시 묻지 않는다. 다시 물은 것도 센다
         turns.clear()
         got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with(['{"kind": "fix"}', good, *[bad] * (votes - 1)])))
         assert (got.cards, got.error, turns) == (["d:XB_a2-1"], "", [1 + votes])                          # 하나라도 읽었으면 그것으로
@@ -308,7 +309,7 @@ class TestAnswer:
     def test_the_new_deadline_is_calculated_from_the_facts(self):
         """5영업일 = 협회 3 + 내부 검토 2 였다 — 협회가 7이 되면 9. 개정안의 셈(`di_advice`)과 같은 값이어야 한다."""
         said, table = self._say("fix", ["T_a6"], "trip")
-        assert "「출장 관리 지침」 제4조제1항" in said and "현행 5영업일 → 개정 후 9영업일(외부 기준 7영업일 + 동일 조의 기한 2영업일)" in said and not leaks(said)
+        assert "「출장 관리 지침」 제4조제1항" in said and "현행 5영업일 → 개정 후 9영업일(외부 기준 7영업일 + 내부 기한 2영업일)" in said and not leaks(said)
         got = {r[0]["n"]: (r[2]["t"], r[3]["t"]) for r in table["rows"]}
         r, a, b, _, _ = material("trip")
         drafted = {x.unit: x.new for v in asyncio.run(V.write(r, a, b, di_trip.material()[2], None)).by_node.values() for x in v.rows}
@@ -762,6 +763,7 @@ class TestService:
                 return asyncio.run(L.compare(live.pool, "s", method=method, question="심사 기한은?", cards=[c.node], tell=tell, **kw))["answers"][0], live.saved[-1].payload
             whole, saved = run()
             assert {"d:G03_a7", "d:M02_n12"} <= {p["node"] for p in whole["picks"]} and whole["score"]["want_fix"] == 2 and saved["docs"] == [] and "focus" not in [s["key"] for s in whole["steps"]]
+            assert "asked" not in saved and run(asked={"ms": 1600, "calls": 5, "cards": [c.node, "d:없는_조항"]})[1]["asked"] == {"ms": 1600, "calls": 5, "cards": [c.node]}
             told.clear()
             one, saved = run(docs=["G03", "XB", "없는 문서"])                                           # 외부 규정과 모르는 코드는 대상 내규가 아니다
             assert saved["docs"] == [{"code": "G03", "title": "투자광고 심의 지침"}] and {b.unit(p["node"]).doc for p in one["picks"] + one["near"]} == {"G03"}

@@ -1,4 +1,4 @@
-"""문서 변경 영향도 분석 — 「온톨로지 함께」 방식의 과정: 실행한 SPARQL 과 그 리턴 결과, 영향 경로 탐색, 조치 판정. 설계 `docs/design/10` 11.2.
+"""문서 변경 영향도 분석 — 「RDF Graph 추론」 방식의 과정: 실행한 SPARQL 과 그 리턴 결과, 영향 경로 탐색, 조치 판정. 설계 `docs/design/10` 11.2.
 
 분석 한 번은 질의 스물 몇 개를 나눠 묻는다(`di_analyze.gather`). 그 가운데 **고른 개정 조항의 판정에 실제로 쓰인 것**만 앞에 놓고, 리턴 결과는 그 조항의 행만 남긴다
 (`count` 는 질의가 돌려준 행 전부의 수다). 값은 질의가 준 그대로이고, 이름만 사람이 읽는 것으로 바꾼다 — 칸마다 {"t": 글, "n": 조항(누르면 상세)}.
@@ -85,7 +85,7 @@ class _Show:
 _COLUMNS: dict[str, list[tuple[str, Callable[[_Show, tuple], Cell]]]] = {
     SCOPE: [("내규 조항", lambda s, r: s.unit(r[0])), ("단계", lambda s, r: s.text(str(r[1]))), ("연결 유형", lambda s, r: s.text(r[2]))],      # `_scope_rows` 의 행
     AFTER: [("내규 조항", lambda s, r: s.unit(r[1])), ("현행", lambda s, r: s.amount(r[2], r[7])), ("외부 기준(개정 전)", lambda s, r: s.amount(r[3], r[7])),
-            ("외부 기준(개정 후)", lambda s, r: s.amount(r[4], r[7])), ("동일 조의 기한", lambda s, r: s.amount(r[5], r[7])), ("개정 후 기준", lambda s, r: s.amount(r[6], r[7]))],
+            ("외부 기준(개정 후)", lambda s, r: s.amount(r[4], r[7])), ("내부 기한", lambda s, r: s.amount(r[5], r[7])), ("개정 후 기준", lambda s, r: s.amount(r[6], r[7]))],
     "value_impact": [("내규 조항", lambda s, r: s.unit(r[2])), ("요건", lambda s, r: s.req(r[1])), ("현행", lambda s, r: s.amount(r[3], r[4])), ("비교 방향", lambda s, r: s.label(r[8])),
                      ("개정 기준", lambda s, r: s.amount(r[6], r[7])), ("판정", lambda s, r: s.text(r[9]))],
     "value_check": [("내규 요건", lambda s, r: s.req(r[0])), ("현행", lambda s, r: s.amount(r[1], r[2])), ("상위 조항", lambda s, r: s.unit(r[8])), ("상위 기준", lambda s, r: s.amount(r[4], r[5])),

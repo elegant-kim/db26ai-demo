@@ -6,8 +6,10 @@ import { api } from './api'
 
 export type MethodId = 'nlp' | 'vector' | 'ontology'
 export const METHOD_IDS: MethodId[] = ['nlp', 'vector', 'ontology']
-/** 방식 카드의 둘째 줄 — 쓰는 기능의 이름 */
-export const METHOD_TECH: Record<MethodId, string> = { nlp: 'Select AI (NL2SQL)', vector: 'AI Vector Search', ontology: 'RDF Graph 추론 + AI Vector Search' }
+/** 방식 카드의 둘째 줄 — 찾는 방법과 판정하는 것. 이름(Select AI …)은 서버가 준다(`di_compare.METHODS`) */
+export const METHOD_TECH: Record<MethodId, string> = { nlp: '질문을 SQL로 변환해 조회, LLM 판정', vector: '의미가 가까운 조항 검색, LLM 판정', ontology: '조항 간 관계를 추론해 탐색, 규칙 판정' }
+/** 질의 분석이 식별한 개정 조항을 방식마다 어디에 넘기나 */
+export const METHOD_INPUT: Record<MethodId, string> = { nlp: '식별한 개정 조항의 변경 내역을 Select AI의 프롬프트로 전달', vector: '식별한 개정 조항의 변경 내역을 검색 질의로 재작성', ontology: '식별한 개정 조항을 SPARQL의 조건(VALUES)으로 전달' }
 
 export type RunStatus = 'OK' | 'PARTIAL' | 'ERROR'
 export interface RunHead {
@@ -29,11 +31,11 @@ export interface SpaceInfo {
   methods: Record<MethodId, string>; articles?: number
 }
 
-// ── 처리방식 비교 ─────────────────────────────────────────────────────────────
+// ── (자연어)질의 ─────────────────────────────────────────────────────────────
 export type AskKind = 'fix' | 'gap' | 'number' | 'order' | 'conflict' | 'none'
 /** 질문이 이름을 든 내규 — 세 방식의 답과 정답 대조를 그 내규로 좁힌다. 비어 있으면 내규 전체 */
 export interface DocRef { code: string; title: string }
-export interface Asked { question: string; kind: AskKind; kind_label: string; cards: string[]; docs: DocRef[]; ms: number; error: string }
+export interface Asked { question: string; kind: AskKind; kind_label: string; cards: string[]; docs: DocRef[]; ms: number; calls?: number; error: string }
 
 export type Basis = 'text' | 'ai' | 'inferred' | 'structure'
 /** 영향 경로의 한 칸 — 어느 조항이 무슨 관계로 어디에 이어지고, 그 근거가 무엇인가 */
@@ -78,6 +80,27 @@ export interface CompareResult {
   question: string; kind: AskKind; kind_label: string; method: MethodId; method_label: string; cards: string[]; docs?: DocRef[]; text: string; table: AnswerTable | null
   answers: Answer[]; calls: number; elapsed_ms: number; run_id: number; status: RunStatus
   names?: Record<string, { name: string; title: string }>       // 정답표에만 있는 조항의 이름
+  asked?: { ms: number; calls: number; cards: string[] }         // 앞서 한 질의 분석(2026-12-25 부터 저장한다)
+}
+
+// ── 결과 비교 — 방식마다 다른 것을 가려낸다 ──
+const DATES = /\d{4}\s*년(\s*\d+\s*월)?(\s*\d+\s*일)?|\d+\s*월\s*\d+\s*일/g
+const AMOUNT = /\d[\d,.]*\s*(?:영업일|개월|시간|분기|주|일|년|회|억\s*원|만\s*원|원|%)/g
+/** 글에 적힌 수치(「7영업일」) — 날짜와 조항 번호는 뺀다 */
+export const amountsOf = (text: string) => (text.replace(DATES, ' ').match(AMOUNT) ?? []).map((x) => x.replace(/[\s,]/g, ''))
+/** 개정 후의 수치 — 「5영업일 → 9영업일」 이면 화살표 뒤, 아니면 마지막에 적은 것 */
+export const newAmount = (text: string) => amountsOf(text.slice(text.lastIndexOf('→') + 1)).at(-1) ?? ''
+/** 두 방식이 적은 개정 후 수치가 다른가 — 한쪽의 값이 다른 쪽 글에 있으면 다르다고 하지 않는다(어느 것이 개정 후인지 글만으로 확실하지 않다) */
+export function amountsDiffer(a: string, b: string): boolean {
+  const [x, y] = [newAmount(a), newAmount(b)]
+  return !!x && !!y && x !== y && !amountsOf(a).includes(y) && !amountsOf(b).includes(x)
+}
+/** 개정 후 기준을 계산한 근거 — RDF 의 질의 「개정 후 기준 수치」 가 그 조(node)의 항 · 호에 리턴한 행에서 */
+export function basisOf(a: Answer, node: string): string {
+  const q = a.steps.flatMap((s) => s.queries ?? []).find((x) => x.key === 'value_after')
+  const inside = (n = '') => n.startsWith(node) && /^([_-]|$)/.test(n.slice(node.length))
+  const row = q?.rows.find((r) => inside(r[0]?.n) && r[4]?.t)
+  return row ? `외부 기준 ${row[3].t} + 내부 기한 ${row[4].t}` : ''
 }
 
 // ── 컨버지드 질의 ─────────────────────────────────────────────────────────────

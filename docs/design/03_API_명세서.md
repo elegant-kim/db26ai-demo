@@ -226,28 +226,28 @@
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `GET` | `/api/live/demos` | — | 라이브 데모 목록 — {demos[{key, label, kind: docimpact 또는 agent, space, note, sort_order, graph(문서 세트의 RDF 그래프 상태)}], ready, reason?}. 표가 없거나 DB 에 닿지 않으면 기본 목록(ready: false) | `app/routers/live.py:33` |
-| `GET` | `/api/live/spaces/{space}` | — | 문서 세트의 상태 — {space, graph, ready, reason, revisions[], cards[개정 조항], questions[예시 질문], methods, runs(마지막 영향 분석과 개정안)} | `app/routers/live.py:166` |
-| `POST` | `/api/live/spaces/{space}/advice` | AdviceRequest | 개정안 생성 — SSE(event: step, done, error). 정비 대상 조마다 신·구조문대비표, 사유, 확인 사항. nodes 를 주면 그 조만 다시 | `app/routers/live.py:232` |
-| `POST` | `/api/live/spaces/{space}/ask` | LiveAskRequest | 질의 분석 — 자연어 질문이 어느 개정 조항의 무엇을 묻는지, 어느 내규의 이름을 들었는지 LLM 이 식별. {kind, kind_label, cards[], docs[{code, title}], ms, error} | `app/routers/live.py:172` |
-| `GET` | `/api/live/spaces/{space}/clause/{node}` | — | 조항 상세 — 전문(개정 전후), 나가고 들어오는 관계와 근거, 요건, 용어 | `app/routers/live.py:274` |
-| `POST` | `/api/live/spaces/{space}/compare` | LiveCompareRequest | 질문을 방식 하나로 실행 — SSE(event: step, done, error). done = {answers[개정 조항마다 답, 조회 조항, 단계별 쿼리와 리턴 결과], text, table, run_id, elapsed_ms} | `app/routers/live.py:178` |
-| `GET` | `/api/live/spaces/{space}/converged` | — | 컨버지드 질의의 준비 상태 — {ready, reason, view{name, exists}, model, parts[{key, title, how}]}. 그래프가 READY 이고 AI Vector Search 에 연결된 내규가 있어야 ready | `app/routers/live.py:356` |
-| `POST` | `/api/live/spaces/{space}/converged` | LiveConvergedRequest | 컨버지드 질의 — SSE(event: step = 부분 하나, done, error). 관계형, JSON Duality, 그래프, 벡터, 넷을 합친 SELECT 한 문장을 접속 하나에서 차례로 실행. LLM 호출 없음. 질문 300자까지 | `app/routers/live.py:364` |
-| `GET` | `/api/live/spaces/{space}/docs` | — | 문서 목록 — 문서마다 종류, 소관, 버전별 조항, 용어, 요건, 청크, 추출 관계 수 | `app/routers/live.py:255` |
-| `GET` | `/api/live/spaces/{space}/docs/{code}` | — | 문서 하나의 조 목록 — 조마다 참조, 피참조 관계 수와 이번 개정의 변경 | `app/routers/live.py:263` |
-| `GET` | `/api/live/spaces/{space}/graph` | — | RDF 그래프의 상태 — 그래프별 트리플 수, 추론 상태, 생성 문장, SPARQL 예시 | `app/routers/live.py:297` |
-| `GET` | `/api/live/spaces/{space}/graph/infer` | — | 추론 전후 비교의 질의 — {examples[{index, title, rule, sparql}]} | `app/routers/live.py:326` |
-| `POST` | `/api/live/spaces/{space}/graph/infer` | LiveInferRequest | 추론 전후 비교 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께 실행. {plain, inferred(행마다 new, added), rulebase, names}. 한쪽의 오류는 200 에 ok: false | `app/routers/live.py:334` |
-| `POST` | `/api/live/spaces/{space}/graph/sparql` | LiveSparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200건, 60초까지) — 결과와 names(내부 이름의 조항 이름). depth(경로 깊이, 1~60)를 주면 그 걸음 수까지만 따라간다(지금 그래프에서 잰 깊이보다 얕으면 올린다). 문장 오류와 시간 초과는 200 에 ok: false | `app/routers/live.py:314` |
-| `POST` | `/api/live/spaces/{space}/graph/sync` | SyncRequest | RDF 그래프 동기화 — SSE(event: step, done, error). 테이블과 비교해 달라진 만큼만 반영, rebuild 면 전체 재생성. 연결이 끊겨도 계속 실행 | `app/routers/live.py:342` |
-| `GET` | `/api/live/spaces/{space}/graph/triples` | — | 트리플 조회 — layer: ONTO, STR, REL, LLM, ATT, CHG 또는 INF(추론). q 검색어, pred 술어. 술어별 건수, 실행한 SQL, names(내부 이름의 조항 이름) | `app/routers/live.py:305` |
-| `GET` | `/api/live/spaces/{space}/impact` | — | 마지막 영향 분석의 결과와 개정안 — {run, view, outdated, advice, advice_run}. 실행한 적이 없으면 run 이 null | `app/routers/live.py:220` |
-| `POST` | `/api/live/spaces/{space}/impact` | LiveImpactRequest | 영향 분석 실행 — RDF 그래프에 질의해 내규 정비 목록, 미반영 의무, 정비 순서, 내규 간 불일치를 산출하고 저장. LLM 호출 없음 | `app/routers/live.py:226` |
-| `GET` | `/api/live/spaces/{space}/ontology` | — | 온톨로지 모델 — 클래스, 프로퍼티(정의, 적재와 추론 건수), 프로퍼티 체인, 공리 | `app/routers/live.py:289` |
-| `GET` | `/api/live/spaces/{space}/report` | — | 영향 분석 보고서(Markdown 파일) — 마지막 분석 결과와 개정안으로 | `app/routers/live.py:241` |
-| `GET` | `/api/live/spaces/{space}/runs` | — | 실행 이력 — kind: COMPARE, IMPACT, ADVICE. 새것부터, 결과 본문은 빼고 | `app/routers/live.py:187` |
-| `GET` | `/api/live/spaces/{space}/runs/{run_id}` | — | 저장된 실행 결과 하나 — {run, result}. 없으면 400 | `app/routers/live.py:195` |
-| `PUT` | `/api/live/spaces/{space}/runs/{run_id}/pin` | PinRequest | 실행 결과 고정 — 고정한 결과는 보관 건수를 넘겨도 지우지 않는다 | `app/routers/live.py:206` |
+| `GET` | `/api/live/spaces/{space}` | — | 문서 세트의 상태 — {space, graph, ready, reason, revisions[], cards[개정 조항], questions[예시 질문], methods, runs(마지막 영향 분석과 개정안)} | `app/routers/live.py:173` |
+| `POST` | `/api/live/spaces/{space}/advice` | AdviceRequest | 개정안 생성 — SSE(event: step, done, error). 정비 대상 조마다 신·구조문대비표, 사유, 확인 사항. nodes 를 주면 그 조만 다시 | `app/routers/live.py:239` |
+| `POST` | `/api/live/spaces/{space}/ask` | LiveAskRequest | 질의 분석 — 자연어 질문이 어느 개정 조항의 무엇을 묻는지, 어느 내규의 이름을 들었는지 LLM 이 식별. {kind, kind_label, cards[], docs[{code, title}], ms, error} | `app/routers/live.py:179` |
+| `GET` | `/api/live/spaces/{space}/clause/{node}` | — | 조항 상세 — 전문(개정 전후), 나가고 들어오는 관계와 근거, 요건, 용어 | `app/routers/live.py:281` |
+| `POST` | `/api/live/spaces/{space}/compare` | LiveCompareRequest | 질문을 방식 하나로 실행 — SSE(event: step, done, error). done = {answers[개정 조항마다 답, 조회 조항, 단계별 쿼리와 리턴 결과], text, table, run_id, elapsed_ms} | `app/routers/live.py:185` |
+| `GET` | `/api/live/spaces/{space}/converged` | — | 컨버지드 질의의 준비 상태 — {ready, reason, view{name, exists}, model, parts[{key, title, how}]}. 그래프가 READY 이고 AI Vector Search 에 연결된 내규가 있어야 ready | `app/routers/live.py:363` |
+| `POST` | `/api/live/spaces/{space}/converged` | LiveConvergedRequest | 컨버지드 질의 — SSE(event: step = 부분 하나, done, error). 관계형, JSON Duality, 그래프, 벡터, 넷을 합친 SELECT 한 문장을 접속 하나에서 차례로 실행. LLM 호출 없음. 질문 300자까지 | `app/routers/live.py:371` |
+| `GET` | `/api/live/spaces/{space}/docs` | — | 문서 목록 — 문서마다 종류, 소관, 버전별 조항, 용어, 요건, 청크, 추출 관계 수 | `app/routers/live.py:262` |
+| `GET` | `/api/live/spaces/{space}/docs/{code}` | — | 문서 하나의 조 목록 — 조마다 참조, 피참조 관계 수와 이번 개정의 변경 | `app/routers/live.py:270` |
+| `GET` | `/api/live/spaces/{space}/graph` | — | RDF 그래프의 상태 — 그래프별 트리플 수, 추론 상태, 생성 문장, SPARQL 예시 | `app/routers/live.py:304` |
+| `GET` | `/api/live/spaces/{space}/graph/infer` | — | 추론 전후 비교의 질의 — {examples[{index, title, rule, sparql}]} | `app/routers/live.py:333` |
+| `POST` | `/api/live/spaces/{space}/graph/infer` | LiveInferRequest | 추론 전후 비교 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께 실행. {plain, inferred(행마다 new, added), rulebase, names}. 한쪽의 오류는 200 에 ok: false | `app/routers/live.py:341` |
+| `POST` | `/api/live/spaces/{space}/graph/sparql` | LiveSparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200건, 60초까지) — 결과와 names(내부 이름의 조항 이름). depth(경로 깊이, 1~60)를 주면 그 걸음 수까지만 따라간다(지금 그래프에서 잰 깊이보다 얕으면 올린다). 문장 오류와 시간 초과는 200 에 ok: false | `app/routers/live.py:321` |
+| `POST` | `/api/live/spaces/{space}/graph/sync` | SyncRequest | RDF 그래프 동기화 — SSE(event: step, done, error). 테이블과 비교해 달라진 만큼만 반영, rebuild 면 전체 재생성. 연결이 끊겨도 계속 실행 | `app/routers/live.py:349` |
+| `GET` | `/api/live/spaces/{space}/graph/triples` | — | 트리플 조회 — layer: ONTO, STR, REL, LLM, ATT, CHG 또는 INF(추론). q 검색어, pred 술어. 술어별 건수, 실행한 SQL, names(내부 이름의 조항 이름) | `app/routers/live.py:312` |
+| `GET` | `/api/live/spaces/{space}/impact` | — | 마지막 영향 분석의 결과와 개정안 — {run, view, outdated, advice, advice_run}. 실행한 적이 없으면 run 이 null | `app/routers/live.py:227` |
+| `POST` | `/api/live/spaces/{space}/impact` | LiveImpactRequest | 영향 분석 실행 — RDF 그래프에 질의해 내규 정비 목록, 미반영 의무, 정비 순서, 내규 간 불일치를 산출하고 저장. LLM 호출 없음 | `app/routers/live.py:233` |
+| `GET` | `/api/live/spaces/{space}/ontology` | — | 온톨로지 모델 — 클래스, 프로퍼티(정의, 적재와 추론 건수), 프로퍼티 체인, 공리 | `app/routers/live.py:296` |
+| `GET` | `/api/live/spaces/{space}/report` | — | 영향 분석 보고서(Markdown 파일) — 마지막 분석 결과와 개정안으로 | `app/routers/live.py:248` |
+| `GET` | `/api/live/spaces/{space}/runs` | — | 실행 이력 — kind: COMPARE, IMPACT, ADVICE. 새것부터, 결과 본문은 빼고 | `app/routers/live.py:194` |
+| `GET` | `/api/live/spaces/{space}/runs/{run_id}` | — | 저장된 실행 결과 하나 — {run, result}. 없으면 400 | `app/routers/live.py:202` |
+| `PUT` | `/api/live/spaces/{space}/runs/{run_id}/pin` | PinRequest | 실행 결과 고정 — 고정한 결과는 보관 건수를 넘겨도 지우지 않는다 | `app/routers/live.py:213` |
 
 ## ⑦ 라이브 데모 › AI Agent (Select AI Agent)
 
@@ -510,6 +510,14 @@
     question: str = ''
 ```
 
+### `LiveAskedInfo`
+
+```python
+    ms: int = 0
+    calls: int = 0
+    cards: list[str] = []
+```
+
 ### `LiveCompareRequest`
 
 ```python
@@ -519,6 +527,7 @@
     kind: str = 'fix'
     docs: list[str] = []
     near_run: int | None = None
+    asked: LiveAskedInfo | None = None
 ```
 
 ### `LiveConvergedRequest`

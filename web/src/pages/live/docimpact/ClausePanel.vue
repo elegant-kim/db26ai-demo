@@ -22,7 +22,7 @@ useDialogFocus(() => !!node.value, panel)
 watch(c, () => { if (body.value) body.value.scrollTop = 0 }, { flush: 'post' })      // 안에서 다른 조항으로 옮겨 가면 처음부터
 const cut = (list: Line[], side: 'out' | 'in') => (all.value[side] || list.length <= LIMIT + 2 ? list : list.slice(0, LIMIT))
 
-/** 처리방식 비교에서 연 조항 — 방식마다 이 조를 어떻게 처리했나 */
+/** (자연어)질의에서 연 조항 — 방식마다 이 조를 어떻게 처리했나 */
 const results = computed(() => {
   if (!props.methods || !c.value?.internal) return []                                 // 방식이 고르는 것은 내규 조항이다
   const top = c.value.node

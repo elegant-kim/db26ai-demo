@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 처리 과정 — 단계마다 처리 방식, 실행한 쿼리(SQL · 벡터 SQL · SPARQL), 리턴 결과. 실행하는 동안 단계가 차례로 나타난다. */
+/** 처리 과정 — 질의 분석(세 방식 공통)부터 단계마다 처리 방식, 실행한 쿼리(SQL · 벡터 SQL · SPARQL), 리턴 결과. 실행하는 동안 단계가 차례로 나타난다. */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, ListOrdered, X as XIcon } from 'lucide-vue-next'
@@ -9,7 +9,7 @@ import Segmented from '@/components/demo/Segmented.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
 import { useHandoffStore, type HandoffKind } from '@/stores/handoff'
 import { fmtMs, fmtNum } from '@/lib/format'
-import type { GraphQuery, MethodId, Step } from '@/lib/docimpact'
+import { METHOD_INPUT, type GraphQuery, type MethodId, type Step } from '@/lib/docimpact'
 import type { DocImpactStore, MethodRun } from '@/stores/docimpact'
 
 const props = defineProps<{ store: DocImpactStore; method: MethodId; run: MethodRun }>()
@@ -26,6 +26,14 @@ const steps = computed<Step[]>(() => {
 })
 const closed = ref<Record<string, boolean>>({})
 const key = (s: Step) => `${props.method}:${s.key}`
+
+// 첫 단계는 세 방식이 함께 쓰는 질의 분석이다 — 이 방식을 실행하기 전에 끝나 있다
+const asked = computed(() => (steps.value.length || props.run.status === 'running' ? props.store.asked : null))
+const askedCards = computed(() => (props.run.result?.cards ?? props.store.cards).map((n) => ({ node: n, name: props.store.cardOf(n)?.name ?? n })))
+/** 질의 분석이 고른 개정 조항을 사용자가 바꿨다 */
+const byHand = computed(() => !!asked.value && asked.value.cards.join() !== askedCards.value.map((c) => c.node).join())
+const askKind = computed(() => (asked.value && props.store.kind !== asked.value.kind ? '개정 대상' : asked.value?.kind_label ?? ''))
+const askKey = computed(() => `${props.method}:asked`)
 
 // 온톨로지의 질의 — 하나씩 골라 본다
 const picked = ref<Record<string, string>>({})
@@ -67,12 +75,32 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
 <template>
   <Card title="처리 과정" :icon="ListOrdered">
     <Segmented v-if="cards.length > 1" size="sm" class="mb-4" :options="options" :model-value="card" @update:model-value="(v: string) => (card = v)" />
-    <p v-if="!steps.length" class="m-0 py-6 text-center text-sm" style="color: var(--text-muted);">{{ run.status === 'running' ? '실행 중' : '미실행' }}</p>
+    <p v-if="!steps.length && !asked" class="m-0 py-6 text-center text-sm" style="color: var(--text-muted);">{{ run.status === 'running' ? '실행 중' : '미실행' }}</p>
     <ol v-else class="steps">
+      <li v-if="asked" class="step">
+        <span class="dot"><Check :size="12" :stroke-width="2.75" /></span>
+        <button type="button" class="bar" :aria-expanded="!closed[askKey]" @click="closed[askKey] = !closed[askKey]">
+          <span class="title">1. 질의 분석</span>
+          <span class="detail">세 방식 공통<template v-if="asked.calls">, LLM 호출 {{ asked.calls }}회</template></span>
+          <span class="flex-1"></span>
+          <Badge v-if="asked.ms" tone="code">{{ fmtMs(asked.ms) }}</Badge>
+          <component :is="closed[askKey] ? ChevronRight : ChevronDown" :size="15" :stroke-width="1.75" class="shrink-0" style="color: var(--text-muted);" />
+        </button>
+        <div v-if="!closed[askKey]" class="body">
+          <p class="how"><span>처리 방식</span>LLM이 질문의 유형과 관련 개정 조항, 대상 내규를 식별</p>
+          <dl class="kv">
+            <dt>질문</dt><dd>{{ asked.question }}</dd>
+            <dt>질문 유형</dt><dd>{{ askKind }}</dd>
+            <dt>개정 조항</dt><dd><template v-for="(c, k) in askedCards" :key="c.node"><template v-if="k">, </template><button type="button" class="ref" @click="emit('open', c.node)">{{ c.name }}</button></template><Badge v-if="byHand" class="ml-1.5">사용자 선택</Badge></dd>
+            <dt>대상 내규</dt><dd>{{ store.docs.length ? store.docs.map((d) => d.title).join(', ') : '전체' }}</dd>
+            <dt>다음 단계</dt><dd>{{ METHOD_INPUT[method] }}</dd>
+          </dl>
+        </div>
+      </li>
       <li v-for="(s, i) in steps" :key="`${s.key}:${i}`" class="step" :class="{ running: going(s), failed: failed(s) }">
         <span class="dot"><span v-if="going(s)" class="spin"></span><XIcon v-else-if="failed(s)" :size="12" :stroke-width="2.75" /><Check v-else :size="12" :stroke-width="2.75" /></span>
         <button type="button" class="bar" :disabled="!heavy(s)" :aria-expanded="!closed[key(s)]" @click="closed[key(s)] = !closed[key(s)]">
-          <span class="title">{{ i + 1 }}. {{ s.label }}</span>
+          <span class="title">{{ i + (asked ? 2 : 1) }}. {{ s.label }}</span>
           <span v-if="s.detail && s.key !== 'rewrite'" class="detail">{{ s.detail }}</span>
           <span class="flex-1"></span>
           <Badge v-if="s.ms != null && s.status !== 'running'" tone="code">{{ fmtMs(s.ms) }}</Badge>
@@ -203,6 +231,9 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
 .body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; min-width: 0; }
 .how { margin: 0; font-size: 13px; line-height: 1.65; color: var(--text-secondary); }
 .how > span, .terms > span, .binds > span { margin-right: 8px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.kv { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 5px 10px; margin: 0; padding: 10px 12px; border-radius: var(--radius-control); background: var(--bg-surface); font-size: 13px; line-height: 1.55; }
+.kv dt { font-size: 12px; color: var(--text-muted); line-height: 1.7; }
+.kv dd { margin: 0; color: var(--text-primary); }
 .quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent-info); border-radius: 0 var(--radius-control) var(--radius-control) 0; background: var(--bg-surface); font-size: 13.5px; line-height: 1.65; color: var(--text-primary); white-space: pre-line; }
 .terms { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .terms i { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--accent-warm-soft); color: var(--accent-warm); font-style: normal; font-size: 12px; font-weight: 500; }

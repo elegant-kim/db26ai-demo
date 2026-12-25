@@ -46,10 +46,11 @@ class Asked:
     cards: list[str] = field(default_factory=list)       # 고른 개정 조항(그래프의 이름)
     docs: list[str] = field(default_factory=list)        # 질문이 이름을 든 내규(문서 코드) — 비어 있으면 내규 전체
     ms: int = 0
+    calls: int = 0                                       # LLM 에게 물은 수 — 세 방식이 함께 쓰는 단계라 방식의 호출 수에는 넣지 않는다
     error: str = ""
 
     def view(self) -> dict:
-        return {"question": self.question, "kind": self.kind, "kind_label": KINDS[self.kind], "cards": self.cards, "docs": self.docs, "ms": self.ms, "error": self.error}
+        return {"question": self.question, "kind": self.kind, "kind_label": KINDS[self.kind], "cards": self.cards, "docs": self.docs, "ms": self.ms, "calls": self.calls, "error": self.error}
 
 
 async def gists(cards: Sequence[Card], ask: Ask) -> dict[str, str]:
@@ -88,6 +89,7 @@ async def understand(question: str, cards: Sequence[Card], ask: Ask, rules: Mapp
     got: dict[str, list] = {k: [] for k in prompts}
     for turn in range(2):                                          # 모양이 틀린 답이면 한 번 더 묻는다 — 온도 0 이어도 답은 물을 때마다 다르다
         left, failed = [k for k in prompts if not got[k] for _ in range(VOTES if k == "articles" and not turn else 1)], ""
+        out.calls += len(left)
         for k, raw in zip(left, await ask([prompts[k] for k in left], "low"), strict=True):
             if isinstance(raw, Exception):                         # 다시 묻는 것은 ask 가 이미 했다
                 failed = (redact(str(raw)).splitlines() or [type(raw).__name__])[0][:200]
@@ -243,7 +245,7 @@ def compose(kind: str, cards: Sequence[Card], answers: Sequence[Answer], result:
         return f"{_said_duties(duties)} {said}", _duty_table(duties)
     if lead := next((r for r in sorted(values, key=lambda r: _level(book, r[1])) if r[5]), None):
         said += (f" {book.name(lead[1])} {_req_label(book, lead[1], lead[2])}: 현행 {_amount(lead[2], lead[7])} → 개정 후 {_amount(lead[6], lead[7])}"
-                 f"(외부 기준 {_amount(lead[4], lead[7])} + 동일 조의 기한 {_amount(lead[5], lead[7])}).")
+                 f"(외부 기준 {_amount(lead[4], lead[7])} + 내부 기한 {_amount(lead[5], lead[7])}).")
     rows = [[unit(r[1]), {"t": _req_label(book, r[1], r[2])}, {"t": _amount(r[2], r[7])}, {"t": _amount(r[6], r[7])}] for r in values]
     if duties:                                                      # 기준 수치와 함께, 무엇이 새로 생겼고 내규에 있는지도 답한다
         said += f" {_said_duties(duties)}"

@@ -2,7 +2,7 @@
 
   space      문서 세트 하나의 첫 화면 — 그래프의 상태, 개정과 개정 조항, 예시 질문
   ask        질의 분석 — 질문이 어느 개정 조항에 관한 것인가
-  compare    질문을 방식 하나로 실행한다(자연어 처리만 · 벡터 검색 포함 · 온톨로지 함께). 단계마다 tell 로 알리고 결과를 저장한다
+  compare    질문을 방식 하나로 실행한다(Select AI · AI Vector Search · RDF Graph 추론). 단계마다 tell 로 알리고 결과를 저장한다
   impact     영향 분석 실행        advice   개정안 생성        report   보고서(Markdown)
 방식을 실행할 때마다 질의와 LLM 호출을 새로 한다 — 저장한 결과(DI_RUN)는 다시 열어 볼 때만 쓴다.
 
@@ -268,8 +268,10 @@ def _group(group: dict | None, docs: set[str], book: Book) -> dict | None:
     return {**group, **{k: {n: x for n, x in group.get(k, {}).items() if here(n)} for k in (C.FIX, C.CHECK)}, "ok": {"nodes": [n for n in group.get("ok", {}).get("nodes", []) if here(n)]}}
 
 
-async def compare(pool, key: str, *, method: str, question: str, cards: Sequence[str], kind: str = "fix", docs: Sequence[str] = (), near_run: int | None = None, tell: Tell | None = None) -> dict:
-    """질문을 방식 하나로. 개정 조항이 여럿이면 조항마다 함께 돌린다. docs = 대상 내규(비우면 내규 전체) — 세 방식의 답과 정답 대조를 그 내규로 좁힌다."""
+async def compare(pool, key: str, *, method: str, question: str, cards: Sequence[str], kind: str = "fix", docs: Sequence[str] = (), near_run: int | None = None, asked: dict | None = None,
+                  tell: Tell | None = None) -> dict:
+    """질문을 방식 하나로. 개정 조항이 여럿이면 조항마다 함께 돌린다. docs = 대상 내규(비우면 내규 전체) — 세 방식의 답과 정답 대조를 그 내규로 좁힌다.
+    asked = 앞서 한 질의 분석의 {ms, calls, cards} — 저장한 결과를 다시 열 때도 그 단계를 보일 수 있게 함께 남긴다."""
     if method not in C.METHODS:
         raise LiveError(f"지원하지 않는 방식입니다: {method}")
     question, kind = _question(question), kind if kind in K.KINDS else "fix"
@@ -307,6 +309,8 @@ async def compare(pool, key: str, *, method: str, question: str, cards: Sequence
         listed = {n for a in views if a["score"] for k in ("fix", "check", "wrong", "missed_fix", "missed_check") for n in a["score"][k]}       # 정답표에만 있는 조항도 화면이 이름으로 보인다
         out = {"question": question, "kind": kind, "kind_label": K.KINDS[kind], "method": method, "method_label": C.METHODS[method], "cards": [x.node for x in chosen], "docs": _doc_names(sorted(only), c.book), "text": text, "table": table,
                "answers": views, "names": {n: {"name": c.book.name(n), "title": c.book.unit(n).title} for n in sorted(listed) if n in c.book.units}, "calls": sum(a.calls for a in answers), "elapsed_ms": ms}
+        if asked:
+            out["asked"] = {"ms": max(0, asked.get("ms") or 0), "calls": max(0, asked.get("calls") or 0), "cards": [x.node for x in c.cards if x.node in set(asked.get("cards") or [])]}
         status = "ERROR" if failed == len(answers) and not any(a.picks for a in answers) else "PARTIAL" if failed else "OK"
         run_id = await R.save(conn, key, R.COMPARE, out, method=method, question=question, subject=out["cards"], status=status, elapsed_ms=ms, graph_built_at=c.row.built_at)
         await conn.commit()

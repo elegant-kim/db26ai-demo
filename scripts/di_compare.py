@@ -5,7 +5,7 @@
     ./venv/bin/python scripts/di_compare.py own --runs 5 --truth <정답표.toml>     # 다섯 번 돌려 정답표로 센다
     ./venv/bin/python scripts/di_compare.py own --only XB_a2-10 --methods vector      # 외부 조항 하나만
 
-  --methods …       nlp(자연어 처리만) · vector(벡터 검색 포함) · ontology(온톨로지 함께). 안 주면 셋 다
+  --methods …       nlp(Select AI) · vector(AI Vector Search) · ontology(RDF Graph 추론). 안 주면 셋 다
   --question "…"    질문. 안 주면 「이번 개정으로 고치거나 확인해야 하는 내규 조항은 어디이고, 어떻게 고쳐야 하나?」
   --runs 1          LLM 을 부르는 두 방식을 돌릴 횟수 — 답이 매번 조금씩 다르다. 온톨로지 방식은 늘 같은 답이라 한 번만 계산한다
   --advice-from 파일  앞서 남긴 개정 검토 의견(scripts/di_impact.py --advice 의 advice.json). 온톨로지 방식의 「고칠 내용」 으로 쓴다

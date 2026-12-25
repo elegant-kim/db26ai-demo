@@ -1,4 +1,4 @@
-"""문서 변경 영향도 분석 — 「자연어 처리만」 방식의 SQL. Select AI 가 만들고(`DBMS_CLOUD_AI.GENERATE`, showsql) 앱이 실행한다. 설계 `docs/design/10` 10.1.
+"""문서 변경 영향도 분석 — 「Select AI」 방식의 SQL. Select AI 가 만들고(`DBMS_CLOUD_AI.GENERATE`, showsql) 앱이 실행한다. 설계 `docs/design/10` 10.1.
 
   NlSql.make   프롬프트 → SQL. 프로필은 고치지 않고 그 호출에만 테이블 목록(DI_DOC, DI_CLAUSE)을 준다
   NlSql.run    SQL → 리턴 결과. 읽기 전용 트랜잭션으로 실행하고, 행마다 어느 조항인지(CLAUSE_ID → 그래프의 이름) 붙인다

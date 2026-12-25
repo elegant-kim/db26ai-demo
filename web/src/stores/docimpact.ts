@@ -35,7 +35,7 @@ function create(space: string) {
     }
     const cardOf = (node: string) => info.value?.cards.find((c) => c.node === node) ?? null
 
-    // ── 처리방식 비교 ──
+    // ── (자연어)질의 ──
     const question = ref('')
     const asked = ref<Asked | null>(null)
     const asking = ref(false)
@@ -94,7 +94,7 @@ function create(space: string) {
       const ctrl = aborts[method] = new AbortController()
       const near = method === 'ontology' && runs.value.vector.result ? runs.value.vector.result.run_id : null
       try {
-        await postSse(spaceUrl(space, '/compare'), { question: question.value, method, cards: cards.value, kind: kind.value, docs: docs.value.map((d) => d.code), near_run: near }, (type, d) => {
+        await postSse(spaceUrl(space, '/compare'), { question: question.value, method, cards: cards.value, kind: kind.value, docs: docs.value.map((d) => d.code), near_run: near, asked: asked.value ? { ms: asked.value.ms, calls: asked.value.calls ?? 0, cards: asked.value.cards } : null }, (type, d) => {
           if (ctrl.signal.aborted) return
           if (type === 'step') {
             const key = String(d.card || cards.value[0])
@@ -130,7 +130,7 @@ function create(space: string) {
         reset()                                        // 읽은 뒤에 비운다 — 읽지 못하면 화면의 결과를 그대로 둔다
         for (const { run: head, result: r } of got) {
           question.value = r.question; kind.value = r.kind; cards.value = r.cards; docs.value = r.docs ?? []
-          asked.value = { question: r.question, kind: r.kind, kind_label: r.kind_label, cards: r.cards, docs: r.docs ?? [], ms: 0, error: '' }
+          asked.value = { question: r.question, kind: r.kind, kind_label: r.kind_label, cards: r.asked?.cards ?? r.cards, docs: r.docs ?? [], ms: r.asked?.ms ?? 0, calls: r.asked?.calls ?? 0, error: '' }
           runs.value[r.method] = { ...idle(), status: r.status === 'ERROR' ? 'error' : 'done', result: r, saved: head.created_at, graph: head.graph_built_at, steps: Object.fromEntries(r.answers.map((a) => [a.card, a.steps])) }
         }
         if (got.length) active.value = METHOD_IDS.find((m) => runs.value[m].result) ?? active.value

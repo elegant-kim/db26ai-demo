@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 처리방식 비교 — 자연어 질문과 질의 분석(어느 개정 조항에 관한 질문이고, 어느 내규의 이름을 들었나).
+ * (자연어)질의 — 자연어 질문과 질의 분석(어느 개정 조항에 관한 질문이고, 어느 내규의 이름을 들었나).
  * 왼쪽 = 개정 조항(규정별, 식별된 것은 사용자가 바꾼다)과 대상 내규, 오른쪽 = 예시 질문(유형별) 또는 고른 조항의 변경 내역.
  */
 import { computed, ref, watch } from 'vue'
@@ -12,6 +12,7 @@ import { fmtMs } from '@/lib/format'
 import { CHANGE_TONE, type Card } from '@/lib/docimpact'
 import type { DocImpactStore } from '@/stores/docimpact'
 import CardChanges from './CardChanges.vue'
+import StepHead from './StepHead.vue'
 import TabSummary from './TabSummary.vue'
 
 const props = defineProps<{ store: DocImpactStore }>()
@@ -43,6 +44,7 @@ watch(() => [s.asked, s.cards.join()] as const, () => { side.value = chosen.valu
 <template>
   <Panel>
     <TabSummary tab="compare" />
+    <div class="mb-3"><StepHead :no="1" title="자연어 질문" /></div>
     <form class="flex items-stretch gap-2" @submit.prevent="s.ask()">
       <label class="ask">
         <Search :size="17" :stroke-width="1.75" style="color: var(--text-muted);" class="shrink-0" />

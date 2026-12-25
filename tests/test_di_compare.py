@@ -1,7 +1,7 @@
 """문서 변경 영향도 분석 — 세 방식 비교(`app/di_compare.py`), 벡터 검색과의 연결(`app/di_vector.py`), 정답표와의 비교(`app/di_compare_score.py`). DB 도 LLM 도 없이.
 
-지키는 것: ① 개정 조항마다 하나의 질문이 되고 세 방식이 같은 재료를 받는다 ② 앞의 두 방식에는 쿼리가 가져온 조항의 글만 들어간다(자연어 처리만 = 만들어진 SQL 의
-결과, 벡터 검색 포함 = 유사도 상위) ③ SQL 이 실패했거나 LLM 이 답하지 못한 것은 「없다」 가 아니라 오류다 ④ 온톨로지의 답은 영향 분석의 결과 그대로이고, 벡터 검색이 더 고른
+지키는 것: ① 개정 조항마다 하나의 질문이 되고 세 방식이 같은 재료를 받는다 ② 앞의 두 방식에는 쿼리가 가져온 조항의 글만 들어간다(Select AI = 만들어진 SQL 의
+결과, AI Vector Search = 유사도 상위) ③ SQL 이 실패했거나 LLM 이 답하지 못한 것은 「없다」 가 아니라 오류다 ④ 온톨로지의 답은 영향 분석의 결과 그대로이고, 벡터 검색이 더 고른
 것은 섞이지 않는다 ⑤ 방식마다의 과정(단계, 쿼리, 리턴 결과)이 남는다 ⑥ 조항 단위로 자른 청크가 빠짐없이 제 조로 돌아온다 ⑦ 정답표로 세는 법.
 """
 from __future__ import annotations
@@ -131,7 +131,7 @@ class TestCards:
         assert "- 삭제 제20조제2항제1호\n" in gone
 
 
-# ── ② 자연어 처리만 ──────────────────────────────────────────────────────────
+# ── ② Select AI ──────────────────────────────────────────────────────────
 class TestNlp:
     def test_select_ai_gets_the_question_and_what_the_tables_hold(self):
         sql, asked = Sql("G03_a7_p1"), replace(card(), gist="요지: 심사 결과를 기다리는 기한")
@@ -282,7 +282,7 @@ class TestNlp:
         assert got.error and not got.picks and got.steps[-1]["key"] == "stop" and got.steps[-1]["failed"]
 
 
-# ── ③ 벡터 검색 포함 ─────────────────────────────────────────────────────────
+# ── ③ AI Vector Search ─────────────────────────────────────────────────────────
 class TestVector:
     def test_only_the_found_articles_are_read(self):
         find = finder(["M02_n12", "G03_a7"], ["G03_a7", "G03_a11", "M02_n12"])
@@ -360,7 +360,7 @@ class TestVector:
         assert got.error.startswith("ORA-51932")
 
 
-# ── ④ 온톨로지 함께 ──────────────────────────────────────────────────────────
+# ── ④ RDF Graph 추론 ──────────────────────────────────────────────────────────
 class TestOntology:
     def test_the_answer_is_the_analysis_itself(self):
         got = C.ontology(card(), result(), book())

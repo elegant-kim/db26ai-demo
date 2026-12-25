@@ -1,7 +1,7 @@
 """⑦ 라이브 데모 — 메뉴에서 고르는 데모 목록(LIVE_DEMO) (2026-12-17, 설계 `docs/design/09` 3절).
 
 상단 「라이브 데모」 를 누르면 이 목록이 펼쳐지고, 고른 항목의 `kind` 가 어느 화면을 열지 정한다:
-`docimpact` = 문서 변경 영향도 분석(영향도 분석 · 처리방식 비교 · 문서), `agent` = Select AI Agent(정의 · 실행 · Agent History).
+`docimpact` = 문서 변경 영향도 분석(영향도 분석 · 자연어 질의 · 문서), `agent` = Select AI Agent(정의 · 실행 · Agent History).
 `docimpact` 는 문서 세트(`space_key` → `DI_SPACE`)마다 한 줄이다 — 같은 화면을 다른 문서로 연다.
 
 **목록의 이름은 DB 에 둔다** — 저장소가 공개라 시연 대상의 이름을 코드 · 화면 문구 · 주소에 적지 않는다.
