@@ -14,7 +14,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import di_docs, di_live, live, rdf
+from app import di_converged, di_docs, di_live, live, rdf, sse
 from app import di_graph as G
 from app import di_runs as R
 from app import di_store as T
@@ -25,7 +25,7 @@ from app.redact import redact
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/live", tags=["live"])
 
-SHOWN = (di_live.LiveError, T.StoreError, G.DiError, Y.SyncError, rdf.RdfError)       # 화면에 그대로 보여 줄 오류(400)
+SHOWN = (di_live.LiveError, di_converged.ConvergedError, T.StoreError, G.DiError, Y.SyncError, rdf.RdfError)       # 화면에 그대로 보여 줄 오류(400)
 NO_DB = "데이터베이스에 연결되지 않았습니다."
 
 
@@ -89,6 +89,10 @@ class LiveInferRequest(BaseModel):
 
 class SyncRequest(BaseModel):
     rebuild: bool = False
+
+
+class LiveConvergedRequest(BaseModel):
+    question: str = ""
 
 
 def _first(e: Exception) -> str:
@@ -345,3 +349,36 @@ async def live_graph_sync(space: str, req: SyncRequest):
             tell(d)
         return await Y.sync_space(space, rebuild=req.rebuild, on_step=on_step)
     return _stream(sync, keep=True)
+
+
+# ── 컨버지드 질의 ────────────────────────────────────────────────────────────
+@router.get("/spaces/{space}/converged")
+async def live_converged_state(space: str):
+    """컨버지드 질의의 준비 상태 — {ready, reason, view{name, exists}, model, parts[{key, title, how}]}. 그래프가 READY 이고 AI Vector Search 에 연결된 내규가 있어야 ready"""
+    async def state(pool):
+        return await _in_space(pool, space, di_converged.state)
+    return await _run(state)
+
+
+@router.post("/spaces/{space}/converged")
+async def live_converged(space: str, req: LiveConvergedRequest):
+    """컨버지드 질의 — SSE(event: step = 부분 하나, done, error). 관계형, JSON Duality, 그래프, 벡터, 넷을 합친 SELECT 한 문장을 접속 하나에서 차례로 실행. LLM 호출 없음. 질문 300자까지"""
+    pool = await get_pool()
+    if pool is None:
+        return _fail(503, NO_DB)
+    try:
+        question = di_converged.clean_question(req.question)
+        state = await _in_space(pool, space, di_converged.state)
+        if not state["ready"]:
+            raise di_converged.ConvergedError(state["reason"])
+    except SHOWN as e:
+        return _fail(400, str(e))
+    except Exception as e:
+        logger.warning("[live] 컨버지드 질의 준비 실패: %s", _first(e), exc_info=True)
+        return _fail(500, _first(e))
+
+    async def work(emit):
+        async with pool.acquire() as conn:
+            return await di_converged.run(conn, space, question, emit)
+    # 화면이 끊겨도 끝까지 — 도는 호출을 취소하면 풀의 접속이 망가진다
+    return sse.stream(work, label="converged", cancel_on_disconnect=False)

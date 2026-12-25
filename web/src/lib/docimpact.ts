@@ -80,6 +80,16 @@ export interface CompareResult {
   names?: Record<string, { name: string; title: string }>       // 정답표에만 있는 조항의 이름
 }
 
+// ── 컨버지드 질의 ─────────────────────────────────────────────────────────────
+export interface ConvergedSpec { key: string; title: string; how: string }
+export interface ConvergedMeta { ready: boolean; reason: string; view: { name: string; exists: boolean }; model: string; parts: ConvergedSpec[] }
+/** 부분 하나의 리턴 결과 — 표(columns · rows) 또는 JSON(json). ddl 은 이번 실행에서 뷰를 만들었을 때만 */
+export interface ConvergedPart extends ConvergedSpec {
+  sql: string; binds: Record<string, string | number>; columns: string[]; rows: Record<string, string | number | null>[]
+  json?: unknown; count: number | null; summary?: { label: string; value: number }[]; ddl?: string; elapsed_ms: number; error?: string
+}
+export interface ConvergedCheck { articles_one: number | null; articles_graph: number | null; same: boolean | null }
+
 // ── 영향도 분석 ────────────────────────────────────────────────────────────────
 export type Action = 'revise' | 'add' | 'review' | 'follow' | 'refer' | 'keep'
 export interface Finding {
@@ -171,6 +181,7 @@ export const askQuestion = (s: string, question: string) => post<Asked>(s, '/ask
 export const getRuns = (s: string, kind = 'COMPARE') => get<{ runs: RunHead[] }>(s, '/runs', { kind }).then((d) => d.runs)
 export const getRun = (s: string, id: number) => get<{ run: RunHead; result: CompareResult }>(s, `/runs/${id}`)
 export const pinRun = (s: string, id: number, on: boolean) => api.put(spaceUrl(s, `/runs/${id}/pin`), { on }).then((r) => r.data)
+export const getConverged = (s: string) => get<ConvergedMeta>(s, '/converged')
 export const getImpact = (s: string) => get<ImpactResponse>(s, '/impact')
 export const runImpact = (s: string, revisions: string[]) => post<ImpactResponse>(s, '/impact', { revisions })
 export const getDocs = (s: string) => get<{ docs: DocRow[] }>(s, '/docs').then((d) => d.docs)

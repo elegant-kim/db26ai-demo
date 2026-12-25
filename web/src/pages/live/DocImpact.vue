@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
  * ⑦ 라이브 데모 › 문서 변경 영향도 분석 (2026-12-24, 설계 docs/design/10 11절).
- * 서브탭 `&sub=docs|impact|compare`(없으면 첫 탭). 데모 한 줄이 문서 세트 하나(`demo.space`)를 연다 — 제목은 목록(DB 의 LIVE_DEMO)의 이름이다.
+ * 서브탭 `&sub=docs|impact|compare|converged`(없으면 첫 탭). 데모 한 줄이 문서 세트 하나(`demo.space`)를 연다 — 제목은 목록(DB 의 LIVE_DEMO)의 이름이다.
  * 화면은 조작과 결과만 둔다 — 쓰는 법과 설계의 까닭은 매뉴얼 · 설계서의 것이다.
  */
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, Columns3, FileSearch, Files, FolderOpen, type LucideIcon } from 'lucide-vue-next'
+import { AlertTriangle, Columns3, Database, FileSearch, Files, FolderOpen, type LucideIcon } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
@@ -21,11 +21,12 @@ import LiveDemoPicker from './LiveDemoPicker.vue'
 import CompareTab from './docimpact/CompareTab.vue'
 import ImpactTab from './docimpact/ImpactTab.vue'
 import DocsTab from './docimpact/DocsTab.vue'
+import ConvergedTab from './docimpact/ConvergedTab.vue'
 import ClausePanel from './docimpact/ClausePanel.vue'
 
 const props = defineProps<{ demo: LiveDemo }>()
 const s = useDocImpact(props.demo.space || 'default')
-const ICONS: Record<DocImpactTabId, LucideIcon> = { impact: FileSearch, compare: Columns3, docs: Files }
+const ICONS: Record<DocImpactTabId, LucideIcon> = { impact: FileSearch, compare: Columns3, converged: Database, docs: Files }
 const TABS = DOCIMPACT_TABS.map((t) => ({ id: t.id, label: t.label, icon: ICONS[t.id] }))
 const { sub, set } = useSubTab<DocImpactTabId>(DOCIMPACT_TABS.map((t) => t.id), DOCIMPACT_TABS[0].id, 'sub', '/live')
 onMounted(() => { void s.load() })
@@ -55,7 +56,8 @@ const GRAPH_STATUS: Record<string, string> = { STALE: '동기화 필요', BUILDI
     <Card v-else-if="!s.info.ready"><EmptyState :icon="FolderOpen" :title="s.info.reason"><Button size="sm" variant="secondary" @click="openGraph">RDF 그래프</Button></EmptyState></Card>
     <KeepAlive v-else>
       <ImpactTab v-if="sub === 'impact'" :store="s" :demo="props.demo.key" />
-      <CompareTab v-else :store="s" :demo="props.demo.key" />
+      <CompareTab v-else-if="sub === 'compare'" :store="s" :demo="props.demo.key" />
+      <ConvergedTab v-else :store="s" :demo="props.demo.key" />
     </KeepAlive>
     <ClausePanel :store="s" :methods="sub === 'compare'" />
   </div>

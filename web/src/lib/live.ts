@@ -19,5 +19,6 @@ export const DOCIMPACT_TABS = [
   { id: 'docs', label: '문서 정보' },
   { id: 'impact', label: '문서변경 영향도 (기본)분석' },
   { id: 'compare', label: '처리방식 비교' },
+  { id: 'converged', label: '컨버지드 질의' },
 ] as const
 export type DocImpactTabId = (typeof DOCIMPACT_TABS)[number]['id']
