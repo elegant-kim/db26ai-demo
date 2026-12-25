@@ -99,7 +99,7 @@ class TestNL2SQL:
         assert r.status_code == 400
 
     def test_execute_sql_은_SELECT_만_허용(self, client):
-        r = client.post("/api/execute-sql", json={"sql": "DROP TABLE doc_chunks"})
+        r = client.post("/api/execute-sql", json={"sql": "DROP TABLE vec_chunk"})
         assert r.json()["success"] is False
 
 
@@ -132,7 +132,7 @@ class TestVectorSearch:
         d = client.post("/api/vector/search",
                         json={"query": "인덱스 사용 지침", "mode": "keyword", "top_k": 3}).json()
         assert "CONTAINS" in (d.get("sql_executed") or "").upper(), \
-            "LIKE 폴백 중 — doc_chunks_text_idx 가 있는지 확인할 것"
+            "LIKE 폴백 중 — vec_chunk_text 가 있는지 확인할 것"
 
     def test_자연어_질문에도_키워드_점수가_붙는다(self, client):
         """회귀 가드 (2b707e5): 자연어 문장을 CONTAINS 에 그대로 넣어 ORA-29902 로 터지고

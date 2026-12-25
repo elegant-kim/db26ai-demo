@@ -20,7 +20,7 @@
 --   · 인용은 **글을 쓴 때의 버전**의 조문을 가리킨다(dst_clause_id) — 2025년 버전이 적은 「제4호」 는 그때의 제4호다.
 --   · 층(layer): RULE = 규칙이 글에서 추출했다 · LLM = LLM 이 읽어 냈다 · HUMAN = 사람이 넣었거나 고쳤다. 그래프의 층도 이것으로 정한다.
 --   · 문서를 지우면 그 버전의 조문과 추출한 사실이 같이 지워진다(ON DELETE CASCADE). 다른 문서가 그 조문을 가리킨 인용은 대상만 비운다(SET NULL).
---   · ② Vector Search 의 DOCUMENTS · DOC_CHUNKS 는 건드리지 않는다 — DI_DOC.vec_doc_id 로 잇기만 한다.
+--   · ② Vector Search 의 VEC_DOC · VEC_CHUNK 는 건드리지 않는다 — DI_DOC.vec_doc_id 로 잇기만 한다.
 -- 2026-12-23 이 DB 에 적용했다(문장 39개). 넣고 읽는 코드는 app/di_store.py, 원고 폴더를 넣는 스크립트는 scripts/di_load.py.
 -- 같은 날 개정판 비교를 저장하면서 바꾼 것(아래 정의에는 들어 있다. 먼저 만든 DB 라면 이 문장들):
 --   ALTER TABLE di_revision ADD (layer VARCHAR2(10) DEFAULT 'RULE' NOT NULL CHECK (layer IN ('RULE', 'LLM', 'HUMAN')), notes CLOB CHECK (notes IS JSON));
@@ -102,7 +102,7 @@ CREATE TABLE di_doc (
   filename      VARCHAR2(500 CHAR),
   pages         NUMBER,
   text_hash     VARCHAR2(64),
-  vec_doc_id    NUMBER,                                   -- DOCUMENTS.doc_id — ② Vector Search 에 올린 같은 문서. FK 를 걸지 않는다(거기서 지워도 여기는 남는다)
+  vec_doc_id    NUMBER,                                   -- VEC_DOC.doc_id — ② Vector Search 에 올린 같은 문서. FK 를 걸지 않는다(거기서 지워도 여기는 남는다)
   status        VARCHAR2(20) DEFAULT 'LOADED' NOT NULL,   -- LOADED(조문까지) | EXTRACTED(규칙으로 추출) | FAILED
   aligned       NUMBER(1) DEFAULT 0 NOT NULL,             -- 1 = 개정판 비교를 마쳤다(조문 · 용어 · 요건의 ID 가 정해졌다). 다시 추출하면 0
   graph_role    VARCHAR2(6) CHECK (graph_role IN ('BASE', 'CHANGE')),        -- 그래프에서의 자리: BASE = 기준 버전(구조 · 관계 · 속성 층) · CHANGE = 그 뒤의 개정(변경 층) · 비었으면 그래프에 없다

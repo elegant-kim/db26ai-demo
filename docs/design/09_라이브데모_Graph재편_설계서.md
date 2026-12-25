@@ -99,13 +99,13 @@ CREATE TABLE app_demo (
 
 ### 4.1 테이블 (접두어 `DI_`)
 
-테이블이 정본이고 RDF 는 여기서 만들어 낸다(5절). 문서 본문 조각과 임베딩은 지금의 `DOCUMENTS`, `DOC_CHUNKS` 를 그대로 쓴다.
+테이블이 정본이고 RDF 는 여기서 만들어 낸다(5절). 문서 본문 조각과 임베딩은 지금의 `VEC_DOC`, `VEC_CHUNK` 를 그대로 쓴다.
 
 | 테이블 | 한 줄 | 주요 컬럼 |
 |---|---|---|
 | `DI_KIND` | 문서 종류 계층 | kind_code, parent_code, label, side(EXT, INT) |
 | `DI_TOPIC` | 주제 계층 | topic_code, parent_code, label, hint(낱말) |
-| `DI_DOC` | 문서의 속성 | doc_id(= `DOCUMENTS.doc_id`), space_key, side, kind_code, issuer, title, version_label, effective_date, prev_doc_id(앞 판) |
+| `DI_DOC` | 문서의 속성 | doc_id(= `VEC_DOC.doc_id`), space_key, side, kind_code, issuer, title, version_label, effective_date, prev_doc_id(앞 판) |
 | `DOC_PAGES` | 쪽마다의 원문 | doc_id, page_num, text. 올릴 때 남긴다(7절) |
 | `DI_CLAUSE` | 조항 | clause_id, doc_id, label(제12조), art_no, para_no, title, body, page_from, page_to, parent_id, seq, embedding |
 | `DI_CLAUSE_TOPIC` | 조항의 주제 | clause_id, topic_code, confidence, method |

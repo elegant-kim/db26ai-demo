@@ -208,8 +208,8 @@ def judge_embedding(total: int, missing: int) -> Result:
 
 def judge_hnsw(status: str | None) -> Result:
     if status is None:
-        return Result(FAIL, "없음", "DOC_CHUNKS_HNSW_IDX 가 없습니다.")
-    return Result(OK, status) if status == "VALID" else Result(FAIL, status, "DOC_CHUNKS_HNSW_IDX 를 다시 만들어야 합니다.")
+        return Result(FAIL, "없음", "VEC_CHUNK_HNSW 가 없습니다.")
+    return Result(OK, status) if status == "VALID" else Result(FAIL, status, "VEC_CHUNK_HNSW 를 다시 만들어야 합니다.")
 
 
 def judge_hybrid(status: str | None, pending: int) -> Result:
@@ -468,17 +468,17 @@ async def _calls(pool) -> Result:
 
 
 async def _docs(pool) -> Result:
-    [(docs, chunks)] = await _rows(pool, "SELECT (SELECT COUNT(*) FROM documents), (SELECT COUNT(*) FROM doc_chunks) FROM dual")
+    [(docs, chunks)] = await _rows(pool, "SELECT (SELECT COUNT(*) FROM vec_doc), (SELECT COUNT(*) FROM vec_chunk) FROM dual")
     return judge_docs(docs, chunks)
 
 
 async def _doc_status(pool) -> Result:
-    rows = await _rows(pool, "SELECT status, filename FROM documents WHERE status IN ('processing', 'error') ORDER BY doc_id")
+    rows = await _rows(pool, "SELECT status, filename FROM vec_doc WHERE status IN ('processing', 'error') ORDER BY doc_id")
     return judge_doc_status([f for s, f in rows if s == "processing"], [f for s, f in rows if s == "error"])
 
 
 async def _embedding(pool) -> Result:
-    [(total, done)] = await _rows(pool, "SELECT COUNT(*), COUNT(CASE WHEN embedding IS NOT NULL THEN 1 END) FROM doc_chunks")
+    [(total, done)] = await _rows(pool, "SELECT COUNT(*), COUNT(CASE WHEN embedding IS NOT NULL THEN 1 END) FROM vec_chunk")
     return judge_embedding(total, total - done)
 
 
@@ -488,7 +488,7 @@ async def _index_status(pool, name: str) -> str | None:
 
 
 async def _hnsw(pool) -> Result:
-    return judge_hnsw(await _index_status(pool, "DOC_CHUNKS_HNSW_IDX"))
+    return judge_hnsw(await _index_status(pool, "VEC_CHUNK_HNSW"))
 
 
 async def _hybrid(pool) -> Result:
@@ -503,7 +503,7 @@ async def _model(pool) -> Result:
 
 
 async def _dims(pool) -> Result:
-    rows = await _rows(pool, "SELECT DISTINCT VECTOR_DIMS(embedding) FROM doc_chunks WHERE embedding IS NOT NULL")
+    rows = await _rows(pool, "SELECT DISTINCT VECTOR_DIMS(embedding) FROM vec_chunk WHERE embedding IS NOT NULL")
     return judge_dims([int(r[0]) for r in rows])
 
 

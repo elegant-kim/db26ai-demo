@@ -27,8 +27,8 @@ class TestCatalog:
         listed = set(re.findall(r"^\| `([A-Z][A-Z0-9_$]+)` \|", DOC, re.M)) - {"NLQ_RETAIL_PROFILE", "RULE_OWN_PROFILE"}
         assert listed <= set(G.TABLES)                                                    # 문서에만 있는 테이블이 없다
 
-    @pytest.mark.parametrize("name, want", [("DEMO_RDF#RDF_LINK$", "RDF"), ("DM$P5MULTILINGUAL_E5_BASE", "ONNX"), ("DR$DOC_CHUNKS_HVI$I", "하이브리드"), ("OCI_SH_PROFILE_FEEDBACK_VECINDEX$VECTAB", "Few-shot"),
-                                            ("RULE_OWN_GLOSSARY$SEMCACHE", "Semantic"), ("VECTOR$DOC_CHUNKS_HNSW_IDX$1_2_0$HNSW_CHECKPOINTS", "HNSW"), ("DI_LINK", "조항 간 관계")])
+    @pytest.mark.parametrize("name, want", [("DEMO_RDF#RDF_LINK$", "RDF"), ("DM$P5MULTILINGUAL_E5_BASE", "ONNX"), ("DR$VEC_CHUNK_HVI$I", "하이브리드"), ("OCI_SH_PROFILE_FEEDBACK_VECINDEX$VECTAB", "Few-shot"),
+                                            ("RULE_OWN_GLOSSARY$SEMCACHE", "Semantic"), ("VECTOR$VEC_CHUNK_HNSW$1_2_0$HNSW_CHECKPOINTS", "HNSW"), ("DI_LINK", "조항 간 관계")])
     def test_a_name_leads_to_its_use(self, name, want):
         assert want in G.find(name).desc
 

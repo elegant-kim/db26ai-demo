@@ -213,7 +213,7 @@ export const useVectorStore = defineStore('vector', () => {
     await manageTables('create'); saveSession(); messages.value = []; activeSession.value = -1
   }
 
-  const inspectTarget = ref<'DOC_CHUNKS' | 'DOCUMENTS'>('DOC_CHUNKS')
+  const inspectTarget = ref<'VEC_CHUNK' | 'VEC_DOC'>('VEC_CHUNK')
   const inspect = ref<Record<'def' | 'data' | 'idx', Rows | null>>({ def: null, data: null, idx: null })
   const inspectBusy = ref<'' | 'def' | 'data' | 'idx'>('')
   const inspectTurn = latest()

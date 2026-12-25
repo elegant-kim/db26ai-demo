@@ -66,7 +66,7 @@ const COLUMNS = [
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
       <!-- ① 테이블 -->
-      <Card title="① 벡터를 담는 테이블" subtitle="doc_chunks — VECTOR 컬럼" :icon="Database">
+      <Card title="① 벡터를 담는 테이블" subtitle="vec_chunk — VECTOR 컬럼" :icon="Database">
         <div class="flex flex-col">
           <div v-for="c in COLUMNS" :key="c.name" class="py-1.5 text-sm" style="border-bottom: 1px solid var(--border-default);">
             <div class="flex items-baseline gap-2"><span class="font-mono font-semibold" style="color: var(--text-primary);">{{ c.name }}</span><span class="font-mono text-xs" style="color: var(--text-muted);">{{ c.type }}</span></div>
@@ -128,7 +128,7 @@ const COLUMNS = [
     </div>
 
     <ConfirmModal :open="confirmHvi" title="Hybrid Vector Index 생성" confirm-label="생성" :busy="v.hviBusy === 'create'" @confirm="confirmHvi = false; v.createHvi(!!v.hvi?.exists)" @cancel="confirmHvi = false">
-      전체 청크 재임베딩. 같은 컬럼의 Oracle Text 인덱스(DOC_CHUNKS_TEXT_IDX)는 삭제되고 이 인덱스가 CONTAINS도 처리합니다.
+      전체 청크 재임베딩. 같은 컬럼의 Oracle Text 인덱스(VEC_CHUNK_TEXT)는 삭제되고 이 인덱스가 CONTAINS도 처리합니다.
     </ConfirmModal>
   </div>
 </template>

@@ -891,7 +891,7 @@ def _prereq_join(n: int) -> str:
 
 _CRS_ALL_JOIN = "\n    UNION ALL\n".join(_prereq_join(n) for n in (1, 2, 3))
 _CRS_ALL_JOIN_IN = "\n".join("    " + ln for ln in _CRS_ALL_JOIN.splitlines())
-_CRS_NEAREST = """(SELECT k.chunk_id FROM doc_chunks k
+_CRS_NEAREST = """(SELECT k.chunk_id FROM vec_chunk k
          ORDER BY VECTOR_DISTANCE(k.embedding,
                   (SELECT VECTOR_EMBEDDING({MODEL} USING g.needs AS data) FROM dual), COSINE)
          FETCH FIRST 1 ROWS ONLY) AS nearest_chunk"""

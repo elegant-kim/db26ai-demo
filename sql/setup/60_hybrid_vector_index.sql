@@ -1,5 +1,5 @@
 -- ============================================================================
--- Hybrid Vector Index (Oracle 26ai) — doc_chunks(chunk_text)
+-- Hybrid Vector Index (Oracle 26ai) — vec_chunk(chunk_text)
 -- 2026-09-08 신설. 50_oracle_text_index.sql 의 CONTEXT 인덱스를 **대체**한다.
 --
 -- 무엇인가: 텍스트 컬럼 하나에 인덱스 하나를 만들면 DB 가 청킹 → 임베딩(ONNX 모델) →
@@ -19,7 +19,7 @@
 -- ============================================================================
 
 -- 0. 옛 CONTEXT 인덱스가 있으면 먼저 지운다 (같은 컬럼에 하나만)
--- DROP INDEX doc_chunks_text_idx;
+-- DROP INDEX vec_chunk_text;
 
 -- 1. 렉서 프리퍼런스 (한글·영문 혼재 — 기존 인덱스와 동일). 이미 있으면 ORA-20000 → 무시
 BEGIN
@@ -29,17 +29,17 @@ END;
 /
 
 -- 2. 인덱스 — MODEL 은 DB 에 적재된 ONNX 모델명 (앱은 EMBEDDING_MODEL 설정값)
-CREATE HYBRID VECTOR INDEX doc_chunks_hvi ON doc_chunks(chunk_text)
+CREATE HYBRID VECTOR INDEX vec_chunk_hvi ON vec_chunk(chunk_text)
 PARAMETERS ('MODEL MULTILINGUAL_E5_BASE LEXER HVI_WORLD_LEXER');
 
 -- 3. 확인
-SELECT index_name, index_type, ityp_name, status FROM user_indexes WHERE table_name = 'DOC_CHUNKS';
-SELECT COUNT(*) AS indexed_chunks FROM DR$DOC_CHUNKS_HVI$VR;          -- 인덱스 안에서 임베딩된 청크
-SELECT COUNT(*) FROM doc_chunks WHERE CONTAINS(chunk_text, '보험%', 1) > 0;  -- CONTAINS 도 이 인덱스로
+SELECT index_name, index_type, ityp_name, status FROM user_indexes WHERE table_name = 'VEC_CHUNK';
+SELECT COUNT(*) AS indexed_chunks FROM DR$VEC_CHUNK_HVI$VR;          -- 인덱스 안에서 임베딩된 청크
+SELECT COUNT(*) FROM vec_chunk WHERE CONTAINS(chunk_text, '보험%', 1) > 0;  -- CONTAINS 도 이 인덱스로
 
 -- 4. 융합 검색 — JSON 한 덩어리. return.values 에 rowid 를 받아 원본 행과 조인한다
 SELECT DBMS_HYBRID_VECTOR.SEARCH(JSON('{
-  "hybrid_index_name": "doc_chunks_hvi",
+  "hybrid_index_name": "vec_chunk_hvi",
   "search_scorer": "rsf", "search_fusion": "UNION",
   "vector": {"search_text": "자동차 사고 시 보험금 청구 절차", "search_mode": "DOCUMENT", "aggregator": "MAX", "score_weight": 1},
   "text":   {"contains": "보험%, 청구%", "score_weight": 1},
@@ -47,5 +47,5 @@ SELECT DBMS_HYBRID_VECTOR.SEARCH(JSON('{
 }')) FROM dual;
 
 -- 5. 새 청크 반영 (업로드 후)
--- BEGIN CTX_DDL.SYNC_INDEX('DOC_CHUNKS_HVI'); END;
+-- BEGIN CTX_DDL.SYNC_INDEX('VEC_CHUNK_HVI'); END;
 -- /

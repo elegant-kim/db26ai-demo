@@ -162,7 +162,7 @@ class TestDeleteRoutes:
 
         async def drop_tables(cursor):
             deleted.append("tables")
-            return [{"table": "DOC_CHUNKS", "status": "dropped"}]
+            return [{"table": "VEC_CHUNK", "status": "dropped"}]
 
         monkeypatch.setattr(router, "get_pool", pool)
         monkeypatch.setattr(vector_search, "_delete_rows", delete_rows)

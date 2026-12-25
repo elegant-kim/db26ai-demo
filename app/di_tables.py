@@ -45,7 +45,7 @@ TABLES: dict[str, Table] = {
         "kind": "문서 종류(법률, 규정, 지침, 매뉴얼, 서식)", "internal": "1 = 회사 내규, 0 = 외부 규정", "numbering": "번호 체계(제n조, 1.1)", "partial": "1 = 일부 조항만 수록", "owner_org": "소관 부서",
         "scopes": "적용 범위(JSON)", "filename": "원본 파일 이름", "pages": "쪽수", "text_hash": "본문의 해시", "vec_doc_id": "벡터 검색에 적재한 문서의 번호", "status": "처리 상태",
         "aligned": "1 = 개정 전후 비교 완료", "notes": "조항 분리 시 확인 사항(JSON)", "loaded_at": "적재 일시", "graph_role": "그래프에서의 역할(BASE = 기준 버전, CHANGE = 개정 버전)"},
-        uses=(SELECT_AI, VECTOR, RDF), refs={"owner_org": "DI_ORG", "vec_doc_id": "DOCUMENTS"}),
+        uses=(SELECT_AI, VECTOR, RDF), refs={"owner_org": "DI_ORG", "vec_doc_id": "VEC_DOC"}),
     "DI_PROV": Table("조항 ID", "doc", "버전이 바뀌고 번호가 옮겨져도 같은 조항을 가리키는 ID", _SPACE, {
         "prov_id": "조항 ID의 번호", "space_key": "문서 세트의 키", "doc_code": "문서 코드", "prov_key": "조항 ID. RDF 그래프의 이름에 사용", "first_version": "처음 나온 버전"}),
     "DI_CLAUSE": Table("조항", "doc", "버전마다 조, 항, 호, 목을 한 행씩 저장", _DOC, {
@@ -80,10 +80,10 @@ TABLES: dict[str, Table] = {
         "change_id": "변경의 번호", "revision_id": "개정", "change_key": "변경 ID", "prov_id": "바뀐 조항의 ID", "old_clause_id": "개정 전 조항", "new_clause_id": "개정 후 조항",
         "change_type": "유형(Added 신설, Amended 개정, Repealed 삭제, Renumbered 번호 변경)", "aspects": "변경의 성격(수치, 의무, 용어, 예외)(JSON)", "req_key": "바뀐 요건", "term_key": "바뀐 용어", "old_value": "개정 전 수치",
         "new_value": "개정 후 수치", "old_label": "개정 전 이름", "new_label": "개정 후 이름", "effective": "시행일", "effective_for": "시행일의 적용 대상", "refers": "새로 인용한 조항(JSON)", **_LAYER, "note": "변경 내용"}, uses=(SELECT_AI, RDF)),
-    "DOCUMENTS": Table("벡터 검색 문서", "vec", "AI Vector Search에 적재한 문서", _VEC, {
+    "VEC_DOC": Table("벡터 검색 문서", "vec", "AI Vector Search에 적재한 문서", _VEC, {
         "doc_id": "문서의 번호", "filename": "파일 이름", "upload_date": "적재 일시", "status": "적재 상태", "chunks_count": "청크 수"}, uses=(VECTOR,)),
-    "DOC_CHUNKS": Table("청크", "vec", "조항 단위로 나눈 본문과 임베딩", _VEC, {
-        "chunk_id": "청크의 번호", "doc_id": "문서의 번호", "chunk_text": "청크의 본문", "source_file": "파일 이름", "page_num": "쪽", "embedding": "임베딩 벡터"}, uses=(VECTOR,), refs={"doc_id": "DOCUMENTS"}),
+    "VEC_CHUNK": Table("청크", "vec", "조항 단위로 나눈 본문과 임베딩", _VEC, {
+        "chunk_id": "청크의 번호", "doc_id": "문서의 번호", "chunk_text": "청크의 본문", "source_file": "파일 이름", "page_num": "쪽", "embedding": "임베딩 벡터"}, uses=(VECTOR,), refs={"doc_id": "VEC_DOC"}),
 }
 
 

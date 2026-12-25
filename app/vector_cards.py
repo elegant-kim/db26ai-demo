@@ -22,10 +22,10 @@ PATTERN_MAX = 200
 # 패턴에 맞는 문서가 여럿이면 가장 나중에 올린 것(doc_id 가 큰 것) — 같은 문서를 다시 올려도 카드는 그대로 듣는다
 LIST_SQL = """SELECT c.id, c.doc_pattern, c.title, c.question, c.note, c.search_mode, c.use_rewrite, c.use_rerank, c.pin_doc, c.sort_order,
        d.doc_id, d.filename
-FROM (SELECT c.*, (SELECT MAX(d.doc_id) FROM documents d
+FROM (SELECT c.*, (SELECT MAX(d.doc_id) FROM vec_doc d
                    WHERE c.doc_pattern IS NOT NULL AND UPPER(d.filename) LIKE UPPER(c.doc_pattern)) AS matched_doc
       FROM vec_demo_card c) c
-LEFT JOIN documents d ON d.doc_id = c.matched_doc
+LEFT JOIN vec_doc d ON d.doc_id = c.matched_doc
 ORDER BY c.sort_order, c.id"""
 
 
@@ -88,7 +88,7 @@ def is_missing_table(e: Exception) -> bool:
 
 LINKED_RULES_SQL = """SELECT d.vec_doc_id, d.title FROM di_doc d
 WHERE d.vec_doc_id IS NOT NULL ORDER BY d.space_key, d.doc_code, d.version_label"""
-LINKED_CARDS_SQL = """SELECT d.doc_id, c.id FROM documents d
+LINKED_CARDS_SQL = """SELECT d.doc_id, c.id FROM vec_doc d
 JOIN vec_demo_card c ON c.doc_pattern IS NOT NULL AND UPPER(d.filename) LIKE UPPER(c.doc_pattern)
 ORDER BY d.doc_id, c.id"""
 

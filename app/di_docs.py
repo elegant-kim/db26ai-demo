@@ -42,7 +42,7 @@ async def documents(conn, key: str) -> list[dict]:
     counted = ", ".join(f"(SELECT COUNT(*) FROM {table} x WHERE x.doc_id = d.doc_id{more})" for table, more in _COUNTED)
     rows = await T._rows(
         conn, f"SELECT d.doc_code, d.version_label, d.title, d.kind, d.internal, o.label, d.partial, d.pages, d.graph_role, d.vec_doc_id, {counted}, "
-              "(SELECT COUNT(*) FROM doc_chunks k WHERE k.doc_id = d.vec_doc_id) "
+              "(SELECT COUNT(*) FROM vec_chunk k WHERE k.doc_id = d.vec_doc_id) "
               "FROM di_doc d LEFT JOIN di_org o ON o.space_key = d.space_key AND o.org_key = d.owner_org WHERE d.space_key = :s ORDER BY d.doc_code, d.version_label", s=key)
     out: dict[str, dict] = {}
     for code, version, title, kind, internal, owner, partial, pages, role, vec, tops, clauses, links, terms, reqs, chunks in rows:

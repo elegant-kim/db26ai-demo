@@ -46,7 +46,7 @@ const SQL = `SELECT chunk_id, chunk_text, source_file, page_num,
        VECTOR_DISTANCE(embedding,
            (SELECT VECTOR_EMBEDDING(MULTILINGUAL_E5_BASE USING :q AS data) FROM dual),
            COSINE) AS distance
-FROM doc_chunks
+FROM vec_chunk
 WHERE embedding IS NOT NULL   -- 임베딩이 있는 청크만
 ORDER BY distance
 FETCH FIRST 5 ROWS ONLY`
@@ -118,7 +118,7 @@ const TOKENS = ['--bg-base','--bg-surface','--bg-elevated','--bg-hover','--borde
 
     <Card title="좌우 비교 ★" subtitle="같은 질문을 두 방식으로 — 이 앱의 서사" :icon="GitCompareArrows">
       <CompareView :left="{ title: '기존 SQL (JOIN)', elapsedMs: 210, rowCount: 3 }" :right="{ title: 'SQL/PGQ (그래프 질의)', elapsedMs: 56, rowCount: 3, badge: '26ai' }" :equal="true">
-        <template #left><SqlBlock :code="SQL.replace('doc_chunks', 'sales s JOIN products p ON s.prod_id = p.prod_id')" label="SQL" max-height="180px" /><div class="mt-2"><ResultTable :rows="rows" hide-footer dense /></div></template>
+        <template #left><SqlBlock :code="SQL.replace('vec_chunk', 'sales s JOIN products p ON s.prod_id = p.prod_id')" label="SQL" max-height="180px" /><div class="mt-2"><ResultTable :rows="rows" hide-footer dense /></div></template>
         <template #right><SqlBlock :code="PGQ" label="SQL/PGQ" max-height="180px" /><div class="mt-2"><ResultTable :rows="rows" hide-footer dense /></div></template>
       </CompareView>
     </Card>

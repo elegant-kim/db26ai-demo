@@ -22,14 +22,14 @@ const confirmDrop = ref(false)
 function askDrop() { confirmDrop.value = true; void v.loadDocs() }
 const dropBlocked = computed(() => deleteBlockReason(v.docs, v.docsError))
 onMounted(() => { if (!v.docsLoaded) void v.loadDocs() })
-const TARGETS = [{ value: 'DOC_CHUNKS', label: 'DOC_CHUNKS' }, { value: 'DOCUMENTS', label: 'DOCUMENTS' }]
+const TARGETS = [{ value: 'VEC_CHUNK', label: 'VEC_CHUNK' }, { value: 'VEC_DOC', label: 'VEC_DOC' }]
 const tone = (s: string) => (s === 'created' ? 'positive' : s === 'existing' ? 'info' : s === 'dropped' ? 'negative' : 'default')
 const KINDS = [{ k: 'def', label: '컬럼 정의', hint: 'USER_TAB_COLUMNS' }, { k: 'data', label: '데이터 조회', hint: '앞 50건 · VECTOR 컬럼은 타입만' }, { k: 'idx', label: '인덱스 조회', hint: 'USER_INDEXES' }] as const
 </script>
 
 <template>
   <div class="flex flex-col gap-5">
-    <Card title="테이블 생성 · 초기화" subtitle="documents · doc_chunks" :icon="Table2">
+    <Card title="테이블 생성 · 초기화" subtitle="vec_doc · vec_chunk" :icon="Table2">
       <div class="flex flex-wrap gap-2">
         <Button :busy="v.tableBusy === 'create'" :disabled="v.tableBusy !== '' && v.tableBusy !== 'create'" @click="v.manageTables('create')">테이블 연결 / 생성</Button>
         <Button variant="danger" :busy="v.tableBusy === 'drop'" :disabled="v.tableBusy !== '' && v.tableBusy !== 'drop'" @click="askDrop">전체 삭제 (초기화)</Button>
@@ -44,7 +44,7 @@ const KINDS = [{ k: 'def', label: '컬럼 정의', hint: 'USER_TAB_COLUMNS' }, {
     </Card>
 
     <Card title="테이블 조회" subtitle="정의 · 데이터 · 인덱스 — 카탈로그 뷰" :icon="ListTree">
-      <template #actions><Segmented :model-value="v.inspectTarget" :options="TARGETS" size="sm" @update:model-value="(t: string) => (v.inspectTarget = t as 'DOC_CHUNKS' | 'DOCUMENTS')" /></template>
+      <template #actions><Segmented :model-value="v.inspectTarget" :options="TARGETS" size="sm" @update:model-value="(t: string) => (v.inspectTarget = t as 'VEC_CHUNK' | 'VEC_DOC')" /></template>
       <div class="flex flex-wrap gap-2">
         <Button v-for="k in KINDS" :key="k.k" variant="secondary" size="sm" :title="k.hint" :busy="v.inspectBusy === k.k" :disabled="v.inspectBusy !== '' && v.inspectBusy !== k.k" @click="v.runInspect(k.k)">{{ k.label }}</Button>
       </div>
@@ -68,7 +68,7 @@ const KINDS = [{ k: 'def', label: '컬럼 정의', hint: 'USER_TAB_COLUMNS' }, {
           <div class="text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">내부 테이블 {{ v.hviInternals.tables?.length }}건</div>
           <div class="rounded-md overflow-hidden" style="border: 1px solid var(--border-default);">
             <div v-for="t in v.hviInternals.tables" :key="t.name" class="row px-2.5 py-1.5" style="background: var(--bg-elevated);">
-              <div class="flex items-baseline gap-2"><span class="font-mono text-xs truncate" style="color: var(--text-primary);" :title="t.name">{{ t.name.replace('VECTOR$DR$DOC_CHUNKS_HVI$VI$', 'VECTOR$…$').replace('DR$DOC_CHUNKS_HVI', 'DR$…') }}</span><span class="ml-auto text-xs tabular-nums shrink-0" style="color: var(--text-secondary);">{{ t.rows == null ? '—' : fmtNum(t.rows) }}건</span></div>
+              <div class="flex items-baseline gap-2"><span class="font-mono text-xs truncate" style="color: var(--text-primary);" :title="t.name">{{ t.name.replace('VECTOR$DR$VEC_CHUNK_HVI$VI$', 'VECTOR$…$').replace('DR$VEC_CHUNK_HVI', 'DR$…') }}</span><span class="ml-auto text-xs tabular-nums shrink-0" style="color: var(--text-secondary);">{{ t.rows == null ? '—' : fmtNum(t.rows) }}건</span></div>
               <div class="text-[11px]" style="color: var(--text-muted);">{{ t.role }}</div>
             </div>
           </div>
@@ -130,7 +130,7 @@ const KINDS = [{ k: 'def', label: '컬럼 정의', hint: 'USER_TAB_COLUMNS' }, {
     <VectorEmbedding />
 
     <VectorDeleteModal :open="confirmDrop" title="Vector Store 초기화" confirm-label="전체 삭제" :blocked="!!dropBlocked" :busy="v.tableBusy === 'drop'" @confirm="confirmDrop = false; v.manageTables('drop')" @cancel="confirmDrop = false">
-      documents · doc_chunks 테이블과 모든 청크 · 임베딩 삭제(복구 불가) — 문서 {{ v.docs.length }}건
+      vec_doc · vec_chunk 테이블과 모든 청크 · 임베딩 삭제(복구 불가) — 문서 {{ v.docs.length }}건
       <VectorLinked :docs="v.docs" :error="v.docsError" />
     </VectorDeleteModal>
   </div>

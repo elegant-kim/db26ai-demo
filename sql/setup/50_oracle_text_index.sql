@@ -1,5 +1,5 @@
 -- ============================================================================
--- Oracle Text 전문검색 인덱스 — doc_chunks(chunk_text)
+-- Oracle Text 전문검색 인덱스 — vec_chunk(chunk_text)
 -- 2026-09-04 신설 (계획서 D10)
 --
 -- ⚠ 2026-09-08: 60_hybrid_vector_index.sql 의 Hybrid Vector Index 로 **대체됨**. 같은 컬럼에 도메인
@@ -20,12 +20,12 @@
 -- 재생성이 필요하면 아래 DROP 후 CREATE 를 다시 실행한다.
 -- ============================================================================
 
--- DROP INDEX doc_chunks_text_idx;
+-- DROP INDEX vec_chunk_text;
 
-CREATE INDEX doc_chunks_text_idx ON doc_chunks(chunk_text)
+CREATE INDEX vec_chunk_text ON vec_chunk(chunk_text)
 INDEXTYPE IS CTXSYS.CONTEXT
 PARAMETERS ('LEXER CTXSYS.WORLD_LEXER SYNC (ON COMMIT)');
 
 -- 확인
 -- SELECT idx_name, idx_status FROM ctx_user_indexes;
--- SELECT COUNT(*) FROM doc_chunks WHERE CONTAINS(chunk_text, '인덱스', 1) > 0;
+-- SELECT COUNT(*) FROM vec_chunk WHERE CONTAINS(chunk_text, '인덱스', 1) > 0;

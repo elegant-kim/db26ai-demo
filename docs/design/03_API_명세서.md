@@ -724,7 +724,7 @@
 ### `TableQueryRequest`
 
 ```python
-    table_name: str = 'DOC_CHUNKS'
+    table_name: str = 'VEC_CHUNK'
     limit: int = 50
 ```
 

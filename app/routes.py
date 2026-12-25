@@ -62,11 +62,11 @@ async def health():
         try:
             async with pool.acquire() as conn:
                 async with conn.cursor() as cur:
-                    await cur.execute("SELECT COUNT(*) FROM documents WHERE status = 'indexed'")
+                    await cur.execute("SELECT COUNT(*) FROM vec_doc WHERE status = 'indexed'")
                     row = await cur.fetchone()
                     doc_count = row[0] if row else 0
 
-                    await cur.execute("SELECT COUNT(*), SUM(CASE WHEN embedding IS NOT NULL THEN 1 ELSE 0 END) FROM doc_chunks")
+                    await cur.execute("SELECT COUNT(*), SUM(CASE WHEN embedding IS NOT NULL THEN 1 ELSE 0 END) FROM vec_chunk")
                     row = await cur.fetchone()
                     chunk_count = row[0] if row else 0
                     embedded_count = row[1] if row and row[1] else 0

@@ -271,7 +271,7 @@ scripts/deploy.sh
 - `GET /api/vector/documents` · `DELETE /api/vector/documents/{doc_id}` — 문서 목록/삭제. 목록의 문서마다 `linked{rules[], card_ids[]}`(연결된 내규 · 파일 이름 패턴이 맞는 시연 카드 — 확인하지 못했으면 null)
 - **삭제 거부**(2026-12-25) — `DELETE /api/vector/documents/{doc_id}` 와 `POST /api/vector/drop-tables` 는 라이브 데모의 내규(`DI_DOC.vec_doc_id`)와 연결된 문서가 있거나 연결을 확인하지 못하면 **409** `{success:false, error, linked{rules[], spaces[]}}`(확인 실패면 `linked: null`). 푸는 방법은 `error` 에 있다 — `scripts/di_vector.py <문서 세트> --drop`(그 세트가 연결한 문서를 삭제하고 연결을 해제). 시연 카드만 걸린 문서는 삭제된다, `DI_DOC` 테이블이 없는 DB 는 연결 없음. 확인과 삭제는 같은 접속(`delete_unlinked_document`)
 - `GET /api/vector/index-info` — 벡터 인덱스 메타데이터(조회 실패는 `index_error`)
-- 실패는 `success: false` 와 400 · 409(`visualize`) · 500 — `success: true` 에 `error` 를 싣지 않는다(2026-12-25). `table-data` 는 `DOC_CHUNKS`·`DOCUMENTS` 만, 500건까지. 업로드가 끊기거나 실패한 문서는 `status='error'`
+- 실패는 `success: false` 와 400 · 409(`visualize`) · 500 — `success: true` 에 `error` 를 싣지 않는다(2026-12-25). `table-data` 는 `VEC_CHUNK`·`VEC_DOC` 만, 500건까지. 업로드가 끊기거나 실패한 문서는 `status='error'`
 - `POST /api/vector/embedding-info` — 임베딩 과정 정보
 - `POST /api/vector/drop-tables` · `POST /api/vector/create-tables` — Vector Store 테이블 삭제/생성
 - `POST /api/vector/table-definition` · `table-data` · `table-indexes` — 테이블 정의/데이터/인덱스 조회
@@ -397,7 +397,7 @@ scripts/deploy.sh
    `hybrid_score = 0.7 × vector_similarity + 0.3 × keyword_score/100`.
    SCORE는 WHERE에 CONTAINS가 있어야 쓸 수 있는데 WHERE에 두면 키워드 미매칭 청크가 걸러지므로,
    **CONTAINS를 LEFT JOIN 서브쿼리로 분리하고 `NVL(k.kw_score, 0)`으로 0을 채운다.**
-4. **Hybrid Vector Index (hvi, 26ai)**: `CREATE HYBRID VECTOR INDEX doc_chunks_hvi ON doc_chunks(chunk_text) PARAMETERS('MODEL … LEXER …')` 하나가
+4. **Hybrid Vector Index (hvi, 26ai)**: `CREATE HYBRID VECTOR INDEX vec_chunk_hvi ON vec_chunk(chunk_text) PARAMETERS('MODEL … LEXER …')` 하나가
    청킹·임베딩·텍스트 인덱스·벡터 인덱스를 스스로 만들고, `DBMS_HYBRID_VECTOR.SEARCH(JSON(…))` 가 융합 점수(score·vector_score·text_score)를 돌려준다.
    채점은 **순위 융합 `search_scorer: rrf`**(2026-12-09 — 기본 RSF 는 요청 개수에 따라 위쪽 순위가 바뀌었다). 문서 조건을 줄 자리가 없어 문서 고르기는 200개를 받아 앱이 거른다.
    **같은 컬럼의 CONTEXT 인덱스를 대체**한다(ORA-29880) — 하이브리드 인덱스가 CONTAINS 도 서빙한다. `sql/setup/60_hybrid_vector_index.sql`
@@ -419,13 +419,13 @@ scripts/deploy.sh
 - ⚠ **모델을 바꾸면 벡터 차원이 바뀌고 HNSW 인덱스가 깨진다** — 아래 Critical Notes 참조
 
 ### PDF 업로드 파이프라인 (SSE 스트리밍)
-1. 문서 레코드 생성 (DOCUMENTS)
+1. 문서 레코드 생성 (VEC_DOC)
 2. pdfplumber로 PDF 텍스트 추출 — **추출만 앱**이다(쪽 번호를 청크에 남기려고; `UTL_TO_TEXT` 는 문서 전체를 한 덩어리로 준다). 쪽의 첫 줄 · 끝 줄이 쪽 번호뿐이면 뺀다(`strip_page_number_lines`)
 3. 청킹 — **쪽마다**, 500자 · 겹침 50자(`CHUNK_SIZE` · `CHUNK_OVERLAP`). 기본은 앱(`chunk_text_python` — 문장 · 줄 경계에서 자르고, 겹침보다 짧은 꼬리는 앞 조각에 붙인다), 「적재」 에서 고르면 DB(`db_chunk_text` — `DBMS_VECTOR_CHAIN.UTL_TO_CHUNKS`, 파라미터 `DB_CHUNK_PARAMS`, 결과는 `TABLE(…)` 의 `COLUMN_VALUE` JSON). DB 청킹이 실패한 쪽은 앱이 자르고 첫 오류를 화면에 싣는다.
    셋째 방법 **「조항 단위」**(2026-12-23, `di_vector.read_clauses`)는 규정 문서용이다 — 쪽이 아니라 조의 항마다 자르고 첫 줄에 문서 이름과 조의 번호 · 제목을 단다. 500자로 자르면 한 조각에 조가 여섯까지 섞여, 개정된 글로 고칠 내규 조항을 찾을 때 위 10개 안에 드는 것이 16개 가운데 5개였다(조항 단위 8, 질문까지 다듬으면 13~14 — `docs/design/10` 10.6).
    2026-12-09 전에는 DB 청킹이 한 번도 돈 적이 없었고(틀린 파라미터 이름 · 결과를 문자열로 읽음) 앱 청킹은 쪽 끝 50자를 중복 조각으로 만들었다 — 둘 다 고쳤다. **이미 올린 문서의 조각은 그대로다**(다시 올려야 바뀐다).
    조각을 다시 자르는 변형(쪽 넘김 · 800자 · 머리말 · 조 단위)은 19문항 측정에서 지금 조각을 넘지 못했다 — 오른 것은 질문 다듬기 · 재정렬이다. 측정은 `docs/design/08`
-4. 본문 일괄 INSERT 후 **DB 안에서 `UPDATE doc_chunks SET embedding = VECTOR_EMBEDDING(model USING chunk_text)` 20청크씩**(진행률 SSE).
+4. 본문 일괄 INSERT 후 **DB 안에서 `UPDATE vec_chunk SET embedding = VECTOR_EMBEDDING(model USING chunk_text)` 20청크씩**(진행률 SSE).
    2026-09-08 실측 180청크: UPDATE ~200ms/행 · UTL_TO_EMBEDDINGS 197 · 파이썬 루프 340 — DB 안 UPDATE 가 가장 빠르다. 외부 API 소스는 청크별 루프.
    (이 수치는 옛 Free Trial DB 의 것이다. 회사 ADB 에서 2026-12-09 실측은 청크당 약 0.7초 — 252청크 업로드 전체 191초 · 188청크 150초. 임베딩만 재면 길이에 비례한다: 100자 120ms · 500자 500ms · 1,000자 930ms, 약 1ms/자. E5_BASE 는 한글 약 1,000~1,100자 뒤를 버린다)
    **임베딩 실패 건수와 첫 오류를 응답에 실어 보낸다**(성공 카운트는 `COUNT(embedding IS NOT NULL)` 실측)
@@ -433,13 +433,13 @@ scripts/deploy.sh
 
 ### DB 테이블·인덱스 구조
 ```sql
-CREATE TABLE documents (
+CREATE TABLE vec_doc (
     doc_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     filename VARCHAR2(500), upload_date TIMESTAMP DEFAULT SYSTIMESTAMP,
     status VARCHAR2(20) DEFAULT 'processing', chunks_count NUMBER
 );
 
-CREATE TABLE doc_chunks (
+CREATE TABLE vec_chunk (
     chunk_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     doc_id NUMBER NOT NULL, chunk_text CLOB,
     source_file VARCHAR2(500), page_num NUMBER,
@@ -447,7 +447,7 @@ CREATE TABLE doc_chunks (
 );
 
 -- 벡터 인덱스 (main.py 기동 시 자동 생성)
-CREATE VECTOR INDEX doc_chunks_hnsw_idx ON doc_chunks(embedding)
+CREATE VECTOR INDEX vec_chunk_hnsw ON vec_chunk(embedding)
 ORGANIZATION INMEMORY NEIGHBOR GRAPH DISTANCE COSINE WITH TARGET ACCURACY 95;
 
 -- PoC 확장 (sql/setup/70_poc_ai_tables.sql, 2026-09-29): APP_AI_LOG(모든 Select AI 호출 이력 — source GENERATE|RAWSQL|RUN_TEAM) ·
@@ -472,10 +472,10 @@ ORGANIZATION INMEMORY NEIGHBOR GRAPH DISTANCE COSINE WITH TARGET ACCURACY 95;
 -- ⑤ 개발생산성 시뮬레이션의 테이블 (app/productivity.py — 실행마다 만들고 지운다): TXN_LOCKFREE_ACCOUNT · TXN_LOCKFREE_PLAIN · TXN_PRIORITY_ORDER
 
 -- Hybrid Vector Index (sql/setup/60_hybrid_vector_index.sql) — 2026-09-08 부터. CONTEXT 인덱스(50번)를 대체한다
-CREATE HYBRID VECTOR INDEX doc_chunks_hvi ON doc_chunks(chunk_text)
+CREATE HYBRID VECTOR INDEX vec_chunk_hvi ON vec_chunk(chunk_text)
 PARAMETERS ('MODEL MULTILINGUAL_E5_BASE LEXER HVI_WORLD_LEXER');
--- 내부: DR$DOC_CHUNKS_HVI$I(텍스트 토큰) · $VR(인덱스가 다시 자른 조각 + 임베딩, 180청크 → 452조각) · IVF 벡터 인덱스
--- CONTAINS(chunk_text, …) 는 이 인덱스로 돈다. 새 청크는 CTX_DDL.SYNC_INDEX('DOC_CHUNKS_HVI')
+-- 내부: DR$VEC_CHUNK_HVI$I(텍스트 토큰) · $VR(인덱스가 다시 자른 조각 + 임베딩, 180청크 → 452조각) · IVF 벡터 인덱스
+-- CONTAINS(chunk_text, …) 는 이 인덱스로 돈다. 새 청크는 CTX_DDL.SYNC_INDEX('VEC_CHUNK_HVI')
 ```
 
 ## Environment Variables (.env)
@@ -565,12 +565,12 @@ E5_BASE 5.2초 / E5_SMALL 1.1초, 2회차부터 20~40ms. 풀이 max=5라 데모 
 ### 임베딩 모델을 바꾸면 HNSW 인덱스를 재생성해야 한다
 `embedding VECTOR` 컬럼은 차원 무제약이지만 **HNSW 인덱스가 첫 데이터의 차원으로 고정**된다.
 차원이 다른 벡터를 넣으면 `ORA-51932: Mismatched dimension count`.
-→ 순서: 기존 청크 삭제 → `DROP INDEX doc_chunks_hnsw_idx` → 새 모델로 재적재 → 인덱스 재생성.
+→ 순서: 기존 청크 삭제 → `DROP INDEX vec_chunk_hnsw` → 새 모델로 재적재 → 인덱스 재생성.
 
 ### DB 를 이관·복원한 뒤에는 HNSW 인덱스를 다시 만든다 (ORA-04020, 2026-12-09 실측)
-2026-10-11 Data Pump 로 넘어온 `doc_chunks_hnsw_idx` 는 검색은 되는데 **벡터를 쓰는 UPDATE·INSERT 를 전부 거부**했다
+2026-10-11 Data Pump 로 넘어온 `vec_chunk_hnsw` 는 검색은 되는데 **벡터를 쓰는 UPDATE·INSERT 를 전부 거부**했다
 (`ORA-04020: deadlock detected … HNSW_SHARED_JOURNAL_CHANGE_LOG`) — 업로드가 청크만 넣고 임베딩 0건으로 끝난다. 이관 뒤 두 달간 업로드가 한 번도 성공하지 않았다.
-→ `DROP INDEX doc_chunks_hnsw_idx` 후 `HNSW_DDL` 로 다시 만든다(문서·청크는 그대로). 이관 뒤 점검은 업로드 한 건까지.
+→ `DROP INDEX vec_chunk_hnsw` 후 `HNSW_DDL` 로 다시 만든다(문서·청크는 그대로). 이관 뒤 점검은 업로드 한 건까지.
 
 ### SQL/PGQ: GRAPH_TABLE() 안에서 집계함수 불가
 `COLUMNS` 절에 `COUNT`/`SUM`을 쓰면 `ORA-49011`. 원시 행을 투영하고 **바깥에서 집계**한다.

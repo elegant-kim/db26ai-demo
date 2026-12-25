@@ -128,7 +128,7 @@ FROM (
   JOIN  di_doc    d   ON d.doc_id = c.doc_id AND d.internal = 1 AND d.graph_role = 'BASE'
   JOIN  {_TOPS} t ON t.clause_id = c.clause_id
   JOIN  di_clause top ON top.clause_id = t.top_id
-  JOIN  doc_chunks k  ON k.doc_id = d.vec_doc_id
+  JOIN  vec_chunk k  ON k.doc_id = d.vec_doc_id
         AND REGEXP_REPLACE(REGEXP_SUBSTR(DBMS_LOB.SUBSTR(k.chunk_text, 1000, 1), '^[^' || CHR(10) || ']*'), '\\s', '')
           = REGEXP_REPLACE(d.title || ' ' || top.num_label || CASE WHEN top.title IS NULL THEN '' WHEN top.num_label LIKE '%.' THEN ' ' || top.title ELSE '(' || top.title || ')' END, '\\s', '')
   GROUP BY d.doc_code, top.num_label

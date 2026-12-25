@@ -13,7 +13,7 @@ const NODES: { id: string; x: number; y: number }[] = [
   { id: 'DI_REVISION', x: 95, y: 145 }, { id: 'DI_CHANGE', x: 95, y: 290 }, { id: 'DI_PROV', x: 95, y: 435 },
   { id: 'DI_SPACE', x: 365, y: 38 }, { id: 'DI_DOC', x: 365, y: 145 }, { id: 'DI_CLAUSE', x: 365, y: 290 },
   { id: 'DI_LINK', x: 295, y: 435 }, { id: 'DI_TERM', x: 475, y: 435 }, { id: 'DI_REQ', x: 655, y: 435 }, { id: 'DI_REQ_LINK', x: 655, y: 530 },
-  { id: 'DOCUMENTS', x: 610, y: 38 }, { id: 'DOC_CHUNKS', x: 825, y: 38 },
+  { id: 'VEC_DOC', x: 610, y: 38 }, { id: 'VEC_CHUNK', x: 825, y: 38 },
   { id: 'DI_CLAUSE_TAG', x: 610, y: 290 }, { id: 'DI_ORG', x: 825, y: 145 }, { id: 'DI_TOPIC', x: 825, y: 290 }, { id: 'DI_SCOPE', x: 825, y: 435 },
 ]
 /** 선 — col 은 참조하는 컬럼. 실제 키와 맞는지 tests 가 본다. soft = 외래키로 걸지 않은 참조 */
@@ -32,9 +32,9 @@ const EDGES: Edge[] = [
   { from: 'DI_REQ', to: 'DI_CLAUSE', col: 'clause_id', d: 'M620 410 L432 317', x: 566, y: 372, at: 'start' },
   { from: 'DI_REQ_LINK', to: 'DI_REQ', col: 'to_req_id', d: 'M655 505 L655 462', x: 662, y: 488, at: 'start' },
   { from: 'DI_CLAUSE_TAG', to: 'DI_CLAUSE', col: 'clause_id', d: 'M532 290 L445 290', x: 488, y: 282 },
-  { from: 'DI_DOC', to: 'DOCUMENTS', col: 'vec_doc_id', d: 'M443 130 L560 65', x: 512, y: 106, at: 'start', soft: true },
+  { from: 'DI_DOC', to: 'VEC_DOC', col: 'vec_doc_id', d: 'M443 130 L560 65', x: 512, y: 106, at: 'start', soft: true },
   { from: 'DI_DOC', to: 'DI_ORG', col: 'owner_org', d: 'M443 145 L745 145', x: 620, y: 137, soft: true },
-  { from: 'DOC_CHUNKS', to: 'DOCUMENTS', col: 'doc_id', d: 'M747 38 L690 38', x: 719, y: 30, soft: true },
+  { from: 'VEC_CHUNK', to: 'VEC_DOC', col: 'doc_id', d: 'M747 38 L690 38', x: 719, y: 30, soft: true },
   { from: 'DI_CLAUSE_TAG', to: 'DI_ORG', col: 'tag_key', d: 'M650 265 L770 172', x: 700, y: 212, at: 'end', soft: true },
   { from: 'DI_CLAUSE_TAG', to: 'DI_TOPIC', col: 'tag_key', d: 'M688 290 L745 290', x: 717, y: 282, soft: true },
   { from: 'DI_CLAUSE_TAG', to: 'DI_SCOPE', col: 'tag_key', d: 'M650 315 L770 408', x: 722, y: 358, at: 'start', soft: true },

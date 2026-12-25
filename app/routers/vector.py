@@ -479,7 +479,7 @@ async def vector_create_tables():
 
 
 class TableQueryRequest(BaseModel):
-    table_name: str = "DOC_CHUNKS"
+    table_name: str = "VEC_CHUNK"
     limit: int = 50
 
 
@@ -513,8 +513,8 @@ async def vector_table_data(req: TableQueryRequest):
         )
 
     try:
-        if req.table_name.upper() not in ("DOC_CHUNKS", "DOCUMENTS"):
-            return _fail(400, "조회 대상은 DOC_CHUNKS · DOCUMENTS 입니다.")
+        if req.table_name.upper() not in ("VEC_CHUNK", "VEC_DOC"):
+            return _fail(400, "조회 대상은 VEC_CHUNK · VEC_DOC 입니다.")
         return _reply(await query_table_data(pool, req.table_name, max(1, min(TABLE_DATA_MAX, req.limit))))
     except Exception as e:
         return JSONResponse(

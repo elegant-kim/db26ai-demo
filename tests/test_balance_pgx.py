@@ -401,14 +401,14 @@ class TestRegistry:
     def test_한_문장_예에_넷이_다_있다(self):
         q = next(q for q in pgx.COURSE.queries if q.key == "one_statement")
         text = pgx.fill(q.pgq, pgx.COURSE)
-        for word in ("GRAPH_TABLE", "LEFT JOIN pgr_crs_enroll", "JSON_OBJECT", "VECTOR_DISTANCE", "FROM doc_chunks"):
+        for word in ("GRAPH_TABLE", "LEFT JOIN pgr_crs_enroll", "JSON_OBJECT", "VECTOR_DISTANCE", "FROM vec_chunk"):
             assert word in text, word
         assert re.search(r"\(SELECT VECTOR_EMBEDDING\(\w+ USING g\.needs AS data\) FROM dual\)", text), "임베딩은 스칼라 서브쿼리로 감싼다"
 
     def test_이름은_접두어로만_만든다(self):
         assert pgx.table_name(pgx.SOCIAL, "person") == "PGR_SNS_PERSON" and pgx.graph_name(pgx.BANK) == "PGR_BANK_GRAPH"
         assert pgx.table_name(pgx.COURSE, "prereq", test=True) == "PYTEST_PGR_CRS_PREREQ"
-        for bad in ("ENV_GRAPH", "DOC_CHUNKS", "PGR_SNS_PERSON; DROP TABLE X", "SALES", "PYTEST_RDF", "PGR_"):
+        for bad in ("ENV_GRAPH", "VEC_CHUNK", "PGR_SNS_PERSON; DROP TABLE X", "SALES", "PYTEST_RDF", "PGR_"):
             with pytest.raises((pgx.PgxError, ValueError)):
                 pgx._guard(bad)
         for gs in pgx.SETS.values():

@@ -27,16 +27,16 @@ async def init_vector_tables(pool):
     """Vector Search 관련 테이블이 없으면 생성한다."""
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            # documents 테이블
+            # vec_doc 테이블
             await cursor.execute("""
                 DECLARE
                     v_cnt NUMBER;
                 BEGIN
                     SELECT COUNT(*) INTO v_cnt
-                    FROM user_tables WHERE table_name = 'DOCUMENTS';
+                    FROM user_tables WHERE table_name = 'VEC_DOC';
                     IF v_cnt = 0 THEN
                         EXECUTE IMMEDIATE '
-                            CREATE TABLE documents (
+                            CREATE TABLE vec_doc (
                                 doc_id      NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                                 filename    VARCHAR2(500),
                                 upload_date TIMESTAMP DEFAULT SYSTIMESTAMP,
@@ -48,16 +48,16 @@ async def init_vector_tables(pool):
                 END;
             """)
 
-            # doc_chunks 테이블
+            # vec_chunk 테이블
             await cursor.execute("""
                 DECLARE
                     v_cnt NUMBER;
                 BEGIN
                     SELECT COUNT(*) INTO v_cnt
-                    FROM user_tables WHERE table_name = 'DOC_CHUNKS';
+                    FROM user_tables WHERE table_name = 'VEC_CHUNK';
                     IF v_cnt = 0 THEN
                         EXECUTE IMMEDIATE '
-                            CREATE TABLE doc_chunks (
+                            CREATE TABLE vec_chunk (
                                 chunk_id    NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                                 doc_id      NUMBER NOT NULL,
                                 chunk_text  CLOB,
@@ -76,12 +76,12 @@ async def init_vector_tables(pool):
                     v_cnt NUMBER;
                 BEGIN
                     SELECT COUNT(*) INTO v_cnt
-                    FROM user_indexes WHERE index_name = 'DOC_CHUNKS_HNSW_IDX';
+                    FROM user_indexes WHERE index_name = 'VEC_CHUNK_HNSW';
                     IF v_cnt = 0 THEN
                         BEGIN
                             EXECUTE IMMEDIATE '
-                                CREATE VECTOR INDEX doc_chunks_hnsw_idx
-                                ON doc_chunks(embedding)
+                                CREATE VECTOR INDEX vec_chunk_hnsw
+                                ON vec_chunk(embedding)
                                 ORGANIZATION INMEMORY NEIGHBOR GRAPH
                                 DISTANCE COSINE
                                 WITH TARGET ACCURACY 95
@@ -97,7 +97,7 @@ async def init_vector_tables(pool):
             # Hybrid Vector Index — 청크가 없을 때만 기동 시 만든다(즉시). 청크가 있으면 수십 초라 Vector Store 탭 버튼에 맡긴다.
             # 같은 컬럼에 옛 CONTEXT 인덱스가 있으면 만들지 않는다(ORA-29880) — 버튼이 대체 절차를 밟는다.
             try:
-                await cursor.execute("SELECT (SELECT COUNT(*) FROM doc_chunks), (SELECT COUNT(*) FROM user_indexes WHERE index_name IN (:a, :b)) FROM dual",
+                await cursor.execute("SELECT (SELECT COUNT(*) FROM vec_chunk), (SELECT COUNT(*) FROM user_indexes WHERE index_name IN (:a, :b)) FROM dual",
                                      {"a": HYBRID_INDEX, "b": LEGACY_TEXT_INDEX})
                 n_chunks, n_idx = await cursor.fetchone()
                 if n_chunks == 0 and n_idx == 0:
@@ -428,7 +428,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
         async with conn.cursor() as cursor:
             doc_id_var = cursor.var(int)
             await cursor.execute("""
-                INSERT INTO documents (filename, status)
+                INSERT INTO vec_doc (filename, status)
                 VALUES (:filename, 'processing')
                 RETURNING doc_id INTO :doc_id
             """, {"filename": filename, "doc_id": doc_id_var})
@@ -540,7 +540,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
 
         if settings.EMBEDDING_SOURCE == "database":
             BATCH = 20
-            embed_sql = (f"UPDATE doc_chunks\n"
+            embed_sql = (f"UPDATE vec_chunk\n"
                          f"SET    embedding = VECTOR_EMBEDDING({settings.EMBEDDING_MODEL} USING DBMS_LOB.SUBSTR(chunk_text, 4000, 1) AS data)\n"
                          f"WHERE  doc_id = :doc_id AND chunk_id IN (:ids…)   -- {BATCH}개씩")
             async with pool.acquire() as conn:
@@ -550,7 +550,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                     ids: list[int] = []
                     for ci in all_chunks:
                         await cursor.execute("""
-                            INSERT INTO doc_chunks (doc_id, chunk_text, source_file, page_num)
+                            INSERT INTO vec_chunk (doc_id, chunk_text, source_file, page_num)
                             VALUES (:doc_id, :chunk_text, :source_file, :page_num)
                             RETURNING chunk_id INTO :cid
                         """, {"doc_id": doc_id, "chunk_text": ci["text"], "source_file": filename,
@@ -567,7 +567,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                         binds = {"doc_id": doc_id, **{f"i{k}": v for k, v in enumerate(batch_ids)}}
                         try:
                             await cursor.execute(
-                                f"UPDATE doc_chunks SET embedding = VECTOR_EMBEDDING({settings.EMBEDDING_MODEL} "
+                                f"UPDATE vec_chunk SET embedding = VECTOR_EMBEDDING({settings.EMBEDDING_MODEL} "
                                 f"USING DBMS_LOB.SUBSTR(chunk_text, 4000, 1) AS data) "
                                 f"WHERE doc_id = :doc_id AND chunk_id IN ({placeholders})", binds)
                             await conn.commit()
@@ -584,7 +584,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                                                 "percent": int(done / total_chunks * 100),
                                                 "embedded": ok_so_far, "failed": failed_so_far})
                     # 4-3. 성공 카운트는 실제 저장분만 센다
-                    await cursor.execute("SELECT COUNT(CASE WHEN embedding IS NOT NULL THEN 1 END) FROM doc_chunks WHERE doc_id = :d", {"d": doc_id})
+                    await cursor.execute("SELECT COUNT(CASE WHEN embedding IS NOT NULL THEN 1 END) FROM vec_chunk WHERE doc_id = :d", {"d": doc_id})
                     embed_count = (await cursor.fetchone())[0]
                     no_embed_count = total_chunks - embed_count
         else:
@@ -597,7 +597,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                             embedding = await get_embedding(pool, chunk_info["text"])
                             if embedding is not None:
                                 await cursor.execute("""
-                                    INSERT INTO doc_chunks (doc_id, chunk_text, source_file, page_num, embedding)
+                                    INSERT INTO vec_chunk (doc_id, chunk_text, source_file, page_num, embedding)
                                     VALUES (:doc_id, :chunk_text, :source_file, :page_num, TO_VECTOR(:embedding))
                                 """, {"doc_id": doc_id, "chunk_text": chunk_info["text"], "source_file": filename,
                                       "page_num": chunk_info["page_num"], "embedding": _vec_to_str(embedding)})
@@ -607,7 +607,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                                     first_embed_error = "임베딩 생성이 None을 반환했습니다."
                                     logger.warning("[upload] %s", first_embed_error)
                                 await cursor.execute("""
-                                    INSERT INTO doc_chunks (doc_id, chunk_text, source_file, page_num)
+                                    INSERT INTO vec_chunk (doc_id, chunk_text, source_file, page_num)
                                     VALUES (:doc_id, :chunk_text, :source_file, :page_num)
                                 """, {"doc_id": doc_id, "chunk_text": chunk_info["text"], "source_file": filename, "page_num": chunk_info["page_num"]})
                         except Exception as e:
@@ -615,7 +615,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                                 first_embed_error = str(e).splitlines()[0][:200]
                                 logger.warning("[upload] 임베딩 저장 실패(이후 동일 오류는 생략): %s", first_embed_error)
                             await cursor.execute("""
-                                INSERT INTO doc_chunks (doc_id, chunk_text, source_file, page_num)
+                                INSERT INTO vec_chunk (doc_id, chunk_text, source_file, page_num)
                                 VALUES (:doc_id, :chunk_text, :source_file, :page_num)
                             """, {"doc_id": doc_id, "chunk_text": chunk_info["text"], "source_file": filename, "page_num": chunk_info["page_num"]})
                         if stored_with_embedding:
@@ -636,14 +636,14 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
                 async with conn.cursor() as cursor:
                     await cursor.execute("""
                         SELECT chunk_id, page_num, VECTOR_DIMS(embedding), DBMS_LOB.SUBSTR(chunk_text, 120, 1), embedding
-                        FROM doc_chunks WHERE doc_id = :d AND embedding IS NOT NULL
+                        FROM vec_chunk WHERE doc_id = :d AND embedding IS NOT NULL
                         ORDER BY chunk_id FETCH FIRST 1 ROWS ONLY""", {"d": doc_id})
                     r = await cursor.fetchone()
                     if r:
                         vec = list(r[4]) if r[4] is not None else []
                         embed_sample = {"chunk_id": r[0], "page_num": r[1], "dims": r[2], "text": r[3],
                                         "preview": [round(float(x), 4) for x in vec[:8]],
-                                        "sample_sql": "SELECT VECTOR_DIMS(embedding), embedding FROM doc_chunks WHERE chunk_id = " + str(r[0])}
+                                        "sample_sql": "SELECT VECTOR_DIMS(embedding), embedding FROM vec_chunk WHERE chunk_id = " + str(r[0])}
         except Exception as e:
             logger.warning("[upload] 임베딩 표본 조회 실패: %s", e)
         pipeline.append({"step": "임베딩 & 저장", "sql": embed_sql, "duration_ms": step_ms_embed, "sample": embed_sample})
@@ -680,7 +680,7 @@ async def upload_document(pool, file_path: str, filename: str, progress_callback
         async with pool.acquire() as conn:
             async with conn.cursor() as cursor:
                 await cursor.execute("""
-                    UPDATE documents
+                    UPDATE vec_doc
                     SET status = 'indexed', chunks_count = :cnt
                     WHERE doc_id = :doc_id
                 """, {"cnt": embed_count + no_embed_count, "doc_id": doc_id})
@@ -727,13 +727,13 @@ async def _mark_document_error(pool, doc_id: int) -> None:
     try:
         async with pool.acquire() as conn:
             async with conn.cursor() as cursor:
-                await cursor.execute("UPDATE documents SET status = 'error' WHERE doc_id = :doc_id", {"doc_id": doc_id})
+                await cursor.execute("UPDATE vec_doc SET status = 'error' WHERE doc_id = :doc_id", {"doc_id": doc_id})
                 await conn.commit()
     except Exception as e:
         logger.warning("[upload] 실패 상태를 남기지 못함: doc_id=%s %s", doc_id, (redact(str(e)).splitlines() or ["?"])[0][:200])
 
 
-HNSW_DDL = """CREATE VECTOR INDEX doc_chunks_hnsw_idx ON doc_chunks(embedding)
+HNSW_DDL = """CREATE VECTOR INDEX vec_chunk_hnsw ON vec_chunk(embedding)
 ORGANIZATION INMEMORY NEIGHBOR GRAPH
 DISTANCE COSINE
 WITH TARGET ACCURACY 95"""
@@ -744,18 +744,18 @@ WITH TARGET ACCURACY 95"""
 # 같은 컬럼에 CONTEXT 인덱스가 있으면 ORA-29880 → 하이브리드 인덱스가 CONTAINS 도 서빙하므로(CONTEXT_V2) 기존 인덱스를 대체한다.
 # 토큰은 공백 단위(기존 인덱스와 동일)라 텍스트 조건은 to_contains_query() 의 ACCUM/우측절단을 그대로 쓴다.
 
-HYBRID_INDEX = "DOC_CHUNKS_HVI"
+HYBRID_INDEX = "VEC_CHUNK_HVI"
 
 # 풀 접속의 기본 호출 제한(120초)을 넘을 수 있는 일 — 그 자리에서만 늘린다(database.longer)
 INDEX_TIMEOUT_MS = 1_800_000       # 하이브리드 인덱스 생성 · 동기화: 조각 수에 비례한다(조각당 0.3초 안팎)
 MODEL_LOAD_TIMEOUT_MS = 900_000    # ONNX 모델 내려받기 · 적재 (화면의 제한은 600초)
 WARMUP_TIMEOUT_MS = 300_000        # 커넥션 여럿이 동시에 모델을 올린다(전체 40~80초 실측)
 HYBRID_LEXER_PREF = "HVI_WORLD_LEXER"
-LEGACY_TEXT_INDEX = "DOC_CHUNKS_TEXT_IDX"
+LEGACY_TEXT_INDEX = "VEC_CHUNK_TEXT"
 
 
 def _hybrid_create_sql() -> str:
-    return (f"CREATE HYBRID VECTOR INDEX {HYBRID_INDEX} ON doc_chunks(chunk_text)\n"
+    return (f"CREATE HYBRID VECTOR INDEX {HYBRID_INDEX} ON vec_chunk(chunk_text)\n"
             f"PARAMETERS ('MODEL {settings.EMBEDDING_MODEL} LEXER {HYBRID_LEXER_PREF}')")
 
 
@@ -927,7 +927,7 @@ SELECT DBMS_HYBRID_VECTOR.SEARCH(JSON('{spec_json}')) FROM dual"""
             for i in range(0, len(rids), 100):      # IN 목록은 100개씩
                 part = rids[i:i + 100]
                 ph = ", ".join(f":r{k}" for k in range(len(part)))
-                await cursor.execute(f"SELECT ROWIDTOCHAR(ROWID), chunk_id, chunk_text, source_file, page_num, doc_id FROM doc_chunks WHERE ROWID IN ({ph})",
+                await cursor.execute(f"SELECT ROWIDTOCHAR(ROWID), chunk_id, chunk_text, source_file, page_num, doc_id FROM vec_chunk WHERE ROWID IN ({ph})",
                                      {f"r{k}": r for k, r in enumerate(part)})
                 for r in await cursor.fetchall():
                     if doc_id is not None and r[5] != doc_id:
@@ -966,7 +966,7 @@ async def vector_search(pool, query: str, top_k: int = 5, doc_id: int | None = N
     where_disp = f"WHERE doc_id = {doc_id}" if doc_id is not None else ""
     head_disp = ("-- 문서 고르기: 그 문서의 조각만 놓고 정확 검색한다(이 크기에서는 HNSW 대신 전체 읽기 + 거르기)"
                  if doc_id is not None else
-                 "-- 근사 검색(FETCH APPROX FIRST): HNSW 인덱스 doc_chunks_hnsw_idx 를 탄다 (「내부」 서브탭의 실행계획 참조)")
+                 "-- 근사 검색(FETCH APPROX FIRST): HNSW 인덱스 vec_chunk_hnsw 를 탄다 (「내부」 서브탭의 실행계획 참조)")
     extra = {"doc_id": doc_id} if doc_id is not None else {}
 
     if settings.EMBEDDING_SOURCE == "database":
@@ -978,7 +978,7 @@ async def vector_search(pool, query: str, top_k: int = 5, doc_id: int | None = N
                        (SELECT VECTOR_EMBEDDING({settings.EMBEDDING_MODEL} USING :query AS data)
                         FROM dual),
                        COSINE) AS distance
-            FROM doc_chunks
+            FROM vec_chunk
             {where}
             ORDER BY distance
             FETCH APPROX FIRST :top_k ROWS ONLY
@@ -989,7 +989,7 @@ SELECT chunk_id, chunk_text, source_file, page_num,
            (SELECT VECTOR_EMBEDDING({settings.EMBEDDING_MODEL} USING '{query}' AS data)
             FROM dual),
            COSINE) AS distance
-FROM doc_chunks{chr(10) + where_disp if where_disp else ""}
+FROM vec_chunk{chr(10) + where_disp if where_disp else ""}
 ORDER BY distance
 FETCH APPROX FIRST {top_k} ROWS ONLY"""
 
@@ -1004,7 +1004,7 @@ FETCH APPROX FIRST {top_k} ROWS ONLY"""
         sql = f"""
             SELECT chunk_id, chunk_text, source_file, page_num,
                    VECTOR_DISTANCE(embedding, TO_VECTOR(:query_vector), COSINE) AS distance
-            FROM doc_chunks
+            FROM vec_chunk
             {where}
             ORDER BY distance
             FETCH APPROX FIRST :top_k ROWS ONLY
@@ -1012,7 +1012,7 @@ FETCH APPROX FIRST {top_k} ROWS ONLY"""
         sql_executed = f"""-- 외부 임베딩 API ({settings.EMBEDDING_MODEL}) 사용 · 근사 검색(FETCH APPROX FIRST)
 SELECT chunk_id, chunk_text, source_file, page_num,
        VECTOR_DISTANCE(embedding, TO_VECTOR('<{len(query_vector)}차원 벡터>'), COSINE) AS distance
-FROM doc_chunks{chr(10) + where_disp if where_disp else ""}
+FROM vec_chunk{chr(10) + where_disp if where_disp else ""}
 ORDER BY distance
 FETCH APPROX FIRST {top_k} ROWS ONLY"""
 
@@ -1061,7 +1061,7 @@ async def keyword_search(pool, query: str, top_k: int = 5, doc_id: int | None = 
         # Oracle Text CONTAINS 시도
         sql_contains = f"""
             SELECT chunk_text, source_file, page_num, SCORE(1) AS relevance, chunk_id
-            FROM doc_chunks
+            FROM vec_chunk
             WHERE CONTAINS(chunk_text, :query, 1) > 0{doc_cond}
             ORDER BY relevance DESC
             FETCH FIRST :top_k ROWS ONLY
@@ -1069,7 +1069,7 @@ async def keyword_search(pool, query: str, top_k: int = 5, doc_id: int | None = 
         sql_executed = f"""-- 질의 변환(ACCUM): '{query}'
 --            → '{ctx_query}'
 SELECT chunk_text, source_file, page_num, SCORE(1) AS relevance
-FROM doc_chunks
+FROM vec_chunk
 WHERE CONTAINS(chunk_text, '{ctx_query}', 1) > 0{doc_disp}
 ORDER BY relevance DESC
 FETCH FIRST {top_k} ROWS ONLY"""
@@ -1084,12 +1084,12 @@ FETCH FIRST {top_k} ROWS ONLY"""
         # CONTAINS 실패 시 LIKE로 대체
         sql_like = f"""
             SELECT chunk_text, source_file, page_num, 0 AS relevance, chunk_id
-            FROM doc_chunks
+            FROM vec_chunk
             WHERE LOWER(chunk_text) LIKE LOWER(:keyword){doc_cond}
             FETCH FIRST :top_k ROWS ONLY
         """
         sql_executed = f"""SELECT chunk_text, source_file, page_num
-FROM doc_chunks
+FROM vec_chunk
 WHERE LOWER(chunk_text) LIKE LOWER('%{query}%'){doc_disp}
 FETCH FIRST {top_k} ROWS ONLY"""
 
@@ -1172,12 +1172,12 @@ async def hybrid_search(pool, query: str, top_k: int = 5, vector_weight: float =
         """keyword_mode: 'contains' | 'like' → (sql, binds, display)"""
         if keyword_mode == "contains":
             kw_join = (
-                "LEFT JOIN (SELECT chunk_id, SCORE(1) AS kw_score FROM doc_chunks\n"
+                "LEFT JOIN (SELECT chunk_id, SCORE(1) AS kw_score FROM vec_chunk\n"
                 "           WHERE CONTAINS(chunk_text, :kw, 1) > 0) k ON k.chunk_id = c.chunk_id"
             )
             kw_expr = "NVL(k.kw_score, 0)"
             kw_binds = {"kw": ctx_query}
-            note = (f"-- 키워드: Oracle Text CONTAINS + SCORE (doc_chunks_text_idx)\n"
+            note = (f"-- 키워드: Oracle Text CONTAINS + SCORE (vec_chunk_text)\n"
                     f"-- 질의 변환(ACCUM): '{query}' → '{ctx_query}'")
         else:
             kw_join = ""
@@ -1189,7 +1189,7 @@ async def hybrid_search(pool, query: str, top_k: int = 5, vector_weight: float =
             SELECT c.chunk_id, c.chunk_text, c.source_file, c.page_num,
                    VECTOR_DISTANCE(c.embedding, {qvec_sql}, COSINE) AS vec_distance,
                    {kw_expr} AS keyword_score
-            FROM doc_chunks c
+            FROM vec_chunk c
             {kw_join}
             WHERE c.embedding IS NOT NULL{doc_cond}
             ORDER BY ({vector_weight} * (1 - VECTOR_DISTANCE(c.embedding, {qvec_sql}, COSINE))
@@ -1204,7 +1204,7 @@ async def hybrid_search(pool, query: str, top_k: int = 5, vector_weight: float =
 SELECT c.chunk_id, c.chunk_text, c.source_file, c.page_num,
        VECTOR_DISTANCE(c.embedding, {qvec_display}, COSINE) AS vec_distance,
        {kw_expr.replace(':kw', repr(query))} AS keyword_score
-FROM doc_chunks c
+FROM vec_chunk c
 {kw_join.replace(':kw', repr(query))}
 WHERE c.embedding IS NOT NULL{doc_disp}
 ORDER BY ({vector_weight} * (1 - vec_distance) + {keyword_weight} * keyword_score/100) DESC
@@ -1456,10 +1456,10 @@ async def list_documents(pool) -> list:
             await cursor.execute("""
                 SELECT d.doc_id, d.filename, d.upload_date, d.status, d.chunks_count,
                        (SELECT VECTOR_DIMENSION_COUNT(c.embedding)
-                        FROM doc_chunks c
+                        FROM vec_chunk c
                         WHERE c.doc_id = d.doc_id AND c.embedding IS NOT NULL
                         AND ROWNUM = 1) AS embed_dim
-                FROM documents d
+                FROM vec_doc d
                 ORDER BY d.upload_date DESC
             """)
             rows = await cursor.fetchall()
@@ -1477,8 +1477,8 @@ async def list_documents(pool) -> list:
 
 
 async def _delete_rows(cursor, doc_id: int) -> None:
-    await cursor.execute("DELETE FROM doc_chunks WHERE doc_id = :doc_id", {"doc_id": doc_id})
-    await cursor.execute("DELETE FROM documents WHERE doc_id = :doc_id", {"doc_id": doc_id})
+    await cursor.execute("DELETE FROM vec_chunk WHERE doc_id = :doc_id", {"doc_id": doc_id})
+    await cursor.execute("DELETE FROM vec_doc WHERE doc_id = :doc_id", {"doc_id": doc_id})
 
 
 async def delete_document(pool, doc_id: int) -> bool:
@@ -1554,15 +1554,15 @@ async def get_index_info(pool) -> dict:
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
             # 총 청크 수
-            await cursor.execute("SELECT COUNT(*) FROM doc_chunks")
+            await cursor.execute("SELECT COUNT(*) FROM vec_chunk")
             total_chunks = (await cursor.fetchone())[0]
 
             # 임베딩이 있는 청크 수
-            await cursor.execute("SELECT COUNT(*) FROM doc_chunks WHERE embedding IS NOT NULL")
+            await cursor.execute("SELECT COUNT(*) FROM vec_chunk WHERE embedding IS NOT NULL")
             embedded_chunks = (await cursor.fetchone())[0]
 
             # 총 문서 수
-            await cursor.execute("SELECT COUNT(*) FROM documents")
+            await cursor.execute("SELECT COUNT(*) FROM vec_doc")
             total_docs = (await cursor.fetchone())[0]
 
             # 벡터 인덱스 정보
@@ -1572,7 +1572,7 @@ async def get_index_info(pool) -> dict:
                 await cursor.execute("""
                     SELECT index_name, index_type, status
                     FROM user_indexes
-                    WHERE table_name = 'DOC_CHUNKS'
+                    WHERE table_name = 'VEC_CHUNK'
                     AND index_type LIKE '%VECTOR%'
                 """)
                 idx_row = await cursor.fetchone()
@@ -1589,7 +1589,7 @@ async def get_index_info(pool) -> dict:
             # 차원은 설정값(EMBEDDING_DIM)이 아니라 실제 저장된 벡터에서 잰다 — 모델을 바꿔도 화면이 거짓말하지 않게 (2026-09-09, 보완 ⑤)
             actual_dims = None
             try:
-                await cursor.execute("SELECT VECTOR_DIMS(embedding) FROM doc_chunks WHERE embedding IS NOT NULL FETCH FIRST 1 ROWS ONLY")
+                await cursor.execute("SELECT VECTOR_DIMS(embedding) FROM vec_chunk WHERE embedding IS NOT NULL FETCH FIRST 1 ROWS ONLY")
                 r = await cursor.fetchone()
                 actual_dims = r[0] if r else None
             except Exception as e:
@@ -1878,8 +1878,8 @@ async def get_onnx_model_detail(pool, model_name: str) -> dict:
 
 async def _drop_tables(cursor) -> list[dict]:
     results = []
-    # doc_chunks 먼저 삭제 (외래키 의존성)
-    for tbl in ["DOC_CHUNKS", "DOCUMENTS"]:
+    # vec_chunk 먼저 삭제 (외래키 의존성)
+    for tbl in ["VEC_CHUNK", "VEC_DOC"]:
         try:
             await cursor.execute(f"""
                 DECLARE v_cnt NUMBER;
@@ -1897,7 +1897,7 @@ async def _drop_tables(cursor) -> list[dict]:
 
 
 async def drop_vector_tables(pool) -> dict:
-    """Vector Store 테이블(doc_chunks, documents)을 삭제한다. 연결된 문서가 있거나 확인하지 못하면 DeleteBlocked."""
+    """Vector Store 테이블(vec_chunk, vec_doc)을 삭제한다. 연결된 문서가 있거나 확인하지 못하면 DeleteBlocked."""
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
             await _refuse_linked(cursor)
@@ -1905,7 +1905,7 @@ async def drop_vector_tables(pool) -> dict:
             await conn.commit()
     return {
         "tables": results,
-        "sql_executed": "DROP TABLE doc_chunks CASCADE CONSTRAINTS PURGE;\nDROP TABLE documents CASCADE CONSTRAINTS PURGE;",
+        "sql_executed": "DROP TABLE vec_chunk CASCADE CONSTRAINTS PURGE;\nDROP TABLE vec_doc CASCADE CONSTRAINTS PURGE;",
     }
 
 
@@ -1917,12 +1917,12 @@ async def create_vector_tables_explicit(pool) -> dict:
 
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
-            # documents 테이블
-            await cursor.execute("SELECT COUNT(*) FROM user_tables WHERE table_name = 'DOCUMENTS'")
+            # vec_doc 테이블
+            await cursor.execute("SELECT COUNT(*) FROM user_tables WHERE table_name = 'VEC_DOC'")
             cnt = (await cursor.fetchone())[0]
             if cnt == 0:
                 await cursor.execute("""
-                    CREATE TABLE documents (
+                    CREATE TABLE vec_doc (
                         doc_id      NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                         filename    VARCHAR2(500),
                         upload_date TIMESTAMP DEFAULT SYSTIMESTAMP,
@@ -1930,18 +1930,18 @@ async def create_vector_tables_explicit(pool) -> dict:
                         chunks_count NUMBER DEFAULT 0
                     )
                 """)
-                created.append("DOCUMENTS")
-                results.append({"table": "DOCUMENTS", "status": "created"})
+                created.append("VEC_DOC")
+                results.append({"table": "VEC_DOC", "status": "created"})
             else:
-                existing.append("DOCUMENTS")
-                results.append({"table": "DOCUMENTS", "status": "existing"})
+                existing.append("VEC_DOC")
+                results.append({"table": "VEC_DOC", "status": "existing"})
 
-            # doc_chunks 테이블
-            await cursor.execute("SELECT COUNT(*) FROM user_tables WHERE table_name = 'DOC_CHUNKS'")
+            # vec_chunk 테이블
+            await cursor.execute("SELECT COUNT(*) FROM user_tables WHERE table_name = 'VEC_CHUNK'")
             cnt = (await cursor.fetchone())[0]
             if cnt == 0:
                 await cursor.execute("""
-                    CREATE TABLE doc_chunks (
+                    CREATE TABLE vec_chunk (
                         chunk_id    NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                         doc_id      NUMBER NOT NULL,
                         chunk_text  CLOB,
@@ -1950,35 +1950,35 @@ async def create_vector_tables_explicit(pool) -> dict:
                         embedding   VECTOR
                     )
                 """)
-                created.append("DOC_CHUNKS")
-                results.append({"table": "DOC_CHUNKS", "status": "created"})
+                created.append("VEC_CHUNK")
+                results.append({"table": "VEC_CHUNK", "status": "created"})
             else:
-                existing.append("DOC_CHUNKS")
-                results.append({"table": "DOC_CHUNKS", "status": "existing"})
+                existing.append("VEC_CHUNK")
+                results.append({"table": "VEC_CHUNK", "status": "existing"})
 
             # HNSW 벡터 인덱스
-            await cursor.execute("SELECT COUNT(*) FROM user_indexes WHERE index_name = 'DOC_CHUNKS_HNSW_IDX'")
+            await cursor.execute("SELECT COUNT(*) FROM user_indexes WHERE index_name = 'VEC_CHUNK_HNSW'")
             idx_cnt = (await cursor.fetchone())[0]
             if idx_cnt == 0:
                 try:
                     await cursor.execute("""
-                        CREATE VECTOR INDEX doc_chunks_hnsw_idx
-                        ON doc_chunks(embedding)
+                        CREATE VECTOR INDEX vec_chunk_hnsw
+                        ON vec_chunk(embedding)
                         ORGANIZATION INMEMORY NEIGHBOR GRAPH
                         DISTANCE COSINE
                         WITH TARGET ACCURACY 95
                     """)
-                    results.append({"table": "DOC_CHUNKS_HNSW_IDX", "status": "created"})
+                    results.append({"table": "VEC_CHUNK_HNSW", "status": "created"})
                 except Exception as e:
-                    results.append({"table": "DOC_CHUNKS_HNSW_IDX", "status": "error", "message": str(e)})
+                    results.append({"table": "VEC_CHUNK_HNSW", "status": "error", "message": str(e)})
             else:
-                results.append({"table": "DOC_CHUNKS_HNSW_IDX", "status": "existing"})
+                results.append({"table": "VEC_CHUNK_HNSW", "status": "existing"})
 
             await conn.commit()
 
     sql_list = []
-    if "DOC_CHUNKS" in created:
-        sql_list.append("""CREATE TABLE doc_chunks (
+    if "VEC_CHUNK" in created:
+        sql_list.append("""CREATE TABLE vec_chunk (
     chunk_id    NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     doc_id      NUMBER NOT NULL,
     chunk_text  CLOB,
@@ -1986,8 +1986,8 @@ async def create_vector_tables_explicit(pool) -> dict:
     page_num    NUMBER,
     embedding   VECTOR
 )""")
-    sql_list.append("""CREATE VECTOR INDEX doc_chunks_hnsw_idx
-ON doc_chunks(embedding)
+    sql_list.append("""CREATE VECTOR INDEX vec_chunk_hnsw
+ON vec_chunk(embedding)
 ORGANIZATION INMEMORY NEIGHBOR GRAPH
 DISTANCE COSINE
 WITH TARGET ACCURACY 95""")
@@ -2002,7 +2002,7 @@ WITH TARGET ACCURACY 95""")
 
 # === Table Inspection Queries ===
 
-async def query_table_definition(pool, table_name: str = "DOC_CHUNKS") -> dict:
+async def query_table_definition(pool, table_name: str = "VEC_CHUNK") -> dict:
     """테이블 컬럼 정의를 USER_TAB_COLUMNS에서 조회한다."""
     sql = """SELECT COLUMN_ID, COLUMN_NAME, DATA_TYPE, DATA_LENGTH, NULLABLE
 FROM USER_TAB_COLUMNS
@@ -2022,19 +2022,19 @@ ORDER BY COLUMN_ID"""
         return {"sql_executed": sql_display, "columns": [], "data": [], "row_count": 0, "error": str(e)}
 
 
-async def query_table_data(pool, table_name: str = "DOC_CHUNKS", limit: int = 50) -> dict:
+async def query_table_data(pool, table_name: str = "VEC_CHUNK", limit: int = 50) -> dict:
     """테이블 데이터를 조회한다. 임베딩은 축약 표시."""
-    if table_name.upper() == "DOC_CHUNKS":
+    if table_name.upper() == "VEC_CHUNK":
         sql = """SELECT chunk_id, doc_id,
        DBMS_LOB.SUBSTR(chunk_text, 80) AS chunk_text,
        source_file, page_num,
        CASE WHEN embedding IS NOT NULL THEN 'VECTOR' ELSE NULL END AS embedding
-FROM doc_chunks
+FROM vec_chunk
 FETCH FIRST :lmt ROWS ONLY"""
         sql_display = sql.replace(":lmt", str(limit))
-    elif table_name.upper() == "DOCUMENTS":
+    elif table_name.upper() == "VEC_DOC":
         sql = """SELECT doc_id, filename, upload_date, status, chunks_count
-FROM documents
+FROM vec_doc
 ORDER BY upload_date DESC
 FETCH FIRST :lmt ROWS ONLY"""
         sql_display = sql.replace(":lmt", str(limit))
@@ -2062,7 +2062,7 @@ FETCH FIRST :lmt ROWS ONLY"""
         return {"sql_executed": sql_display, "columns": [], "data": [], "row_count": 0, "error": str(e)}
 
 
-async def query_table_indexes(pool, table_name: str = "DOC_CHUNKS") -> dict:
+async def query_table_indexes(pool, table_name: str = "VEC_CHUNK") -> dict:
     """테이블 인덱스 정보를 조회한다."""
     sql = """SELECT i.INDEX_NAME, i.INDEX_TYPE, i.UNIQUENESS, i.STATUS,
        c.COLUMN_POSITION, c.COLUMN_NAME
@@ -2092,7 +2092,7 @@ async def query_recent_sql(pool) -> dict:
        SUBSTR(SQL_TEXT, 1, 200) AS SQL_TEXT,
        LAST_ACTIVE_TIME, EXECUTIONS, ELAPSED_TIME
 FROM V$SQL
-WHERE (LOWER(SQL_TEXT) LIKE '%doc_chunks%' OR LOWER(SQL_TEXT) LIKE '%vector_distance%')
+WHERE (LOWER(SQL_TEXT) LIKE '%vec_chunk%' OR LOWER(SQL_TEXT) LIKE '%vector_distance%')
   AND SQL_TEXT NOT LIKE '%V$SQL%'
 ORDER BY LAST_ACTIVE_TIME DESC
 FETCH FIRST 10 ROWS ONLY"""
@@ -2122,7 +2122,7 @@ _PLAN_TEMPLATE = """SELECT chunk_text, source_file, page_num,
        VECTOR_DISTANCE(embedding,
            (SELECT VECTOR_EMBEDDING({model} USING '보험금 청구 절차' AS data) FROM dual),
            COSINE) AS distance
-FROM doc_chunks{where}
+FROM vec_chunk{where}
 ORDER BY distance
 FETCH {approx}FIRST 5 ROWS ONLY"""
 
@@ -2244,7 +2244,7 @@ async def get_vector_visualization(pool, query: str, matched_chunk_ids: list = N
         async with conn.cursor() as cursor:
             await cursor.execute("""
                 SELECT chunk_id, source_file, page_num, embedding
-                FROM doc_chunks
+                FROM vec_chunk
                 WHERE embedding IS NOT NULL
                 FETCH FIRST :max_points ROWS ONLY
             """, {"max_points": max_points})
