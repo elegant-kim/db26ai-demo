@@ -14,7 +14,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import di_converged, di_docs, di_live, live, rdf, sse
+from app import di_converged, di_docs, di_live, di_tables, live, rdf, sse
 from app import di_graph as G
 from app import di_runs as R
 from app import di_store as T
@@ -264,6 +264,14 @@ async def live_docs(space: str):
     async def docs(pool):
         return {"docs": await _in_space(pool, space, di_docs.documents)}
     return await _run(docs)
+
+
+@router.get("/spaces/{space}/tables")
+async def live_tables(space: str):
+    """테이블 모델 — 주요 테이블의 컬럼, 타입, 키, 설명과 이 문서 세트의 행 수, 쓰는 기능. {tables[], groups{}, uses{}, total}"""
+    async def tables(pool):
+        return await _in_space(pool, space, di_tables.model)
+    return await _run(tables)
 
 
 @router.get("/spaces/{space}/docs/{code}")

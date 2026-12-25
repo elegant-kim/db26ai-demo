@@ -61,15 +61,15 @@ class SqlTool(Protocol):
 
 
 HOW = {                          # 처리 방식 — 단계마다의 기술 설명
-    "make": "질문, 개정 조항과 요지, 테이블 정의로 프롬프트를 구성해 DBMS_CLOUD_AI.GENERATE(action => 'showsql') 호출. 검색어는 LLM이 선정",
+    "make": "질문은 그대로 두고 개정 조항의 전후 내용과 요지, 테이블 설명을 더해 DBMS_CLOUD_AI.GENERATE(action => 'showsql') 호출. 검색어는 LLM이 선정",
     "run": "BODY, TITLE 컬럼의 LIKE 문자열 비교. 검색어가 포함된 행을 모두 리턴",
-    "pick_nlp": "개정 조항과 요지, 리턴된 조항의 전문을 프롬프트에 포함해 LLM이 개정 대상과 연동 확인을 판정",
-    "next_make": "개정 대상 조항의 본문, 개정 내용, 테이블 정의로 프롬프트를 구성해 DBMS_CLOUD_AI.GENERATE(action => 'showsql') 호출",
-    "next_run": "개정 대상을 인용하거나 같은 용어, 수치가 있는 행을 LIKE로 조회하고 LLM이 개정 대상마다 연동 확인을 판정",
-    "rewrite": "개정 조항과 요지를 내규의 문체로 재작성한 검색 질의를 LLM이 생성. 개정 사항이 여럿이면 사항마다 하나",
+    "pick_nlp": "질문, 개정 조항과 요지, 리턴된 조항의 전문으로 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 개정 대상과 연동 확인을 판정",
+    "next_make": "개정 대상 조항의 본문, 개정 내용, 테이블 설명으로 DBMS_CLOUD_AI.GENERATE(action => 'showsql') 호출",
+    "next_run": "개정 대상을 인용하거나 같은 용어, 수치가 있는 행을 LIKE로 조회. 개정 대상마다 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출로 연동 확인을 판정",
+    "rewrite": "개정 조항과 요지로 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 내규의 문체로 쓴 검색 질의를 개정 사항마다 하나씩 생성",
     "search": "질의를 임베딩으로 변환해 청크와의 코사인 거리로 정렬. 질의별 순위는 RRF로 융합하고 조 단위로 집계",
-    "pick_vector": "개정 조항과 요지, 유사도 상위 조항의 전문을 프롬프트에 포함해 LLM이 개정 대상과 연동 확인을 판정",
-    "next": "개정 대상 조항의 본문을 질의로 재검색해 유사 조항을 조회하고 LLM이 연동 확인을 판정",
+    "pick_vector": "질문, 개정 조항과 요지, 유사도 상위 조항의 전문으로 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출. 개정 대상과 연동 확인을 판정",
+    "next": "개정 대상 조항의 본문을 질의로 재검색해 유사 조항을 조회. 개정 대상마다 DBMS_CLOUD_AI.GENERATE(action => 'chat') 호출로 연동 확인을 판정",
 }
 
 
@@ -397,9 +397,9 @@ async def nlp(card: Card, book: Book, ask: Ask, sql: SqlTool, *, question: str =
         if not out.found:
             out.text = "조회된 내규 조항이 없습니다."
             return out
-        clock.begin("pick", "LLM 판정")
+        clock.begin("pick", "조항 판정")
         out.picks, out.text = await _judge(out, _question(card, [f.node for f in out.found], names, question), ask, names, effort)
-        clock.step("pick", "LLM 판정", f"{len(out.found)}개 조 입력, {_tally(out.picks)}", how=HOW["pick_nlp"], picks=_early(out, book), text=out.text)
+        clock.step("pick", "조항 판정", f"{len(out.found)}개 조 입력, {_tally(out.picks)}", how=HOW["pick_nlp"], picks=_early(out, book), text=out.text)
         if fixes := [p for p in out.picks if p.action == FIX]:
             label = ("next_run", "연관 조항 조회")
             got, words = await _query(out, clock, sql, next_prompt(fixes, book, sql.space), ("next_make", "연관 조항 SQL 생성"), label)
@@ -424,7 +424,7 @@ async def _query(out: Answer, clock: _Clock, sql: SqlTool, prompt: str, make: tu
         try:
             text = await sql.make(prompt)
             words = N.terms(text)
-            clock.step(*make, f"검색어 {len(words)}개", how=HOW[make[0]], query={"lang": "sql", "text": text}, terms=words, **more)
+            clock.step(*make, f"검색어 {len(words)}개", how=HOW[make[0]], query={"lang": "sql", "text": text}, terms=words, prompt=prompt, **more)
             clock.begin(*run)
             return await sql.run(text), words
         except N.SqlError as e:
@@ -517,9 +517,9 @@ async def vector(card: Card, book: Book, ask: Ask, find: Find, *, question: str 
                                                                           "text": _cut(best[f.node].text.split("\n", 1)[-1]), "given": f.given} for f in out.found]})
         if not given:
             raise ValueError("Vector Search에 등록된 내규가 없습니다")
-        clock.begin("pick", "LLM 판정")
+        clock.begin("pick", "조항 판정")
         out.picks, out.text = await _judge(out, _question(card, names.sort(given), names, question), ask, names, effort)
-        clock.step("pick", "LLM 판정", f"{len(given)}개 조 입력, {_tally(out.picks)}", how=HOW["pick_vector"], picks=_early(out, book), text=out.text)
+        clock.step("pick", "조항 판정", f"{len(given)}개 조 입력, {_tally(out.picks)}", how=HOW["pick_vector"], picks=_early(out, book), text=out.text)
         if fixes := [p for p in out.picks if p.action == FIX]:
             clock.begin("next", "연관 조항 검색")
             looked = await _next(out, fixes, ask, find, names, effort)

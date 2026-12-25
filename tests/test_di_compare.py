@@ -192,8 +192,9 @@ class TestNlp:
     def test_the_process_is_kept(self):
         told = []
         got = asyncio.run(C.nlp(card(), book(), LLM(lambda p: {"items": []}).ask, Sql("G03_a7_p1"), tell=told.append))
-        assert [(s["key"], s["label"]) for s in got.steps] == [("make", "SQL 생성"), ("run", "SQL 실행"), ("pick", "LLM 판정")] and all(s["how"] for s in got.steps)
+        assert [(s["key"], s["label"]) for s in got.steps] == [("make", "SQL 생성"), ("run", "SQL 실행"), ("pick", "조항 판정")] and all(s["how"] for s in got.steps)
         assert got.steps[0]["query"] == {"lang": "sql", "text": SQL} and got.steps[0]["terms"] == ["영업일", "긴급"]
+        assert got.steps[0]["prompt"] == C.sql_prompt(card(), "sample")       # SQL 을 만들게 한 글을 그대로 남긴다
         [row] = got.steps[1]["result"]["rows"]
         assert (row["node"], row["terms"]) == ("d:G03_a7_p1", ["영업일"]) and got.steps[1]["result"]["count"] == 1
         assert [(t["key"], t["status"]) for t in told] == [("make", "running"), ("make", "done"), ("run", "running"), ("run", "done"), ("pick", "running"), ("pick", "done")]
@@ -296,7 +297,7 @@ class TestVector:
         body = llm.asked[-1].split("[회사의 내규 조항]")[1]
         assert "제7조(심사 신청)" in body and "제11조(긴급 광고의 특례)" not in body
         assert "5영업일" in body                                                                  # 찾은 조항은 글까지 보인다
-        assert [(p.node, p.similarity) for p in got.picks] == [("d:G03_a7", 0.9)] and got.calls == 2 and [s["label"] for s in got.steps] == ["질의 재작성", "벡터 검색", "LLM 판정"]
+        assert [(p.node, p.similarity) for p in got.picks] == [("d:G03_a7", 0.9)] and got.calls == 2 and [s["label"] for s in got.steps] == ["질의 재작성", "벡터 검색", "조항 판정"]
         assert len(find.asked) == 1                                                               # 고칠 조항이 없으면 한 번 더 찾지 않는다
         assert [(f.node, f.rank, f.given) for f in got.found] == [("d:M02_n12", 1, True), ("d:G03_a7", 2, True), ("d:G03_a11", 3, False)]      # 찾았지만 보이지 않은 것도 남는다
         done = got.steps[1]

@@ -9,7 +9,7 @@ import Segmented from '@/components/demo/Segmented.vue'
 import SqlBlock from '@/components/demo/SqlBlock.vue'
 import { useHandoffStore, type HandoffKind } from '@/stores/handoff'
 import { fmtMs, fmtNum } from '@/lib/format'
-import { METHOD_INPUT, type GraphQuery, type MethodId, type Step } from '@/lib/docimpact'
+import { METHOD_INPUT, STEP_FN, type GraphQuery, type MethodId, type Step } from '@/lib/docimpact'
 import type { DocImpactStore, MethodRun } from '@/stores/docimpact'
 
 const props = defineProps<{ store: DocImpactStore; method: MethodId; run: MethodRun }>()
@@ -33,7 +33,9 @@ const askedCards = computed(() => (props.run.result?.cards ?? props.store.cards)
 /** 질의 분석이 고른 개정 조항을 사용자가 바꿨다 */
 const byHand = computed(() => !!asked.value && asked.value.cards.join() !== askedCards.value.map((c) => c.node).join())
 const askKind = computed(() => (asked.value && props.store.kind !== asked.value.kind ? '개정 대상' : asked.value?.kind_label ?? ''))
-const askKey = computed(() => `${props.method}:asked`)
+const askOpen = ref(false)                                       // 방식의 고유 단계부터 보이게 접어 둔다
+const fns = (s: Step) => STEP_FN[props.method][s.key] ?? []
+const title = (s: Step) => s.label.replace('LLM 판정', '조항 판정')      // 이름을 바꾸기 전에 저장한 결과
 
 // 온톨로지의 질의 — 하나씩 골라 본다
 const picked = ref<Record<string, string>>({})
@@ -79,15 +81,15 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
     <ol v-else class="steps">
       <li v-if="asked" class="step">
         <span class="dot"><Check :size="12" :stroke-width="2.75" /></span>
-        <button type="button" class="bar" :aria-expanded="!closed[askKey]" @click="closed[askKey] = !closed[askKey]">
+        <button type="button" class="bar" :aria-expanded="askOpen" @click="askOpen = !askOpen">
           <span class="title">1. 질의 분석</span>
-          <span class="detail">세 방식 공통<template v-if="asked.calls">, LLM 호출 {{ asked.calls }}회</template></span>
+          <span class="detail">세 방식 공통, {{ askedCards.map((c) => c.name).join(', ') }}</span>
           <span class="flex-1"></span>
           <Badge v-if="asked.ms" tone="code">{{ fmtMs(asked.ms) }}</Badge>
-          <component :is="closed[askKey] ? ChevronRight : ChevronDown" :size="15" :stroke-width="1.75" class="shrink-0" style="color: var(--text-muted);" />
+          <component :is="askOpen ? ChevronDown : ChevronRight" :size="15" :stroke-width="1.75" class="shrink-0" style="color: var(--text-muted);" />
         </button>
-        <div v-if="!closed[askKey]" class="body">
-          <p class="how"><span>처리 방식</span>LLM이 질문의 유형과 관련 개정 조항, 대상 내규를 식별</p>
+        <div v-if="askOpen" class="body">
+          <p class="how"><span>처리 방식</span>DBMS_CLOUD_AI.GENERATE(action =&gt; 'chat')로 질문의 유형과 관련 개정 조항, 대상 내규를 식별. 개정 조항은 3회 판정해 과반 선택<template v-if="asked.calls">, 호출 {{ asked.calls }}회</template></p>
           <dl class="kv">
             <dt>질문</dt><dd>{{ asked.question }}</dd>
             <dt>질문 유형</dt><dd>{{ askKind }}</dd>
@@ -100,7 +102,8 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
       <li v-for="(s, i) in steps" :key="`${s.key}:${i}`" class="step" :class="{ running: going(s), failed: failed(s) }">
         <span class="dot"><span v-if="going(s)" class="spin"></span><XIcon v-else-if="failed(s)" :size="12" :stroke-width="2.75" /><Check v-else :size="12" :stroke-width="2.75" /></span>
         <button type="button" class="bar" :disabled="!heavy(s)" :aria-expanded="!closed[key(s)]" @click="closed[key(s)] = !closed[key(s)]">
-          <span class="title">{{ i + (asked ? 2 : 1) }}. {{ s.label }}</span>
+          <span class="title">{{ i + (asked ? 2 : 1) }}. {{ title(s) }}</span>
+          <span v-for="f in fns(s)" :key="f" class="fn">{{ f }}</span>
           <span v-if="s.detail && s.key !== 'rewrite'" class="detail">{{ s.detail }}</span>
           <span class="flex-1"></span>
           <Badge v-if="s.ms != null && s.status !== 'running'" tone="code">{{ fmtMs(s.ms) }}</Badge>
@@ -109,11 +112,12 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
 
         <div v-if="heavy(s) && !closed[key(s)]" class="body">
           <p v-if="s.how" class="how"><span>처리 방식</span>{{ s.how }}</p>
-          <p v-if="s.gist" class="how"><span>개정 요지</span>{{ s.gist.replace(/^요지: /, '') }}<Badge tone="warm" class="ml-1.5">LLM 작성</Badge></p>
+          <SqlBlock v-if="s.prompt" :code="s.prompt" lang="text" label="Select AI에 전달한 프롬프트" max-height="230px" />
+          <p v-if="s.gist && !s.prompt" class="how"><span>개정 요지</span>{{ s.gist.replace(/^요지: /, '') }}<Badge tone="warm" class="ml-1.5">LLM 작성</Badge></p>
           <p v-if="s.key === 'rewrite' && s.detail" class="quote">{{ s.detail }}</p>
           <div v-if="s.terms?.length" class="terms"><span>검색어</span><i v-for="t in s.terms" :key="t">{{ t }}</i></div>
 
-          <SqlBlock v-if="s.query" :code="s.query.text" :lang="s.query.lang === 'sparql' ? 'sparql' : 'sql'" label="실행 쿼리" :badge="s.query.model" badge-tone="info" max-height="300px">
+          <SqlBlock v-if="s.query" :code="s.query.text" :lang="s.query.lang === 'sparql' ? 'sparql' : 'sql'" :label="s.prompt ? '생성된 SQL' : '실행 쿼리'" :badge="s.query.model" badge-tone="info" max-height="300px">
             <template #actions><button v-if="handed(s)" type="button" class="go" @click="openIn(handed(s))">{{ OPEN_IN[method].label }}<ArrowUpRight :size="13" :stroke-width="1.75" /></button></template>
           </SqlBlock>
           <div v-if="s.query?.binds?.q?.length" class="binds"><span>:q</span><ol><li v-for="(b, k) in s.query.binds.q" :key="k">{{ b }}</li></ol></div>
@@ -227,6 +231,7 @@ const heavy = (s: Step) => !!(s.how || s.query || s.queries?.length || s.result)
 .bar { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 2px 0; border: none; background: transparent; text-align: left; }
 .bar :deep(svg) { align-self: center; }
 .title { font-size: 14px; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.fn { flex-shrink: 0; padding: 1px 7px; border: 1px solid var(--accent-info); border-radius: var(--radius-control); color: var(--accent-info); font-size: 11.5px; font-weight: 500; line-height: 1.5; white-space: nowrap; }
 .detail { font-size: 12.5px; color: var(--text-secondary); min-width: 0; }
 .body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; min-width: 0; }
 .how { margin: 0; font-size: 13px; line-height: 1.65; color: var(--text-secondary); }

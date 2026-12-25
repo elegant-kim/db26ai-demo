@@ -7,9 +7,16 @@ import { api } from './api'
 export type MethodId = 'nlp' | 'vector' | 'ontology'
 export const METHOD_IDS: MethodId[] = ['nlp', 'vector', 'ontology']
 /** 방식 카드의 둘째 줄 — 찾는 방법과 판정하는 것. 이름(Select AI …)은 서버가 준다(`di_compare.METHODS`) */
-export const METHOD_TECH: Record<MethodId, string> = { nlp: '질문을 SQL로 변환해 조회, LLM 판정', vector: '의미가 가까운 조항 검색, LLM 판정', ontology: '조항 간 관계를 추론해 탐색, 규칙 판정' }
+export const METHOD_TECH: Record<MethodId, string> = { nlp: '질문을 SQL로 변환(showsql), 조항 판정(chat)', vector: '의미가 가까운 조항 검색, Select AI로 판정', ontology: '조항 간 관계를 추론해 탐색, 규칙 판정' }
 /** 질의 분석이 식별한 개정 조항을 방식마다 어디에 넘기나 */
-export const METHOD_INPUT: Record<MethodId, string> = { nlp: '식별한 개정 조항의 변경 내역을 Select AI의 프롬프트로 전달', vector: '식별한 개정 조항의 변경 내역을 검색 질의로 재작성', ontology: '식별한 개정 조항을 SPARQL의 조건(VALUES)으로 전달' }
+export const METHOD_INPUT: Record<MethodId, string> = { nlp: '질문 원문에 식별한 개정 조항의 변경 내역을 더해 Select AI의 프롬프트로 전달', vector: '식별한 개정 조항의 변경 내역을 검색 질의로 재작성', ontology: '식별한 개정 조항을 SPARQL의 조건(VALUES)으로 전달' }
+
+/** 처리 단계를 실행한 26ai 기능 — 방식의 단계 key 마다 */
+export const STEP_FN: Record<MethodId, Record<string, string[]>> = {
+  nlp: { make: ['Select AI showsql'], run: ['SQL'], pick: ['Select AI chat'], next_make: ['Select AI showsql'], next_run: ['SQL', 'Select AI chat'] },
+  vector: { rewrite: ['Select AI chat'], search: ['VECTOR_DISTANCE'], pick: ['Select AI chat'], next: ['VECTOR_DISTANCE', 'Select AI chat'] },
+  ontology: { graph: ['SEM_MATCH'] },
+}
 
 export type RunStatus = 'OK' | 'PARTIAL' | 'ERROR'
 export interface RunHead {
@@ -67,6 +74,7 @@ export interface Step {
   key: string; label: string; status?: 'running' | 'done'; failed?: boolean; card?: string; ms?: number; detail?: string; how?: string
   query?: { lang: 'sql' | 'sparql' | 'text'; text: string; binds?: { q?: string[]; [k: string]: unknown }; model?: string }
   gist?: string                            // LLM 의 입력에 든 개정 요지(LLM 작성)
+  prompt?: string                          // Select AI(showsql)에 전달한 프롬프트 전문 — 2026-12-25 밤 전에 저장한 결과에는 없다
   terms?: string[]; result?: StepResult; queries?: GraphQuery[]; all?: { key: string; title: string; ms: number; count: number }[]
   picks?: EarlyPick[]; text?: string      // 첫 판정에서 고른 것 — 연관 조항을 찾는 동안 먼저 보인다
 }
@@ -176,6 +184,9 @@ export interface Ontology {
   chains: { result: string; result_label: string; steps: { name: string; label: string }[]; inferred: number }[]
   axioms: { type: string; label: string; of: { name: string; label: string }[] }[]; totals: { asserted: number; inferred: number }
 }
+export interface TableColumn { name: string; type: string; nullable: boolean; pk: boolean; ref: string; fk: boolean; desc: string }      // ref = 참조하는 테이블(fk 가 아니면 외래키 없이 참조)
+export interface TableInfo { name: string; label: string; group: string; desc: string; uses: string[]; rows: number; columns: TableColumn[] }
+export interface TableModel { tables: TableInfo[]; groups: Record<string, string>; uses: Record<string, string>; total: number }
 export interface GraphState {
   graph_status: string; note: string; built_at: string; running_for: number | null; network_name: string; namespace: string; rulebase: string; ready: boolean; running: boolean; edges: number
   graphs: { layer: string; label: string; name: string; exists: boolean; triples: number; inferred_from: boolean }[]
@@ -210,6 +221,7 @@ export const runImpact = (s: string, revisions: string[]) => post<ImpactResponse
 export const getDocs = (s: string) => get<{ docs: DocRow[] }>(s, '/docs').then((d) => d.docs)
 export const getDoc = (s: string, code: string) => get<{ doc: DocDetail }>(s, `/docs/${encodeURIComponent(code)}`).then((d) => d.doc)
 export const getClause = (s: string, node: string) => get<{ clause: ClauseDetail }>(s, `/clause/${encodeURIComponent(node.replace(/^d:/, ''))}`).then((d) => d.clause)
+export const getTables = (s: string) => get<TableModel>(s, '/tables')
 export const getOntology = (s: string) => get<Ontology>(s, '/ontology')
 export const getGraph = (s: string) => get<GraphState>(s, '/graph')
 export const getTriples = (s: string, p: { layer: string; q?: string; pred?: string; page?: number; size?: number }) => get<Triples>(s, '/graph/triples', p)
@@ -227,6 +239,7 @@ export type ImpactExtra = (typeof IMPACT_EXTRAS)[number]['id']
 
 export const DOC_PARTS = [
   { id: 'list', label: '문서 목록' },
+  { id: 'tables', label: '테이블 모델' },
   { id: 'model', label: '온톨로지 모델' },
 ] as const
 export type DocPart = (typeof DOC_PARTS)[number]['id']

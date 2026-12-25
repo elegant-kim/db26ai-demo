@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -1167,7 +1169,7 @@ class TestDocImpact:
 
     def test_없는_문서_세트는_400(self, client):
         for path in ("no_such_space", "no_such_space/docs", "no_such_space/docs/X", "no_such_space/clause/X_a1", "no_such_space/graph", "no_such_space/graph/triples", "no_such_space/graph/infer",
-                     "no_such_space/ontology", "no_such_space/impact", "no_such_space/runs", "no_such_space/runs/1"):
+                     "no_such_space/ontology", "no_such_space/tables", "no_such_space/impact", "no_such_space/runs", "no_such_space/runs/1"):
             r = client.get(f"{self.BASE}/{path}")
             assert r.status_code == 400 and r.json()["error"], path
 
@@ -1189,6 +1191,19 @@ class TestDocImpact:
         c = client.get(f"{self.BASE}/{key}/clause/{d['cards'][0]['node'].removeprefix('d:')}").json()["clause"]
         assert c["units"] and c["name"] and (c["in"] or c["out"]) and all(x["rel_name"] and x["basis"] for x in (*c["in"], *c["out"]))
         assert client.get(f"{self.BASE}/{key}/clause/NO_a1").status_code == 400
+
+    def test_테이블_모델(self, client, space):
+        """컬럼마다 설명이 있고(DB 에 새 컬럼이 생기면 떨어진다), 도식의 외래키 선은 실제 외래키다."""
+        key, _ = space
+        d = client.get(f"{self.BASE}/{key}/tables").json()
+        tables = {t["name"]: t for t in d["tables"]}
+        assert len(tables) == 16 and d["total"] >= 14 and tables["DI_CLAUSE"]["rows"] > tables["DI_DOC"]["rows"] > 0
+        assert [(n, c["name"]) for n, t in tables.items() for c in t["columns"] if not c["desc"]] == []
+        assert {n for n, t in tables.items() if "select_ai" in t["uses"]} == {"DI_DOC", "DI_CLAUSE"}
+        fks = {(n, c["name"].lower(), c["ref"]) for n, t in tables.items() for c in t["columns"] if c["fk"]}
+        source = (Path(__file__).parent.parent / "web" / "src" / "pages" / "live" / "docimpact" / "TableDiagram.vue").read_text(encoding="utf-8")
+        for a, b, col, rest in re.findall(r"from: '(\w+)', to: '(\w+)', col: '(\w+)'(.*)", source):
+            assert ((a, col, b) in fks) == ("soft: true" not in rest), (a, col, b)
 
     def test_온톨로지와_그래프(self, client, space):
         key, _ = space

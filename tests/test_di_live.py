@@ -36,6 +36,7 @@ from app import di_prompts as P
 from app import di_queries as Q
 from app import di_report as W
 from app import di_scenario as J
+from app import di_tables as TB
 from app.di_book import Proof, Req
 from app.di_manuscript import Corpus
 
@@ -516,6 +517,24 @@ class TestModel:
         assert [e for e in edges if X.ENDS[e[0]] != e[1:] or not {*e[1:]} <= nodes] == []
 
 
+class TestTableModel:
+    """문서 및 테이블 정보 › 테이블 모델 — 도식의 테이블과 컬럼이 설명의 정본(`di_tables`)에 있는 것인가. 실제 키와 맞는지는 API 테스트가 본다."""
+
+    def test_the_diagram_is_drawn_from_the_tables(self):
+        source = (ROOT / "web" / "src" / "pages" / "live" / "docimpact" / "TableDiagram.vue").read_text(encoding="utf-8")
+        nodes = re.findall(r"\{ id: '(\w+)'", source)
+        edges = re.findall(r"from: '(\w+)', to: '(\w+)', col: '(\w+)'(.*)", source)
+        assert sorted(nodes) == sorted(TB.TABLES) and len(edges) == 19
+        for a, b, col, rest in edges:
+            assert a in nodes and b in nodes and col in TB.TABLES[a].columns, (a, b, col)
+            assert ("soft: true" in rest) == (b in TB.TABLES[a].refs.get(col, "")), (a, b, col)
+
+    def test_every_table_is_described(self):
+        for name, t in TB.TABLES.items():
+            assert t.label and t.desc and t.group in TB.GROUPS and set(t.uses) <= set(TB.USES) and all(t.columns.values()), name
+            assert set(t.refs) <= set(t.columns), name
+
+
 class TestBeforeAndAfterInference:
     """Graph › RDF › 추론 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께."""
 
@@ -751,7 +770,7 @@ class TestService:
             return {"group": [TestScore.GROUP]}
 
         async def guess(x, book, ask, tool, *, question="", tell=None):
-            step = {"key": "pick", "label": "LLM 판정", "picks": [{"node": p.node, "action": p.action} for p in picks()]}
+            step = {"key": "pick", "label": "조항 판정", "picks": [{"node": p.node, "action": p.action} for p in picks()]}
             tell({**step, "status": "done"})
             return C.Answer(C.NLP, x.node, picks(), [C.Pick("d:M01_n20", C.CHECK)], text="답", steps=[step])
         for where, name, fn in ((L.A, "gather", gather), (L.J, "truth", truth), (L.Y, "space_of", lambda row: SimpleNamespace(iri=IRI)), (L.C, "nlp", guess), (L.C, "vector", guess)):
