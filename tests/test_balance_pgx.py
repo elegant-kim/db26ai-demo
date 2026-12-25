@@ -12,7 +12,7 @@ from itertools import combinations
 
 import pytest
 
-from app import pgx
+from app import pgx, pgxask
 
 FIVE_M = 5_000_000
 
@@ -506,3 +506,237 @@ def test_값의_글_모양():
     assert pgx._cell(dt.datetime(2026, 11, 10)) == "2026-11-10" and pgx._cell(dt.date(2026, 11, 10)) == "2026-11-10"
     assert pgx._cell(3.0) == 3 and pgx._cell("x") == "x" and pgx._cell(None) is None
     assert pgx.node_id("person", 3) == "person:3"
+
+
+# ── 질문(자연어 → SQL/PGQ) — app/pgxask.py ───────────────────────────────────
+def _ddl_properties(gs) -> dict[str, list[str]]:
+    """그래프 정의의 LABEL 마다 PROPERTIES 목록(대문자)."""
+    return {m.group(1).upper(): [c.strip().upper() for c in m.group(2).split(",")]
+            for m in re.finditer(r"LABEL (\w+) PROPERTIES \(([^)]*)\)", gs.graph_ddl)}
+
+
+ASK_SETS = [gs for gs in pgx.SETS.values() if gs.ask is not None]
+
+
+class TestAsk:
+    """안내문은 세트의 정의에서 조립하고, 거름은 그 세트의 테이블 · 그래프만 통과시킨다. DB · LLM 없이."""
+
+    def test_질문이_있는_세트와_보기(self):
+        assert [gs.id for gs in ASK_SETS] == ["social", "bank"]
+        assert {gs.id: gs.view for gs in pgx.SETS.values()} == {"social": "3d", "bank": "2d", "course": "2d"}
+        with pytest.raises(pgx.PgxError):
+            pgxask.ask_set("course")
+        with pytest.raises(pgx.PgxError):
+            pgxask.hint(pgx.COURSE)
+
+    def test_프로필_이름(self):
+        assert pgxask.profile_name(pgx.SOCIAL) == "GX_SNS_PGQ" and pgxask.profile_name(pgx.BANK, True) == "PYTEST_GX_BANK_PGQ"
+        assert pgxask.allowed(pgx.BANK) == (("GX_BANK_ACCOUNT", "GX_BANK_TRANSFER"), ("GX_BANK_GRAPH",))
+        assert pgxask.allowed(pgx.SOCIAL, True)[1] == ("PYTEST_GX_SNS_GRAPH",)
+
+    @pytest.mark.parametrize("gs", ASK_SETS, ids=lambda g: g.id)
+    def test_안내문은_그래프_정의의_라벨과_속성을_빠짐없이_적는다(self, gs):
+        text = pgxask.hint(gs)
+        assert text.startswith("\n\n[그래프 안내") and pgx.graph_name(gs) in text
+        props = _ddl_properties(gs)
+        assert set(props) == {v.kind.upper() for v in gs.vertices} | {e.kind.upper() for e in gs.edges}
+        for line in text.splitlines():
+            m = re.match(r"- (정점|간선) (\w+)\(", line)
+            if not m:
+                continue
+            cols = re.findall(r"([A-Z_]+)(?:\(|,|$)", line.split(": ", 1)[1].split("속성 ")[-1])
+            assert [c for c in cols if c in props[m.group(2)]] == props[m.group(2)], line
+            props.pop(m.group(2))
+        assert not props, f"안내문에 없는 라벨: {list(props)}"
+        for e in gs.edges:
+            assert e.way and f"{e.src[0].upper()} → {e.dst[0].upper()} — {e.way}" in text
+        for v in gs.vertices:
+            assert f"{v.kind.upper()} → {v.name.upper()}" in text
+
+    def test_안내문은_값이_적은_열의_값과_형을_시드에서_읽는다(self):
+        sns, bank = pgxask.hint(pgx.SOCIAL), pgxask.hint(pgx.BANK)
+        assert "CITY(도시, 값 '대전' · '부산' · '서울' · '세종')" in sns and "JOINED_ON(가입일, DATE)" in sns and "NAME(이름)" in sns
+        assert "ACCT_TYPE(유형, 값 '개인' · '법인')" in bank and "SENT_AT(시각, TIMESTAMP)" in bank and "AMOUNT(금액)" in bank
+        assert "ACCT_ID(키)" in bank and "HOLDER(예금주)," in bank, "이름처럼 값이 많은 열은 늘어놓지 않는다"
+
+    @pytest.mark.parametrize("gs", ASK_SETS, ids=lambda g: g.id)
+    def test_안내문은_이_DB_가_되는_꼴만_가르친다(self, gs):
+        """`+` · `*` · SHORTEST 는 쓰지 말라고 적고, 예로 든 패턴에는 쓰지 않는다. 테스트 세트는 제 그래프의 이름을 적는다."""
+        text = pgxask.hint(gs)
+        assert "+ · * · SHORTEST · ANY · ALL 은 쓰지 않는다" in text and "{1,3}" in text
+        assert "GRAPH_TABLE 밖에서" in text and "예약어" in text and "VERTEX_ID · EDGE_ID 는 쓰지 않는다" in text
+        for line in text.splitlines():
+            if "MATCH (" in line:
+                assert not re.search(r"\]->\s*[+*]|\bSHORTEST\b.*MATCH|MATCH\s+(ANY|ALL)\b", line), line
+        assert "{G}" not in text and "{T}" not in text
+        test = pgxask.hint(gs, True)
+        assert pgx.graph_name(gs, True) in test and f" {pgx.graph_name(gs)} " not in test and f"({pgx.graph_name(gs)} " not in test
+        assert pgxask.prompt(gs, "질문", True) == "질문" + text and pgxask.prompt(gs, "질문", False) == "질문"
+        assert len(pgxask.prompt(gs, "가" * 400).encode()) < 32000
+
+    @pytest.mark.parametrize("gs", ASK_SETS, ids=lambda g: g.id)
+    def test_안내문에_적은_온전한_문장은_거름을_통과한다(self, gs):
+        """안내문이 가르친 꼴을 앱이 거부하면 안 된다 — `SELECT … FROM GRAPH_TABLE (…)` 로 온전히 적은 예만 본다(패턴만 적은 줄은 문장이 아니다)."""
+        found = re.findall(r"(SELECT (?:DISTINCT )?name[^\n]*)", pgxask.hint(gs))
+        assert found, "문장의 꼴을 보이는 예가 하나는 있다"
+        for sql in found:
+            assert pgxask.check_sql(sql, gs, "OWNER1") is None, (sql, pgxask.check_sql(sql, gs, "OWNER1"))
+
+    @pytest.mark.parametrize("gs", ASK_SETS, ids=lambda g: g.id)
+    def test_대표_질의는_거름을_통과한다(self, gs):
+        for q in gs.queries:
+            for test in (False, True):
+                sql = pgx.fill(q.pgq, gs, test)
+                assert pgxask.check_sql(sql, gs, "OWNER1", test) is None, (q.key, pgxask.check_sql(sql, gs, "OWNER1", test))
+                assert pgxask.check_sql(pgx.fill(q.sql, gs, test), gs, "OWNER1", test) is None, q.key
+
+    def test_Select_AI_가_만드는_꼴도_통과한다(self):
+        """스키마를 붙이고 이름을 따옴표로 감싼 그래프, 따옴표 속성, 긴 변수 이름 — 재면서 본 꼴."""
+        ok = [
+            'SELECT DISTINCT name FROM GRAPH_TABLE("OWNER1"."GX_SNS_GRAPH" MATCH (a IS "PERSON") -[f IS "FOLLOWS"]-> (b IS "PERSON") '
+            "WHERE UPPER(a.\"NAME\") = UPPER('한이솔') COLUMNS (b.\"NAME\" AS name))",
+            "SELECT city, COUNT(*) AS n FROM (SELECT city FROM GRAPH_TABLE(gx_sns_graph MATCH (p IS person) COLUMNS (p.city AS city))) GROUP BY city",
+            "WITH f AS (SELECT name FROM GRAPH_TABLE(gx_sns_graph MATCH (a IS person) -[e IS follows]->{1,3} (b IS person) "
+            "COLUMNS (b.name AS name, COUNT(e.follow_id) AS hops))) SELECT name FROM f ORDER BY name FETCH FIRST 3 ROWS ONLY",
+            "SELECT p.name FROM gx_sns_person p JOIN gx_sns_follow f ON f.dst_id = p.person_id",
+        ]
+        for sql in ok:
+            assert pgxask.check_sql(sql, pgx.SOCIAL, "OWNER1") is None, (sql, pgxask.check_sql(sql, pgx.SOCIAL, "OWNER1"))
+
+    @pytest.mark.parametrize("sql", [
+        "SELECT * FROM ai_query_log",                                                          # 다른 테이블
+        "SELECT * FROM gx_sns_person p, user_tables t",                                        # 쉼표 뒤의 다른 테이블
+        "SELECT * FROM GRAPH_TABLE(env_graph MATCH (a IS oci_resource) COLUMNS (a.ocid AS o))",  # 다른 그래프
+        "SELECT * FROM GRAPH_TABLE(gx_bank_graph MATCH (a IS account) COLUMNS (a.holder AS h))",  # 다른 세트의 그래프
+        "SELECT * FROM gx_bank_account",                                                       # 다른 세트의 테이블
+        "SELECT * FROM pytest_gx_sns_person",                                                  # 테스트 한 벌의 테이블
+        'SELECT * FROM "OTHER"."GX_SNS_PERSON"',                                               # 다른 스키마
+        "SELECT * FROM GRAPH_TABLE(\"OTHER\".\"GX_SNS_GRAPH\" MATCH (a IS person) COLUMNS (a.name AS n))",
+        "DELETE FROM gx_sns_person",                                                           # DML
+        "SELECT name FROM gx_sns_person FOR UPDATE",
+        "SELECT name FROM gx_sns_person; DROP TABLE gx_sns_person",                            # 두 문장
+        "SELECT SYS_CONTEXT('USERENV', 'SESSION_USER') FROM gx_sns_person",                    # 허용 밖 함수
+        "SELECT DBMS_RANDOM.VALUE FROM gx_sns_person",                                         # 패키지
+        "SELECT HTTPURITYPE('http://example.invalid').getclob() FROM gx_sns_person",
+        "SELECT 1 FROM dual",                                                                  # 예제를 읽지 않는 문장
+        "",
+    ])
+    def test_거름은_그_세트_밖의_것을_거부한다(self, sql):
+        assert pgxask.check_sql(sql, pgx.SOCIAL, "OWNER1"), sql
+
+    def test_거름의_허용_목록은_세트마다_따로이고_OCI_의_것은_그대로다(self):
+        from app import envask as ea
+        bank = "SELECT h FROM GRAPH_TABLE(gx_bank_graph MATCH (a IS account) COLUMNS (a.holder AS h))"
+        assert pgxask.check_sql(bank, pgx.BANK, "OWNER1") is None and pgxask.check_sql(bank, pgx.SOCIAL, "OWNER1")
+        assert pgxask.check_sql(bank, pgx.BANK, "OWNER1", test=True), "테스트 한 벌은 시연용 그래프를 읽지 못한다"
+        assert ea._EnvStatement.allowed_tables == ea.TABLES and ea._EnvStatement.allowed_graphs == ("ENV_GRAPH",)
+        assert ea.check_sql(bank, "OWNER1") and ea.check_sql("SELECT * FROM gx_sns_person", "OWNER1")
+        env = "SELECT n FROM GRAPH_TABLE(env_graph MATCH (a IS oci_resource) COLUMNS (a.display_name AS n))"
+        assert ea.check_sql(env, "OWNER1") is None and pgxask.check_sql(env, pgx.BANK, "OWNER1")
+
+    @pytest.mark.parametrize("gs", ASK_SETS, ids=lambda g: g.id)
+    def test_예시_질문의_형식(self, gs):
+        """예시는 재서 5회 중 4회 이상 맞은 것만 둔다(측정은 사람이 돌린다) — 여기서는 형식과 정답 건수가 시드의 답과 같은지."""
+        xs = gs.ask.examples
+        assert len({x.key for x in xs}) == len(xs) == len({x.q for x in xs}) and 4 <= len(xs) <= 6
+        for x in xs:
+            assert "?" in x.q and len(x.q) <= 120 and x.expect >= 1, x
+            assert x.expect == len(ASK_ANSWERS[(gs.id, x.key)]()), f"{gs.id}/{x.key} 의 정답 건수가 시드에서 계산한 답과 다르다"
+        assert pgxask.examples(gs) == [{"mode": "pgq", "key": x.key, "q": x.q, "expect": x.expect} for x in xs]
+
+
+# 예시 질문의 답(시드에서 계산) — 예시를 더하면 여기에 답을 적는다
+def _ask_follow_out():
+    people, follows, _ = _sns()
+    me = next(i for i, p in people.items() if p[1] == pgx.SNS_ME)
+    return {people[d][1] for s, d in follows if s == me}
+
+
+def _ask_top_followed():
+    people, follows, _ = _sns()
+    n: dict[int, int] = {}
+    for _, d in follows:
+        n[d] = n.get(d, 0) + 1
+    top = sorted(n.items(), key=lambda kv: -kv[1])
+    assert top[2][1] > top[3][1], "팔로워 3위와 4위가 같으면 '3명' 의 답이 하나로 정해지지 않는다"
+    return {(people[k][1], v) for k, v in top[:3]}
+
+
+def _ask_sent_to():
+    holder, transfers = _bank()
+    sus = next(i for i, a in holder.items() if a[1] == pgx.BANK_SUSPECT)
+    return {holder[t[2]][1] for t in transfers if t[1] == sus}
+
+
+def _ask_top_received():
+    holder, transfers = _bank()
+    got: dict[int, int] = {}
+    for t in transfers:
+        got[t[2]] = got.get(t[2], 0) + t[3]
+    top = sorted(got.items(), key=lambda kv: -kv[1])
+    assert top[2][1] > top[3][1], "받은 합계 3위와 4위가 같으면 '3곳' 의 답이 하나로 정해지지 않는다"
+    return {(holder[k][1], v) for k, v in top[:3]}
+
+
+ASK_ANSWERS: dict[tuple[str, str], object] = {
+    ("social", "s_out"): _ask_follow_out,
+    ("social", "s_mutual"): lambda: {frozenset((r[0], r[2])) for r in ref_mutual()[1]},
+    ("social", "s_recommend2"): lambda: {r[0] for r in ref_recommend()[1]},
+    ("social", "s_top"): _ask_top_followed,
+    ("social", "s_hops"): lambda: {r[0] for r in ref_hops()[1]},
+    ("social", "s_colike"): lambda: {frozenset((r[0], r[1])) for r in ref_colike()[1]},
+    ("bank", "b_out"): _ask_sent_to,
+    ("bank", "b_cycle"): lambda: {(r[0], r[1]) for r in ref_cycle()[1]},
+    ("bank", "b_trace"): lambda: {r[1] for r in ref_trace()[1]},
+    ("bank", "b_pass"): lambda: {r[0] for r in ref_passthrough()[1]},
+    ("bank", "b_recv"): _ask_top_received,
+    ("bank", "b_channel"): lambda: {t[5] for t in _bank()[1]},
+}
+
+
+class TestAskRetry:
+    """문장을 만들지 못하면 한 번 더 묻는다 — 거름에 걸린 문장은 다시 묻지 않는다 (DB · LLM 없이)."""
+
+    SQL = "SELECT DISTINCT name FROM GRAPH_TABLE (GX_SNS_GRAPH MATCH (a IS person) -[e IS follows]-> (b IS person) COLUMNS (b.name AS name))"
+
+    def _patch(self, monkeypatch, answers):
+        from app import envask, pgxask, select_ai
+        calls = []
+
+        async def fake_generate(pool, prompt, action, profile, **kw):
+            calls.append(profile)
+            return {"elapsed_ms": 100, "log_id": len(calls), "model": "m", **answers[min(len(calls), len(answers)) - 1]}
+
+        async def fake_existing(pool, name):
+            return name
+
+        async def fake_schema(pool):
+            return "APP"
+
+        async def fake_execute(sql):
+            return ["NAME"], [{"NAME": "가"}], False, 5
+
+        monkeypatch.setattr(select_ai, "run_select_ai", fake_generate)
+        monkeypatch.setattr(select_ai, "get_current_schema", fake_schema)
+        monkeypatch.setattr(pgxask, "_existing", fake_existing)
+        monkeypatch.setattr(envask, "_execute", fake_execute)
+        return calls
+
+    async def test_첫_생성이_실패하면_한_번_더_묻고_시간을_더한다(self, monkeypatch):
+        from app import pgxask
+        calls = self._patch(monkeypatch, [{"result": "죄송합니다, 만들 수 없습니다."}, {"result": self.SQL}])
+        r = await pgxask.ask(None, "social", "누가 누구를 팔로우하나")
+        assert r["stage"] == "done" and r["row_count"] == 1
+        assert len(calls) == 2 and r["attempts"] == 2 and r["gen_ms"] == 200
+
+    async def test_두_번_다_실패하면_생성_단계의_오류다(self, monkeypatch):
+        from app import pgxask
+        calls = self._patch(monkeypatch, [{"error": "ORA-20000: 실패"}, {"error": "ORA-20000: 실패"}])
+        r = await pgxask.ask(None, "social", "질문")
+        assert r["stage"] == "generate" and "ORA-20000" in r["error"] and len(calls) == 2
+
+    async def test_거름에_걸린_문장은_다시_묻지_않는다(self, monkeypatch):
+        from app import pgxask
+        calls = self._patch(monkeypatch, [{"result": "SELECT * FROM user_tables"}])
+        r = await pgxask.ask(None, "social", "질문")
+        assert r["stage"] == "check" and len(calls) == 1 and r["attempts"] == 1

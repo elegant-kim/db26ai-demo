@@ -2,7 +2,19 @@ import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
 import { postSse } from '@/composables/useSse'
 import { errorMessage } from '@/lib/api'
-import { dropPgxSet, getPgxGraph, getPgxMeta, getPgxQueries, type PgxGraph, type PgxMeta, type PgxQuery, type PgxStep } from '@/lib/pgx'
+import { askPgx, dropPgxSet, getPgxAskMeta, getPgxGraph, getPgxMeta, getPgxQueries, setupPgxAsk, type PgxAskMeta, type PgxAskSetup, type PgxGraph, type PgxMeta, type PgxQuery, type PgxStep } from '@/lib/pgx'
+import type { AskItem } from '@/lib/ask'
+
+export interface PgxAskState {
+  meta: PgxAskMeta | null
+  answers: AskItem[]              // 최근 것이 위
+  setupResult: PgxAskSetup | null
+  useHint: boolean
+  showHint: boolean
+  text: string
+  busy: '' | 'meta' | 'setup' | 'ask'
+  error: string | null
+}
 
 /** ③ Graph › Property Graph 의 예제 세트 — 상태(meta)와 세트마다의 그래프 · 대표 질의. 고른 질의 · 노드는 화면이 갖는다. */
 export const usePgxStore = defineStore('pgx', () => {
@@ -53,7 +65,60 @@ export const usePgxStore = defineStore('pgx', () => {
   const messages = reactive<Record<string, string>>({})
   const failures = reactive<Record<string, string>>({})
 
+  // ── 질문 — 세트마다. 다른 나눔에 다녀와도 남는다. 예제를 생성 · 삭제하면 프로필 · 결과를 다시 읽는다 ──
+  const asks = reactive<Record<string, PgxAskState>>({})
+  const askSeq: Record<string, number> = {}
+  const askLoading: Record<string, Promise<void>> = {}
+  function askOf(id: string): PgxAskState {
+    return (asks[id] ??= { meta: null, answers: [], setupResult: null, useHint: true, showHint: false, text: '', busy: '', error: null })
+  }
+  function loadAskMeta(id: string): Promise<void> {
+    const st = askOf(id)
+    const my = askSeq[id] ?? 0
+    if (!st.busy) st.busy = 'meta'
+    askLoading[id] = getPgxAskMeta(id)
+      .then((m) => { if (my === (askSeq[id] ?? 0)) { st.meta = m; st.error = null } })
+      .catch((e) => { if (my === (askSeq[id] ?? 0)) st.error = errorMessage(e) })
+      .finally(() => { if (my === (askSeq[id] ?? 0) && st.busy === 'meta') st.busy = '' })
+    return askLoading[id]
+  }
+  const askReady = (id: string) => askLoading[id] ?? loadAskMeta(id)
+
+  async function setupAsk(id: string) {
+    const st = askOf(id)
+    const my = askSeq[id] ?? 0
+    st.busy = 'setup'
+    try {
+      const r = await setupPgxAsk(id)
+      const m = await getPgxAskMeta(id)
+      if (my !== (askSeq[id] ?? 0)) return
+      st.setupResult = r; st.meta = m; st.error = null
+    } catch (e) { if (my === (askSeq[id] ?? 0)) st.error = errorMessage(e) } finally { if (my === (askSeq[id] ?? 0)) st.busy = '' }
+  }
+  async function submitAsk(id: string, q?: string) {
+    const st = askOf(id)
+    const v = (q ?? st.text).trim()
+    if (!v || st.busy === 'ask') return
+    st.text = v
+    const my = askSeq[id] ?? 0
+    st.busy = 'ask'
+    try {
+      const a = await askPgx(id, v, st.useHint)
+      if (my !== (askSeq[id] ?? 0)) return
+      st.answers = [{ ...a, at: Date.now() }, ...st.answers].slice(0, 12)
+      st.error = null
+    } catch (e) { if (my === (askSeq[id] ?? 0)) st.error = errorMessage(e) } finally { if (my === (askSeq[id] ?? 0)) st.busy = '' }
+  }
+  function resetAsk(id: string) {
+    const st = asks[id]
+    if (!st) return
+    askSeq[id] = (askSeq[id] ?? 0) + 1
+    delete askLoading[id]
+    Object.assign(st, { meta: null, answers: [], setupResult: null, busy: '', error: null })
+  }
+
   function changed(id: string) {
+    resetAsk(id)
     seq[id] = (seq[id] ?? 0) + 1
     delete graphs[id]
     graphErrors[id] = ''
@@ -88,5 +153,5 @@ export const usePgxStore = defineStore('pgx', () => {
     await changed(id)
   }
 
-  return { meta, error, loadMeta, setOf, graphs, graphErrors, queries, queryErrors, rev, loadGraph, loadQueries, busy, busySet, steps, messages, failures, setup, drop }
+  return { meta, error, loadMeta, setOf, graphs, graphErrors, queries, queryErrors, rev, loadGraph, loadQueries, busy, busySet, steps, messages, failures, setup, drop, askOf, loadAskMeta, askReady, setupAsk, submitAsk }
 })

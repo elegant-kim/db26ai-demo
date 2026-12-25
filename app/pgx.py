@@ -81,6 +81,7 @@ class Edge:
     src: tuple[str, str]            # (정점 라벨, 이 테이블의 컬럼)
     dst: tuple[str, str]
     props: tuple[tuple[str, str], ...] = ()
+    way: str = ""                   # 화살표의 뜻 — 출발 쪽 → 도착 쪽 (질문의 안내문에 실린다)
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,20 @@ class Query:
 
 
 @dataclass(frozen=True)
+class AskExample:
+    key: str
+    q: str                          # 화면의 예시 질문
+    expect: int                     # 정답의 건수 — 시드에서 계산한 값(tests/test_balance_pgx.py 가 지킨다)
+
+
+@dataclass(frozen=True)
+class Ask:
+    """질문(자연어 → SQL/PGQ, `app/pgxask.py`)의 세트마다 다른 부분. 정점 · 간선 · 속성의 줄은 세트의 정의에서 조립한다."""
+    notes: tuple[str, ...]          # 안내문에 손으로 더하는 줄 — 방향의 말 · 여러 단계와 고리의 예. {G} = 그래프 이름
+    examples: tuple[AskExample, ...]
+
+
+@dataclass(frozen=True)
 class GraphSet:
     id: str
     code: str                       # 이름의 가운데 — GX_<code>_…
@@ -109,6 +124,8 @@ class GraphSet:
     graph_ddl: str
     queries: tuple[Query, ...]
     columns: dict[str, str] = field(default_factory=dict)       # 결과 열의 보일 이름
+    view: str = "2d"                # 그래프 탐색의 보기 — 3d(입체) · 2d
+    ask: Ask | None = None          # 질문 — 없으면 그 세트에는 질문이 없다
 
     def vertex(self, kind: str) -> Vertex:
         for v in self.vertices:
@@ -433,6 +450,31 @@ ORDER BY posts DESC, person_a, person_b""",
     ),
 )
 
+# 질문의 안내문에 더하는 줄 — 이 DB 에서 실행해 확인한 꼴만 가르친다. 예시 질문은 재서 5회 중 4회 이상 맞은 것만 둔다
+_SNS_ASK = Ask(
+    notes=(
+        "'A 가 팔로우하는 사람' = A 에서 나가는 FOLLOWS 의 도착 쪽, 'A 의 팔로워 · A 를 팔로우하는 사람' = A 로 들어오는 FOLLOWS 의 출발 쪽",
+        "서로 팔로우(고리) 예 — 같은 변수를 양 끝에: MATCH (a IS PERSON) -[IS FOLLOWS]-> (b IS PERSON) -[IS FOLLOWS]-> (a) "
+        "WHERE a.PERSON_ID < b.PERSON_ID (한 쌍을 한 번만)",
+        "여러 단계 예 — \"X 에게서 3단계 안에 닿는 사람\": MATCH (a IS PERSON) -[e IS FOLLOWS]->{1,3} (b IS PERSON) WHERE a.NAME = 'X' "
+        "COLUMNS (b.NAME AS name, COUNT(e.FOLLOW_ID) AS hops), 밖에서 GROUP BY name 과 MIN(hops)",
+        "같은 글에 좋아요를 누른 두 사람 예: MATCH (a IS PERSON) -[IS LIKES]-> (p IS POST) <-[IS LIKES]- (b IS PERSON) WHERE a.PERSON_ID < b.PERSON_ID",
+        "\"아직 팔로우하지 않는\" 같은 부정 예 — 밖에서 NOT IN 으로 뺀다: SELECT DISTINCT name FROM GRAPH_TABLE ({G} "
+        "MATCH (a IS PERSON) -[IS FOLLOWS]-> (m IS PERSON) -[IS FOLLOWS]-> (c IS PERSON) WHERE a.NAME = 'X' AND c.PERSON_ID <> a.PERSON_ID "
+        "COLUMNS (c.PERSON_ID AS id, c.NAME AS name)) WHERE id NOT IN (SELECT id FROM GRAPH_TABLE ({G} "
+        "MATCH (a IS PERSON) -[IS FOLLOWS]-> (d IS PERSON) WHERE a.NAME = 'X' COLUMNS (d.PERSON_ID AS id)))",
+    ),
+    # 2026-12-25 측정 — 지금 안내문으로 10회씩: 9~10회 정답(안내문 없이는 5회 중 0~5회)
+    examples=(
+        AskExample("s_out", f"{SNS_ME}이 팔로우하는 사람은?", 4),
+        AskExample("s_mutual", "서로 팔로우하는 두 사람의 쌍은?", 6),
+        AskExample("s_recommend2", f"{SNS_ME}이 팔로우하는 사람들이 팔로우하는 사람 가운데, {SNS_ME}이 아직 팔로우하지 않는 사람은? ({SNS_ME} 본인은 제외)", 4),
+        AskExample("s_top", "팔로워가 가장 많은 사람 3명과 팔로워 수는?", 3),
+        AskExample("s_hops", f"{SNS_ME}에게서 팔로우를 따라 3단계 안에 닿는 사람 가운데 {SNS_ME}과 다른 도시에 사는 사람은?", 5),
+        AskExample("s_colike", "같은 글 두 개 이상에 함께 좋아요를 누른 두 사람의 쌍은?", 6),
+    ),
+)
+
 SOCIAL = GraphSet(
     "social", "SNS", "SNS", "사람 · 팔로우 · 게시글 · 좋아요 — 지어낸 데이터", False, _SNS_TABLES,
     vertices=(
@@ -441,14 +483,18 @@ SOCIAL = GraphSet(
         Vertex("post", "게시글", "post", "post_id", "title", (("title", "제목"), ("topic", "주제"), ("posted_on", "작성일"))),
     ),
     edges=(
-        Edge("follows", "팔로우", "follow", "follow_id", ("person", "src_id"), ("person", "dst_id"), (("since_on", "시작일"),)),
-        Edge("wrote", "작성", "post", "post_id", ("person", "author_id"), ("post", "post_id"), (("posted_on", "작성일"),)),
-        Edge("likes", "좋아요", "like", "like_id", ("person", "person_id"), ("post", "post_id"), (("liked_on", "누른 날"),)),
+        Edge("follows", "팔로우", "follow", "follow_id", ("person", "src_id"), ("person", "dst_id"), (("since_on", "시작일"),),
+             way="팔로우하는 사람 → 팔로우받는 사람"),
+        Edge("wrote", "작성", "post", "post_id", ("person", "author_id"), ("post", "post_id"), (("posted_on", "작성일"),),
+             way="글쓴이 → 쓴 글"),
+        Edge("likes", "좋아요", "like", "like_id", ("person", "person_id"), ("post", "post_id"), (("liked_on", "누른 날"),),
+             way="좋아요를 누른 사람 → 그 글"),
     ),
     graph_ddl=_SNS_GRAPH, queries=_SNS_QUERIES,
     columns={"PERSON_A": "사람 A", "CITY_A": "도시 A", "PERSON_B": "사람 B", "CITY_B": "도시 B", "RECOMMENDED": "추천할 사람", "CITY": "도시",
              "MUTUALS": "겹치는 사람 수", "VIA": "함께 아는 사람", "NAME": "이름", "FOLLOWERS": "팔로워 수", "HOPS": "단계",
              "POSTS": "겹치는 글 수", "TITLES": "글"},
+    view="3d", ask=_SNS_ASK,
 )
 
 
@@ -705,6 +751,33 @@ ORDER BY senders DESC, funnel""",
     ),
 )
 
+_BANK_ASK = Ask(
+    notes=(
+        "금액 AMOUNT 의 단위는 원이다(500만 원 = 5000000)",
+        "방향 — 화살표는 돈이 가는 쪽이다(-> 의 왼쪽이 보낸 계좌, 오른쪽이 받은 계좌). "
+        "'A 계좌가 돈을 보낸 계좌는?' · 'A 에서 나간 이체를 받은 계좌는?' 은 A 가 보낸 쪽이고 답은 받은 계좌다: "
+        "SELECT DISTINCT receiver FROM GRAPH_TABLE ({G} MATCH (a IS ACCOUNT) -[e IS TRANSFER]-> (b IS ACCOUNT) WHERE a.HOLDER = 'A' COLUMNS (b.HOLDER AS receiver)). "
+        "'A 계좌에 돈을 보낸 계좌는?' · 'A 가 돈을 받은 계좌는?' 은 A 가 받은 쪽이고 답은 보낸 계좌다: 같은 문장에 WHERE b.HOLDER = 'A' COLUMNS (a.HOLDER AS sender)",
+        "여러 단계 예 — \"X 계좌에서 500만 원 이상 이체를 따라 4단계 안에 닿는 계좌\": "
+        "MATCH (a IS ACCOUNT) -[e IS TRANSFER WHERE e.AMOUNT >= 5000000]->{1,4} (b IS ACCOUNT) WHERE a.HOLDER = 'X' COLUMNS (b.HOLDER AS reached)",
+        "순환 거래(고리) 예 — 같은 변수 a 를 양 끝에: MATCH (a IS ACCOUNT) -[e IS TRANSFER WHERE e.AMOUNT >= 5000000]->{3,5} (a) "
+        "COLUMNS (a.HOLDER AS start_holder, COUNT(e.TRANSFER_ID) AS hops, SUM(e.AMOUNT) AS total_amount)",
+        "고리 · 경로 전체가 걸린 기간의 조건은 패턴의 WHERE 에 집계로 적는다: … (a) WHERE MAX(e.SENT_AT) - MIN(e.SENT_AT) < INTERVAL '2' DAY COLUMNS (…)",
+        "이웃한 두 이체의 금액 · 시각을 견줄 때는 길이를 정한 패턴으로: MATCH (a IS ACCOUNT) -[e1 IS TRANSFER]-> (m IS ACCOUNT) -[e2 IS TRANSFER]-> (b IS ACCOUNT) "
+        "WHERE e2.SENT_AT > e1.SENT_AT AND e2.SENT_AT <= e1.SENT_AT + INTERVAL '1' HOUR",
+    ),
+    # 2026-12-25 측정 — 지금 안내문으로 10회씩 모두 정답(안내문 없이는 5회 중 0~5회). 깔때기를 묻는 질문은 10회 중 2회라 싣지 않았다
+    examples=(
+        AskExample("b_out", f"{BANK_SUSPECT} 계좌가 돈을 보낸 계좌는?", 4),
+        AskExample("b_cycle", "500만 원 이상 이체가 3~5단계를 거쳐 출발 계좌로 되돌아오는 순환 거래 가운데, "
+                              "처음부터 끝까지 이틀 안에 끝난 것의 출발 계좌와 단계 수는?", 12),
+        AskExample("b_trace", f"{BANK_SUSPECT} 계좌에서 500만 원 이상 이체를 따라 4단계 안에 닿는 계좌는?", 7),
+        AskExample("b_pass", "300만 원 이상을 받고, 받은 뒤 한 시간 안에 받은 금액의 95% 이상(받은 금액 이하)을 다른 계좌로 보낸 경유 계좌는?", 5),
+        AskExample("b_recv", "받은 이체 금액의 합계가 가장 큰 계좌 3곳과 그 합계는?", 3),
+        AskExample("b_channel", "채널별 이체 건수는?", 4),
+    ),
+)
+
 BANK = GraphSet(
     "bank", "BANK", "금융(계좌 이체)", "계좌 · 이체 — 순환 거래 등 이상거래 탐지(FDS · AML). 지어낸 데이터", False, _BANK_TABLES,
     vertices=(
@@ -713,7 +786,7 @@ BANK = GraphSet(
     ),
     edges=(
         Edge("transfer", "이체", "transfer", "transfer_id", ("account", "src_acct"), ("account", "dst_acct"),
-             (("amount", "금액"), ("sent_at", "시각"), ("channel", "채널"))),
+             (("amount", "금액"), ("sent_at", "시각"), ("channel", "채널")), way="보낸 계좌 → 받는 계좌"),
     ),
     graph_ddl=_BANK_GRAPH, queries=_BANK_QUERIES,
     columns={"START_HOLDER": "출발 계좌", "HOPS": "단계", "ROUTE": "거친 계좌", "TOTAL_AMOUNT": "이체 합계", "FIRST_AT": "첫 이체",
@@ -721,6 +794,7 @@ BANK = GraphSet(
              "MIN_AMOUNT": "가장 적은 이체액", "VIA": "경유 계좌", "SENDER": "보낸 계좌", "IN_ID": "입금 번호", "RECEIVED": "받은 금액",
              "IN_AT": "받은 시각", "RECEIVER": "받는 계좌", "OUT_ID": "출금 번호", "SENT": "보낸 금액", "OUT_AT": "보낸 시각",
              "FUNNEL": "모인 계좌", "SENDERS": "보낸 계좌 수", "IN_TOTAL": "입금 합계", "OUT_AMOUNT": "출금액", "SENDER_LIST": "보낸 계좌 목록"},
+    view="2d", ask=_BANK_ASK,
 )
 
 
@@ -1247,7 +1321,7 @@ def _describe(gs: GraphSet, st: dict, test: bool = False) -> dict:
     elif stale:
         reason = "건수가 지금 정의와 다릅니다 — 「다시 생성」 으로 맞추세요."
     return {
-        "id": gs.id, "label": gs.label, "desc": gs.desc, "hidden": gs.hidden, "test": test,
+        "id": gs.id, "label": gs.label, "desc": gs.desc, "hidden": gs.hidden, "test": test, "view": gs.view, "ask": gs.ask is not None,
         "graph_name": st["graph_name"], "exists": complete, "stale": stale, "reason": reason,
         "counts": {"nodes": sum(by.get(v.kind, 0) for v in gs.vertices), "edges": sum(by.get(e.kind, 0) for e in gs.edges), "by_label": by},
         "seed": seed, "tables": elems, "kinds": kinds(gs, by), "queries": len(gs.queries),

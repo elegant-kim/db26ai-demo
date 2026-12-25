@@ -1,6 +1,7 @@
 /** 예제 그래프의 Cytoscape 요소 · 모양 — 종류의 색 · 모양은 순서로 정한다(종류의 이름을 적지 않는다). */
 import type { PgxEdge, PgxKinds, PgxNode } from '@/lib/pgx'
 import { fmtNum } from '@/lib/format'
+import type { G3Link, G3Node } from '@/components/demo/Graph3D.vue'
 import { layout, type Pos } from './layout'
 
 export const KIND_COLORS = ['--cat-2', '--cat-4', '--cat-3', '--cat-5']
@@ -28,10 +29,34 @@ export function positions(nodes: PgxNode[], edges: PgxEdge[]): Map<string, Pos> 
   return layout(nodes.map((n) => n.id), [...links.values()])
 }
 
-export function elements(nodes: PgxNode[], edges: PgxEdge[], kinds: PgxKinds, pos: Map<string, Pos>) {
+/** 같은 종류끼리 들어오는 간선 수 — 노드 크기의 기준 */
+function inbound(nodes: PgxNode[], edges: PgxEdge[]): Map<string, number> {
   const into = new Map<string, number>()
   const kind = new Map(nodes.map((n) => [n.id, n.kind]))
   for (const e of edges) if (kind.get(e.s) === kind.get(e.t)) into.set(e.t, (into.get(e.t) ?? 0) + 1)
+  return into
+}
+
+/** 3D 의 요소 — 처음 자리는 2D 배치에 id 로 정한 깊이를 더한 것(같은 데이터면 같은 모양) */
+export function scene(nodes: PgxNode[], edges: PgxEdge[], kinds: PgxKinds): { nodes: G3Node[]; links: G3Link[] } {
+  const pos = positions(nodes, edges)
+  const into = inbound(nodes, edges)
+  const xs = [...pos.values()].map((p) => p.x), ys = [...pos.values()].map((p) => p.y)
+  const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2
+  const depth = (id: string) => ([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) % 101) - 50
+  const has = new Set(nodes.map((n) => n.id))
+  return {
+    nodes: nodes.map((n) => ({
+      id: n.id, label: n.label, colorVar: kindColor(kinds, n.kind), size: 1.6 + Math.min(into.get(n.id) ?? 0, 10) * 0.45,
+      named: n.kind === kinds.nodes[0]?.kind, x: (pos.get(n.id)!.x - mx) * 0.35, y: -(pos.get(n.id)!.y - my) * 0.35, z: depth(n.id),
+    })),
+    links: edges.filter((e) => has.has(e.s) && has.has(e.t)).map((e) => ({ id: e.id, source: e.s, target: e.t, label: edgeLabel(e, kinds) })),
+  }
+}
+
+export function elements(nodes: PgxNode[], edges: PgxEdge[], kinds: PgxKinds, pos: Map<string, Pos>) {
+  const into = inbound(nodes, edges)
+  const kind = new Map(nodes.map((n) => [n.id, n.kind]))
   return [
     ...nodes.map((n) => ({
       group: 'nodes' as const,

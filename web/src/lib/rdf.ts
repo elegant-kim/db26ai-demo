@@ -47,6 +47,9 @@ export const rdfSparql = (query: string, rulebase: RdfRulebase, translate: boole
   api.post<RdfSparqlResult>('/api/rdf/sparql', { query, rulebase, translate }).then((r) => r.data)
 export const dropRdfSample = () => api.post<{ success: boolean; dropped: string[]; message: string }>('/api/rdf/sample/drop', {}).then((r) => r.data)
 
+/** 「데이터」 줄의 기본 예제 이름 — Property Graph 의 「기본 예제(SNS)」 와 같은 꼴 */
+export const RDF_SAMPLE_LABEL = '기본 예제(가족 관계)'
+
 export const RDF_PARTS = [
   { id: 'define', label: '정의' },
   { id: 'explore', label: '그래프 탐색' },       // 기본 예제에서만 — 문서 온톨로지 세트에서는 GraphRdf 가 감춘다

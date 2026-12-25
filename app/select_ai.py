@@ -200,12 +200,14 @@ async def list_profiles(pool) -> list:
     고르면 그 프로필이 이 스키마에 없어 실패한다. 앱 스키마가 프로필의 주인이므로 USER_ 뷰만 본다.
     앱 chat 전용 프로필(settings.OCI_CHAT_PROFILE — object_list 없음, RAG·AWR 용)은 NL2SQL 에 쓰면 안 되니 뺀다.
     ③ 질문 탭 전용 프로필(ENV_*, app/envask.py)도 뺀다 — 실제 OCI 환경 표를 읽는데 NL2SQL 탭은 결과를 가리지 않는다(2026-11-30).
+    Property Graph 예제의 질문용 프로필(GX_* · PYTEST_GX_*, app/pgxask.py)도 뺀다 — object_list 가 그래프라 NL2SQL 의 질문에는 맞지 않는다.
     """
     from app.config import settings
     async with pool.acquire() as conn:
         async with conn.cursor() as cursor:
             await cursor.execute("SELECT profile_name, status FROM user_cloud_ai_profiles "
-                                 "WHERE profile_name <> :chat AND profile_name NOT LIKE 'ENV\\_%' ESCAPE '\\' ORDER BY profile_name",
+                                 "WHERE profile_name <> :chat AND profile_name NOT LIKE 'ENV\\_%' ESCAPE '\\' "
+                                 "AND profile_name NOT LIKE 'GX\\_%' ESCAPE '\\' AND profile_name NOT LIKE 'PYTEST\\_GX\\_%' ESCAPE '\\' ORDER BY profile_name",
                                  {"chat": settings.OCI_CHAT_PROFILE})
             return [{"profile_name": row[0], "status": row[1]} for row in await cursor.fetchall()]
 

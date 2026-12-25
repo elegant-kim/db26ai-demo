@@ -24,12 +24,18 @@ export interface ImpactState { originId: string; originName: string; hops: numbe
 /**
  * Property Graph 탭 상태 — 출처(샘플/실제)·가림, 그래프 탐색(노드·간선·선택·영향 범위), SQL/PGQ 비교.
  * 현황·리소스·변경 이력은 2026-11-30 부터 생산성 › OCI 환경 모니터링(stores/ocimon.ts)이 갖는다. 질문은 컴포넌트(EnvAsk)가 상태를 갖는다.
- * 탭을 오가도 탐색하던 그래프가 남는다. 출처나 가림을 바꾸면 전부 비우고 다시 읽는다(같은 화면에 두 출처가 섞이면 안 된다).
+ * 탭을 오가도 탐색하던 그래프가 남는다. 출처를 바꾸면 전부 비우고 다시 읽는다(같은 화면에 두 출처가 섞이면 안 된다).
  */
 export const useGraphStore = defineStore('graph', () => {
   // ── 출처·가림 (기본 샘플 — 고객 시연) ──
+  // Graph 메뉴는 샘플 환경만 보인다(2026-12-25) — 옛 화면이 기억해 둔 선택이 real 이어도 열리지 않게 지운다.
+  // 실제 환경은 생산성 › OCI 환경 모니터링의 [그래프] 로 넘어온 주소에서만 잠깐 열리고, 그때는 언제나 가린다.
+  try { localStorage.removeItem('db26ai.graph.source') } catch { /* 저장소를 못 쓰는 환경 */ }
   const env = createEnvSource('db26ai.graph.source', 'sample', resetData)
-  const { meta, source, sourceInfo, mask, maskLocked, lastError, init, setSource, setMask } = env
+  const { meta, source, sourceInfo, lastError, init, setSource } = env
+  const mask = computed(() => source.value === 'real' || env.mask.value)
+  /** 넘어온 실제 환경을 닫고 샘플로 */
+  const toSample = () => { if (source.value !== 'sample') setSource('sample', false) }
 
   // 출처 · 가림을 바꿀 때마다 올린다 — 그 전에 보낸 조회의 응답은 버린다(가림을 켠 뒤 늦게 온 가림 없는 응답이 화면을 덮지 않게)
   let epoch = 0
@@ -224,7 +230,7 @@ export const useGraphStore = defineStore('graph', () => {
   }
 
   return {
-    meta, source, sourceInfo, mask, maskLocked, lastError, busy, init, setSource, setMask, projectKeys,
+    meta, source, sourceInfo, mask, lastError, busy, init, setSource, toSample, projectKeys,
     nodes, nodeList, edges, selectedId, center, neighbors, impact, queryLog, lastQuery, seeded, fullLoaded, anchorId, includeSystem, includeCompartment,
     seed, expand, showImpact, clearImpact, full,
     compareQueries, compareIndex, compareResults, currentCompare, graphDef, manageResult, loadPgq, stats, statsError, loadStats, compare, manageGraph,

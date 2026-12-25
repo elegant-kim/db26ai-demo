@@ -2,6 +2,7 @@
 
 세트(`social` SNS · `bank` 계좌 이체 · `course` 대학 수강)의 정의 · 시드 · 대표 질의는 전부 app/pgx.py 의 레지스트리에 있다.
 OCI 환경 그래프(/api/env/*)와는 따로다. `test: true` 는 통합 테스트 전용 한 벌(`PYTEST_GX_*`) — 테스트는 그것만 만들고 지운다.
+질문(/ask* — 자연어 → Select AI 가 SQL/PGQ 를 만든다)은 app/pgxask.py, 응답의 모양은 /api/env/ask* 와 같다.
 """
 import logging
 
@@ -9,7 +10,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app import pgx, sse
+from app import pgx, pgxask, sse
 from app.database import get_pool
 from app.redact import redact
 
@@ -37,6 +38,19 @@ class PgxRunRequest(BaseModel):
 class PgxCompareRequest(BaseModel):
     set: str = "social"
     query_index: int = 0
+    test: bool = False
+
+
+class PgxAskSetupRequest(BaseModel):
+    set: str = "social"
+    recreate: bool = False
+    test: bool = False
+
+
+class PgxAskRequest(BaseModel):
+    set: str = "social"
+    question: str = ""
+    use_hint: bool = True
     test: bool = False
 
 
@@ -88,11 +102,20 @@ async def pgx_setup(req: PgxSetRequest):
 
 @router.post("/drop")
 async def pgx_drop(req: PgxSetRequest):
-    """예제 세트 삭제 — 그 세트의 그래프와 테이블만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message}"""
+    """예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message}"""
     blocked = await _not_ready(req.set)
     if blocked:
         return blocked
-    return await _run(pgx.drop, req.set, req.test)
+    return await _run(_drop, req.set, req.test)
+
+
+async def _drop(pool, set_id: str, test: bool) -> dict:
+    """세트와 함께 그 세트의 질문용 프로필도 삭제한다(읽을 그래프가 없는 프로필을 남기지 않는다)."""
+    out = await pgx.drop(pool, set_id, test)
+    name = await pgxask.drop_profile(pool, set_id, test)
+    if name:
+        out["dropped"] = [*out.get("dropped", []), f"BEGIN DBMS_CLOUD_AI.DROP_PROFILE(profile_name => '{name}', force => TRUE); END;"]
+    return out
 
 
 @router.get("/graph")
@@ -132,3 +155,21 @@ async def pgx_run(req: PgxRunRequest):
 async def pgx_compare(req: PgxCompareRequest):
     """같은 질문을 JOIN 과 SQL/PGQ 로 — 응답은 /api/env/pgq/compare 와 같은 평면 모양(sql_* · pgq_* + 양쪽 실행계획). 예제가 없으면 400"""
     return await _run(pgx.compare, req.set, req.query_index, req.test)
+
+
+@router.get("/ask/meta")
+async def pgx_ask_meta(set: str = "social", test: bool = False):
+    """질문 — 질문용 프로필 유무 · 모델 · 덧붙이는 안내문 · 예시 질문(정답 건수와 함께). {set, profiles[{mode, name, exists, status}], ready, graph{name, exists}, base_profile, model, hints{pgq}, examples[{mode, key, q, expect}], max_rows}"""
+    return await _run(pgxask.meta, set, test)
+
+
+@router.post("/ask/setup")
+async def pgx_ask_setup(req: PgxAskSetupRequest):
+    """질문용 Select AI 프로필 GX_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400"""
+    return await _run(pgxask.setup, req.set, req.recreate, req.test)
+
+
+@router.post("/ask")
+async def pgx_ask(req: PgxAskRequest):
+    """자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 AI_QUERY_LOG(source=PGX)"""
+    return await _run(pgxask.ask, req.set, req.question, req.use_hint, req.test)

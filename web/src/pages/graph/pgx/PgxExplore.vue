@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
  * 예제 세트의 그래프 탐색 — 세트 전체를 그리고, 대표 질의(SQL/PGQ)의 결과를 그 위에 강조한다. 노드 · 간선을 누르면 오른쪽에 속성과 이웃.
+ * 3D 인지 2D 인지는 세트의 정의(`view`)를 따르고, 3D 를 못 쓰면 2D 로 보인다.
  * 낱말(종류 · 속성 · 열)은 서버의 정의에서 온다. 키보드로는 질의 단추와 노드 목록으로 같은 일을 한다.
  */
 import { computed, onMounted, ref, watch } from 'vue'
@@ -16,18 +17,21 @@ import ResultTable from '@/components/demo/ResultTable.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
 import PgxCanvas from './PgxCanvas.vue'
+import Graph3D from '@/components/demo/Graph3D.vue'
 import { useRunParam } from '@/composables/useRunParam'
 import { errorMessage } from '@/lib/api'
 import { fmtMs, fmtNum } from '@/lib/format'
 import { expandPgxNode, runPgxQuery, type PgxExpand, type PgxRun } from '@/lib/pgx'
 import { usePgxStore } from '@/stores/pgx'
-import { fmtProp, kindColor, kindShape } from './canvas'
+import { fmtProp, kindColor, kindShape, scene } from './canvas'
 
 const props = defineProps<{ setId: string }>()
 const p = usePgxStore()
 const route = useRoute()
 const router = useRouter()
 const canvas = ref<InstanceType<typeof PgxCanvas> | null>(null)
+const three = ref<InstanceType<typeof Graph3D> | null>(null)
+const no3d = ref('')                        // 3D 를 못 쓰는 까닭 — 있으면 2D 로 보인다
 const failed = ref('')
 
 const graph = computed(() => p.graphs[props.setId] ?? null)
@@ -38,7 +42,7 @@ const picked = ref<number | null>(null)      // 고른 대표 질의
 const run = ref<PgxRun | null>(null)
 const running = ref(false)
 const runError = ref('')
-const view = ref<'all' | 'lit'>('all')
+const shown = ref<'all' | 'lit'>('all')
 const selectedId = ref<string | null>(null)
 const detail = ref<PgxExpand | null>(null)
 const detailError = ref('')
@@ -67,8 +71,19 @@ useRunParam('/graph', (v) => { const i = Number(v); if (Number.isInteger(i) && i
   () => route.query.sub === 'pg' && (route.query.data ?? 'social') === props.setId && (route.query.part ?? 'explore') === 'explore')
 
 function clearSelection() { detailSeq++; selectedId.value = null; detail.value = null; detailError.value = '' }
-function clearAll() { runSeq++; picked.value = null; run.value = null; running.value = false; runError.value = ''; view.value = 'all'; clearSelection() }
-function reset() { clearAll(); canvas.value?.fit() }
+function clearAll() { runSeq++; picked.value = null; run.value = null; running.value = false; runError.value = ''; shown.value = 'all'; clearSelection() }
+function reset() { clearAll(); canvas.value?.fit(); three.value?.home() }
+function fitView() { canvas.value?.fit(); three.value?.fit() }
+
+const is3d = computed(() => set.value?.view === '3d' && !no3d.value)
+// 3D 의 「결과만」 은 강조한 것만 남겨 다시 놓는다(강조가 바뀌지 않으면 다시 만들지 않는다)
+const only = computed(() => (shown.value === 'lit' && run.value?.highlight.nodes.length ? run.value.highlight : null))
+const world = computed(() => {
+  const gr = graph.value
+  if (!gr || !is3d.value) return { nodes: [], links: [] }
+  const keep = only.value && new Set([...only.value.nodes, ...only.value.edges])
+  return scene(keep ? gr.nodes.filter((n) => keep.has(n.id)) : gr.nodes, keep ? gr.edges.filter((e) => keep.has(e.id)) : gr.edges, gr.kinds)
+})
 
 const nodeById = computed(() => new Map((graph.value?.nodes ?? []).map((n) => [n.id, n])))
 const edgeById = computed(() => new Map((graph.value?.edges ?? []).map((e) => [e.id, e])))
@@ -116,7 +131,7 @@ const toDefine = () => router.replace({ query: { ...route.query, part: 'define' 
       <div class="flex flex-col gap-5 min-w-0">
         <Card title="그래프 탐색" :subtitle="graph ? `노드 ${fmtNum(graph.nodes.length)} · 간선 ${fmtNum(graph.edges.length)}` : undefined" :icon="Scan">
           <template #actions>
-            <Button variant="secondary" size="sm" title="전체가 보이게" @click="canvas?.fit()"><Maximize :size="13" :stroke-width="1.75" /> 맞춤</Button>
+            <Button variant="secondary" size="sm" title="전체가 보이게" @click="fitView"><Maximize :size="13" :stroke-width="1.75" /> 맞춤</Button>
             <Button variant="ghost" size="sm" title="질의 · 선택 해제" @click="reset"><RotateCcw :size="13" :stroke-width="1.75" /> 처음으로</Button>
           </template>
 
@@ -127,17 +142,20 @@ const toDefine = () => router.replace({ query: { ...route.query, part: 'define' 
           <div v-if="picked !== null" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-3">
             <span class="text-sm font-medium" style="color: var(--text-primary);">{{ queries[picked]?.question }}</span>
             <span class="flex-1"></span>
-            <Segmented size="sm" :options="[{ value: 'all', label: '전체' }, { value: 'lit', label: '결과만' }]" :model-value="view" @update:model-value="(v: string) => view = v as 'all' | 'lit'" />
+            <Segmented size="sm" :options="[{ value: 'all', label: '전체' }, { value: 'lit', label: '결과만' }]" :model-value="shown" @update:model-value="(v: string) => shown = v as 'all' | 'lit'" />
           </div>
 
           <ErrorBox class="mb-3" :message="p.graphErrors[setId] || p.queryErrors[setId] || failed"><Button size="sm" variant="ghost" @click="load(true)">다시 조회</Button></ErrorBox>
-          <LoadingBlock v-if="!graph && !p.graphErrors[setId]" compact label="그래프 조회 중" />
+          <LoadingBlock v-if="(!graph && !p.graphErrors[setId]) || (graph && !p.meta && !p.error)" compact label="그래프 조회 중" />
           <template v-else-if="graph">
-            <PgxCanvas ref="canvas" :nodes="graph.nodes" :edges="graph.edges" :kinds="graph.kinds" :highlight="run?.highlight ?? null" :only-lit="view === 'lit'"
+            <Graph3D v-if="is3d" ref="three" :nodes="world.nodes" :links="world.links" :highlight="run?.highlight ?? null" :selected-id="selectedId"
+              @pick="pick" @clear="clearSelection" @unsupported="(m: string) => no3d = m" />
+            <PgxCanvas v-else ref="canvas" :nodes="graph.nodes" :edges="graph.edges" :kinds="graph.kinds" :highlight="run?.highlight ?? null" :only-lit="shown === 'lit'"
               :selected-id="selectedId" @pick="pick" @clear="clearSelection" @failed="(m: string) => failed = m" />
+            <div v-if="no3d" class="mt-1.5 text-xs" style="color: var(--text-muted);">{{ no3d }} — 2D 표시</div>
             <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs" style="color: var(--text-secondary);">
               <span v-for="k in graph.kinds.nodes" :key="k.kind" class="inline-flex items-center gap-1.5">
-                <span class="inline-block w-2.5 h-2.5" :class="{ 'rounded-full': kindShape(graph.kinds, k.kind) === 'ellipse', 'rounded-sm': kindShape(graph.kinds, k.kind) !== 'ellipse' }" :style="{ background: `var(${kindColor(graph.kinds, k.kind)})` }"></span>{{ k.label }} {{ fmtNum(k.n) }}
+                <span class="inline-block w-2.5 h-2.5" :class="{ 'rounded-full': is3d || kindShape(graph.kinds, k.kind) === 'ellipse', 'rounded-sm': !is3d && kindShape(graph.kinds, k.kind) !== 'ellipse' }" :style="{ background: `var(${kindColor(graph.kinds, k.kind)})` }"></span>{{ k.label }} {{ fmtNum(k.n) }}
               </span>
               <span v-for="k in graph.kinds.edges" :key="k.kind" class="inline-flex items-center gap-1.5"><span class="inline-block w-4" style="border-top: 2px solid var(--cat-7);"></span>{{ k.label }} {{ fmtNum(k.n) }}</span>
               <span v-if="run" class="inline-flex items-center gap-1.5"><span class="inline-block w-4" style="border-top: 3px solid var(--accent-primary);"></span>결과 — {{ litCount }}</span>

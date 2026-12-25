@@ -722,10 +722,12 @@ class TestOciMonitorMove:
             if url.path == "/graph" and q.get("sub") == "pg" and "part" in q:
                 assert q["part"] in graph_parts, f"{f['name']} → {f['path']}: 없는 안쪽 나눔"
             if url.path == "/graph" and q.get("sub") == "pg":
-                # 2026-12-25 데이터 셋 — 빠뜨리면 SNS 예제가 열린다. 「질문」 과 직접 입력은 OCI 환경에만
+                # 2026-12-25 데이터 셋 — 빠뜨리면 SNS 예제가 열린다. 직접 입력은 OCI 환경에만, 「질문」 은 OCI 환경과 질문이 있는 세트에
                 assert q.get("data") in graph_data, f"{f['name']} → {f['path']}: data 가 없거나 틀렸다"
-                if q.get("part") == "ask" or "input" in q:
+                if "input" in q:
                     assert q["data"] == "oci", f"{f['name']} → {f['path']}: OCI 환경에만 있는 화면"
+                if q.get("part") == "ask" and q["data"] != "oci":
+                    assert pgx.SETS[q["data"]].ask is not None, f"{f['name']} → {f['path']}: 질문이 없는 세트"
                 if q["data"] != "oci" and q.get("part") == "explore" and "run" in q:
                     assert int(q["run"]) < len(pgx.SETS[q["data"]].queries), f"{f['name']} → {f['path']}: 없는 대표 질의"
             if url.path == "/graph" and q.get("sub") == "rdf":

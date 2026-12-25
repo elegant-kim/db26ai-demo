@@ -14,7 +14,7 @@ import ErrorBox from '@/components/demo/ErrorBox.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import { fmtNum } from '@/lib/format'
-import { RDF_PARTS, type RdfPartId } from '@/lib/rdf'
+import { RDF_PARTS, RDF_SAMPLE_LABEL, type RdfPartId } from '@/lib/rdf'
 import { useDocImpact } from '@/stores/docimpact'
 import { useLiveStore } from '@/stores/live'
 import { useRdfStore } from '@/stores/rdf'
@@ -41,7 +41,7 @@ const SAMPLE = 'sample'
 const wanted = ref(SAMPLE)
 watch(() => [route.path, route.query.set] as const, ([p, v]) => { if (p === '/graph' && typeof v === 'string') wanted.value = v }, { immediate: true })
 const demos = computed(() => live.demos.filter((d) => d.kind === 'docimpact' && d.space && d.graph))
-const sets = computed(() => [{ value: SAMPLE, label: '기본 예제' }, ...demos.value.map((d) => ({ value: d.space!, label: `문서 온톨로지 — ${d.label}` }))])
+const sets = computed(() => [{ value: SAMPLE, label: RDF_SAMPLE_LABEL }, ...demos.value.map((d) => ({ value: d.space!, label: `문서 온톨로지 — ${d.label}` }))])
 const waiting = computed(() => wanted.value !== SAMPLE && !live.loaded)                        // 목록을 읽기 전 — 기본 예제를 잠깐 보였다가 바꾸지 않는다
 const demo = computed(() => demos.value.find((d) => d.space === wanted.value) ?? null)
 function choose(v: string) {
@@ -63,8 +63,7 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
 
 <template>
   <div class="flex flex-col gap-5">
-    <Segmented :options="parts" :model-value="part" @update:model-value="(v: string) => emit('update:part', v as RdfPartId)" />
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" style="color: var(--text-muted);">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs" style="color: var(--text-muted);">
       <span>데이터</span>
       <Segmented size="sm" :options="sets" :model-value="demo ? wanted : SAMPLE" @update:model-value="choose" />
       <template v-if="demo">
@@ -77,6 +76,7 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
         <RouterLink :to="{ path: '/live', query: { demo: demo.key } }" class="inline-flex items-center gap-1" style="color: var(--accent-primary);">라이브 데모 <ArrowUpRight :size="13" :stroke-width="1.75" /></RouterLink>
       </template>
       <template v-else-if="r.meta">
+        <span>{{ r.meta.desc }}</span>
         <template v-if="r.meta.ready">
           <span>원본 트리플 {{ fmtNum(r.meta.triples) }}건</span>
           <span v-for="i in r.meta.inferred" :key="i.rulebase">추론 {{ i.rulebase }} {{ i.exists ? `${fmtNum(i.triples)}건` : '없음' }}{{ i.exists && i.status !== 'VALID' ? ` (${i.status})` : '' }}</span>
@@ -87,6 +87,8 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
         </span>
       </template>
     </div>
+
+    <Segmented :options="parts" :model-value="part" @update:model-value="(v: string) => emit('update:part', v as RdfPartId)" />
 
     <!-- 문서 온톨로지 -->
     <LoadingBlock v-if="waiting" compact label="조회 중" />

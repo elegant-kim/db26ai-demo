@@ -124,7 +124,12 @@ def extract_sql(text: str | None) -> str | None:
 
 
 class _EnvStatement(_Statement):
-    """`di_nlsql` 의 문장 읽기에 GRAPH_TABLE 을 더하고, 테이블 · 함수의 허용 목록을 ENV_* 로 바꾼 것. 주석과 글 안의 낱말은 보지 않는다."""
+    """`di_nlsql` 의 문장 읽기에 GRAPH_TABLE 을 더하고, 테이블 · 함수의 허용 목록을 ENV_* 로 바꾼 것. 주석과 글 안의 낱말은 보지 않는다.
+
+    허용 목록은 클래스 속성이다 — 다른 그래프의 질문(`app/pgxask.py`)은 이 둘만 바꾼 하위 클래스를 쓴다.
+    """
+    allowed_tables: tuple[str, ...] = TABLES
+    allowed_graphs: tuple[str, ...] = (GRAPH,)
 
     def __init__(self, sql: str, owner: str | None):
         super().__init__(sql)
@@ -166,7 +171,7 @@ class _EnvStatement(_Statement):
         """GRAPH_TABLE ( 그래프 MATCH … ) — i = GRAPH_TABLE 자리. 그래프 이름을 보고 변수를 모은 뒤 닫는 괄호 다음 자리를 돌려준다."""
         end = self.close[i + 1]
         parts, after = self._name(i + 2)
-        if not (self._env_object(parts, (GRAPH,)) and self.word(after, "MATCH")):
+        if not (self._env_object(parts, self.allowed_graphs) and self.word(after, "MATCH")):
             raise _Refused(f"허용하지 않는 그래프입니다: {'.'.join(parts) or '?'}")
         self.used = True
         for k in range(after, end):
@@ -214,32 +219,29 @@ class _EnvStatement(_Statement):
             if self.word(self.inside[i] - 1, "EXTRACT", "TRIM") and not self.word(self.inside[i] + 1, "SELECT", "WITH"):
                 continue
             for at, parts in self._refs(i + 1):
-                if self._env_object(parts, TABLES):
+                if self._env_object(parts, self.allowed_tables):
                     self.used = True
                 elif not (len(parts) == 1 and (parts[0] == "DUAL" or any(n == parts[0] and a <= at < z for n, a, z in defined))):
                     raise _Refused(f"허용하지 않는 테이블입니다: {'.'.join(parts)}")
 
     def prefixes(self, defined: list[tuple[str, int, int]]) -> None:
         """점 앞의 이름은 테이블 · 별칭 · 그래프 변수다 — 괄호 없이 부르는 패키지 함수(p.f)를 가려낸다."""
-        known = {*TABLES, "DUAL", *self.aliases, *self.variables, *(n for n, _, _ in defined)}
+        known = {*self.allowed_tables, "DUAL", *self.aliases, *self.variables, *(n for n, _, _ in defined)}
         for i in range(len(self.toks)):
             if i in self.tables or not (self.named(i) and self.sign(i + 1, ".")) or self.sign(i - 1, "."):
                 continue
             v = self.toks[i][1]
-            qualified = (self.owner is None or v == self.owner) and self.named(i + 2) and self.toks[i + 2][1] in TABLES
+            qualified = (self.owner is None or v == self.owner) and self.named(i + 2) and self.toks[i + 2][1] in self.allowed_tables
             if v not in known and not qualified:
                 raise _Refused(f"허용하지 않는 이름입니다: {v}")
 
 
-def check_sql(sql: str, owner: str | None = None) -> str | None:
-    """앱이 실행해도 되는 문장인지 — 안 되면 그 이유. 주석과 글을 걷은 토큰으로, FROM 절의 객체가 ENV_* 테이블 · ENV_GRAPH 뿐인지 본다.
-
-    owner = 그 출처의 테이블이 있는 스키마(스키마를 적은 이름은 이것만 — 샘플 질문이 실제 환경 테이블을 가림 없이 읽지 않게).
-    """
+def check_statement(sql: str, make, unused: str) -> str | None:
+    """`check_sql` 의 몸통 — make(문장) = 허용 목록을 가진 `_EnvStatement`(또는 그 하위 클래스), unused = 허용한 객체를 하나도 읽지 않을 때의 말."""
     s = (sql or "").strip().rstrip(";").strip()
     if not _SQL_START.match(s):
         return "SELECT·WITH 로 시작하는 문장만 실행합니다."
-    st = _EnvStatement(s, owner)
+    st = make(s)
     if any(t == ("sign", ";") for t in st.toks):
         return "한 문장만 실행합니다."
     m = _FORBIDDEN.search(s)
@@ -255,8 +257,16 @@ def check_sql(sql: str, owner: str | None = None) -> str | None:
     except _Refused as e:
         return str(e)
     if not st.used:
-        return "환경 테이블·그래프(ENV_*)를 읽지 않는 문장은 실행하지 않습니다."
+        return unused
     return None
+
+
+def check_sql(sql: str, owner: str | None = None) -> str | None:
+    """앱이 실행해도 되는 문장인지 — 안 되면 그 이유. 주석과 글을 걷은 토큰으로, FROM 절의 객체가 ENV_* 테이블 · ENV_GRAPH 뿐인지 본다.
+
+    owner = 그 출처의 테이블이 있는 스키마(스키마를 적은 이름은 이것만 — 샘플 질문이 실제 환경 테이블을 가림 없이 읽지 않게).
+    """
+    return check_statement(sql, lambda s: _EnvStatement(s, owner), "환경 테이블·그래프(ENV_*)를 읽지 않는 문장은 실행하지 않습니다.")
 
 
 # 가림은 결과의 글에서 OCID · IP · 이메일의 모양을 찾는다 — 사람이 직접 쓰는 문장이 값을 자르거나 바꾸면 그 모양이 사라진다.

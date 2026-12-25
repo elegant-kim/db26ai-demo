@@ -23,6 +23,7 @@ let ro: ResizeObserver | null = null
 let mo: MutationObserver | null = null
 let colors: Record<string, string> = {}
 let drawnKey = ''
+let pendingFit = false      // 크기가 0 인 동안(뒤에 있는 화면) 그렸으면 크기가 생길 때 맞춘다
 
 function cssVar(name: string): string {
   if (!colors[name]) colors[name] = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888888'
@@ -93,6 +94,8 @@ function mark() {
 /** 전체가 보이게 — 다만 몇 개 안 될 때 화면을 꽉 채우도록 키우지는 않는다(글자가 지나치게 커진다) */
 function fit() {
   if (!cy) return
+  if (!el.value?.clientWidth) { pendingFit = true; return }
+  pendingFit = false
   cy.resize(); cy.fit(undefined, 28)
   if (cy.zoom() > 1.15) { cy.zoom(1.15); cy.center() }
 }
@@ -119,7 +122,7 @@ onMounted(async () => {
       else emit('nodeClick', d.id)
     })
     ;(el.value as any).__cy = cy      // 점검용 손잡이(브라우저 콘솔·자동 검증에서 배치·요소를 읽는다)
-    ro = new ResizeObserver(() => cy?.resize()); ro.observe(el.value)
+    ro = new ResizeObserver(() => { cy?.resize(); if (pendingFit) fit() }); ro.observe(el.value)
     mo = new MutationObserver(retheme); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     loading.value = false
     draw()
@@ -132,7 +135,7 @@ onMounted(async () => {
 watch(() => props.model, draw)
 watch(() => [props.selectedId, props.highlight], mark)
 watch(() => props.height, () => cy?.resize())
-onActivated(() => cy?.resize())
+onActivated(() => { cy?.resize(); if (pendingFit) fit() })
 onBeforeUnmount(() => { ro?.disconnect(); mo?.disconnect(); cy?.destroy(); cy = null })
 </script>
 

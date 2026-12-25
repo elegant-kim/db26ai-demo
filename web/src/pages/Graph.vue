@@ -2,24 +2,24 @@
 /**
  * ③ Graph = [Property Graph | RDF] (2026-12-17, 옛 「Property Graph」 — 설계 docs/design/09 2 · 6절).
  * 위 나눔은 `?sub=common|pg|rdf`. Property Graph 는 데이터를 고른다(`&data=social|bank|oci`, 2026-12-25) — 예제 세트 둘(pages/graph/pgx)과 OCI 환경.
- * 안쪽 나눔(정의 · 그래프 탐색 · 질문 · SQL/PGQ)은 `&part=define|explore|ask|pgq` — 「질문」 은 OCI 환경에만 있다.
+ * 안쪽 나눔(정의 · 그래프 탐색 · 질문 · SQL/PGQ)은 `&part=define|explore|ask|pgq` — 예제 세트의 「질문」 은 서버의 `ask` 가 참인 세트에만 있다.
  * 옛 주소(`?sub=explore` …)는 라우터가 새 자리로 넘긴다. RDF 의 안쪽 나눔은 `&part=define|triples|infer|sparql`(GraphRdf) — 같은 `part` 를 쓰므로
  * 위 나눔을 바꿀 때 그쪽에서 마지막에 보던 나눔을 주소에 같이 적는다.
  *
  * data=oci — OCI 환경을 그래프로 (2026-11-28 개편).
  * 옛 화면(SH 표 위의 SALES_GRAPH — 그래프 관리·SQL vs SQL/PGQ·관계 탐색·시각화)을 대체한다.
- * 출처(샘플/실제)와 가림은 페이지 공통 — 서브탭이 같은 값을 본다. 기본은 샘플(고객 시연).
+ * 출처는 샘플 환경만(2026-12-25). 생산성 › OCI 환경 모니터링의 [그래프] 로 넘어온 주소만 실제 환경을 (가려서) 열고, 나눔 · 데이터를 바꾸면 샘플로 돌아간다.
  * 서브탭(RDF 와 같은 뼈대, 2026-12-25): 정의(DDL · 샘플 그래프) → 그래프 탐색 → 질문(자연어 → SQL/PGQ) → SQL/PGQ(JOIN vs MATCH).
  * 「현황」·「변경 이력」·「질문(표로)」 은 생산성 › OCI 환경 모니터링으로 옮겼다 — 그래프 기능이 아니라 운영 화면이라서.
  * 그쪽의 [그래프] 버튼은 `?sub=pg&part=explore&source=…&focus=<노드 id>` 로 들어온다 — 처리는 그래프 탐색(GraphExplore)이 한 곳에서 한다.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, EyeOff, Network, Share2 } from 'lucide-vue-next'
+import { BookOpen, Network, Share2 } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
 import Segmented from '@/components/demo/Segmented.vue'
-import Toggle from '@/components/ui/Toggle.vue'
+import Button from '@/components/ui/Button.vue'
 import RecentQueriesPanel from '@/components/demo/RecentQueriesPanel.vue'
 import { useSubTab } from '@/composables/useSubTab'
 import { useGraphStore } from '@/stores/graph'
@@ -28,8 +28,8 @@ import { pgxRecentEndpoint } from '@/lib/pgx'
 import PgxDefine from './graph/pgx/PgxDefine.vue'
 import PgxExplore from './graph/pgx/PgxExplore.vue'
 import PgxCompare from './graph/pgx/PgxCompare.vue'
+import PgxAsk from './graph/pgx/PgxAsk.vue'
 import ErrorBox from '@/components/demo/ErrorBox.vue'
-import type { EnvSource } from '@/lib/graph'
 import EnvAsk from '@/components/demo/EnvAsk.vue'
 import GraphDefine from './graph/GraphDefine.vue'
 import GraphExplore from './graph/GraphExplore.vue'
@@ -64,10 +64,12 @@ watch(() => [route.path, route.query.sub, route.query.part] as const, ([p, k, v]
   if (hit) sub.value = hit.id
 }, { immediate: true })
 function set(v: TabId) {
+  g.toSample()
   sub.value = v
   // 예제 세트에서는 실행 지시(run · q)를 나눔에 따라가지 않게 지운다
   const { run: _r, q: _q, ...rest } = route.query
-  void router.replace({ query: { ...(pgData.value === 'oci' ? route.query : rest), part: v } })
+  // data 를 늘 적는다 — `part=ask` 인데 data 가 없는 주소는 라우터가 OCI 환경으로 넘긴다
+  void router.replace({ query: { ...(pgData.value === 'oci' ? route.query : rest), sub: 'pg', data: pgData.value, part: v } })
 }
 
 // Property Graph 의 데이터 — 예제 세트(서버의 meta) 또는 OCI 환경. 위 나눔이 pg 인 주소만 듣고, 주소에 없으면 기본 예제
@@ -78,13 +80,12 @@ watch(() => [route.path, route.query.sub, route.query.data] as const, ([p, k, v]
   pgData.value = typeof v === 'string' && /^[a-z]+$/.test(v) ? v : DEFAULT_DATA
 }, { immediate: true })
 function setData(v: string) {
+  g.toSample()
   pgData.value = v
   const { run: _r, q: _q, focus: _f, source: _s, view: _v, ...rest } = route.query
-  void router.replace({ query: { ...rest, sub: 'pg', data: v, part: v !== 'oci' && sub.value === 'ask' ? 'explore' : sub.value } })
+  void router.replace({ query: { ...rest, sub: 'pg', data: v, part: v !== 'oci' && sub.value === 'ask' && px.setOf(v)?.ask === false ? 'explore' : sub.value } })
 }
 const isOci = computed(() => pgData.value === 'oci')
-/** 예제 세트의 나눔 — 「질문」 은 없다 */
-const pgxPart = computed(() => (sub.value === 'ask' ? 'explore' : sub.value))
 
 // RDF 의 안쪽 나눔 — Property Graph 와 같은 `part` 를 쓰고 값(정의 · 그래프 탐색)이 겹친다. 위 나눔이 RDF 인 주소만 듣는다
 const rdfPart = ref<RdfPartId>('define')
@@ -98,6 +99,7 @@ function setRdfPart(v: RdfPartId) {
   void router.replace({ query: { ...route.query, part: v } })
 }
 function setKind(v: KindId) {
+  g.toSample()
   kind.value = v
   // 공통의 안쪽 나눔은 GraphCommon 이 스스로 정한다 — 여기서는 part 를 비워 넘긴다
   void router.replace({ query: { ...route.query, sub: v, data: v === 'pg' ? pgData.value : route.query.data, part: v === 'pg' ? sub.value : v === 'rdf' ? rdfPart.value : undefined } })
@@ -119,7 +121,10 @@ const dataOptions = computed(() => [
   ...(px.meta?.sets.filter((s) => !s.hidden) ?? []).map((s) => ({ value: s.id, label: s.id === DEFAULT_DATA ? `기본 예제(${s.label})` : s.label })),
   { value: 'oci', label: 'OCI 환경' },
 ])
-const pgxTabs = TABS.filter((t) => t.id !== 'ask')
+// 「질문」 은 질문이 있는 세트에만. 상태를 아직 못 읽었는데 주소가 「질문」 이면 그대로 연다(그 화면이 오류를 보인다)
+const hasAsk = computed(() => (pgxSet.value ? !!pgxSet.value.ask : sub.value === 'ask'))
+const pgxTabs = computed(() => TABS.filter((t) => t.id !== 'ask' || hasAsk.value))
+const pgxPart = computed(() => (sub.value === 'ask' && !hasAsk.value ? 'explore' : sub.value))
 
 const HEAD = {
   common: { title: 'Graph', subtitle: 'Property Graph · RDF', desc: '그래프 데이터 모델 — 무엇 · 왜 · Oracle 에서의 사용' },
@@ -132,8 +137,8 @@ const head = computed(() => {
   return { title: HEAD.pg.title, subtitle: s ? `SQL/PGQ — 예: ${s.label}` : 'SQL/PGQ', desc: s ? `SQL Property Graph · SQL/PGQ · ${s.desc}` : HEAD.common.desc }
 })
 
-const sourceOptions = computed(() => (g.meta?.sources ?? []).map((s) => ({ value: s.id, label: s.label, disabled: !s.available })))
-const realInfo = computed(() => g.meta?.sources.find((s) => s.id === 'real') ?? null)
+// 주소로 다른 나눔 · 데이터에 바로 들어온 경우까지 — 넘어온 실제 환경은 그래프 탐색에만 남는다
+watch([sub, kind, pgData], () => { if (!(kind.value === 'pg' && isOci.value && sub.value === 'explore')) g.toSample() })
 </script>
 
 <template>
@@ -154,24 +159,17 @@ const realInfo = computed(() => g.meta?.sources.find((s) => s.id === 'real') ?? 
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs" style="color: var(--text-muted);">
         <span>데이터</span>
         <Segmented size="sm" :options="dataOptions" :model-value="pgData" @update:model-value="setData" />
-        <span>{{ isOci ? '실제 사례 — OCI 리소스와 관계' : pgxSet?.desc }}</span>
+        <template v-if="isOci && g.source === 'real'">
+          <span>실제 환경 · OCID · IP 가림</span>
+          <Button variant="secondary" size="sm" @click="g.toSample()">샘플 환경으로</Button>
+        </template>
+        <span v-else-if="isOci">{{ g.sourceInfo ? `${g.sourceInfo.desc} · ${g.sourceInfo.note}` : '' }}</span>
+        <span v-else>{{ pgxSet?.desc }}</span>
       </div>
       <ErrorBox :message="isOci ? '' : px.error"><button type="button" class="underline bg-transparent border-0" @click="px.loadMeta(true)">다시 조회</button></ErrorBox>
 
       <div v-if="ociSeen" v-show="isOci" class="flex flex-col gap-5">
         <Segmented :options="TABS.map((t) => ({ value: t.id, label: t.label }))" :model-value="sub" @update:model-value="(v: string) => set(v as TabId)" />
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" style="color: var(--text-muted);">
-          <span>환경</span>
-          <Segmented v-if="g.meta" size="sm" :options="sourceOptions.filter((o) => !o.disabled)" :model-value="g.source" @update:model-value="(v: string) => g.setSource(v as EnvSource)" />
-          <span v-if="g.sourceInfo">{{ g.sourceInfo.desc }} · {{ g.sourceInfo.note }}</span>
-          <span v-if="realInfo && !realInfo.available" :title="realInfo.note">· 실제 환경: 꺼짐</span>
-          <span class="flex-1"></span>
-          <span class="inline-flex items-center gap-1.5" :title="g.maskLocked ? '설정(ENV_MASK=lock)으로 항상 가립니다' : 'OCID · IP · 이메일을 가립니다'">
-            <EyeOff :size="13" :stroke-width="1.75" />
-            <Toggle :model-value="g.mask" :disabled="g.maskLocked" label="시연 모드(가림)" @update:model-value="(v: boolean) => g.setMask(v)" />
-          </span>
-        </div>
-
         <KeepAlive>
           <GraphDefine v-if="sub === 'define'" />
           <GraphExplore v-else-if="sub === 'explore'" />
@@ -185,6 +183,7 @@ const realInfo = computed(() => g.meta?.sources.find((s) => s.id === 'real') ?? 
       <KeepAlive>
         <PgxDefine v-if="!isOci && pgxPart === 'define'" :key="`${pgData}-define`" :set-id="pgData" />
         <PgxExplore v-else-if="!isOci && pgxPart === 'explore'" :key="`${pgData}-explore`" :set-id="pgData" />
+        <PgxAsk v-else-if="!isOci && pgxPart === 'ask'" :key="`${pgData}-ask`" :set-id="pgData" @define="set('define')" />
         <PgxCompare v-else-if="!isOci" :key="`${pgData}-pgq`" :set-id="pgData" />
       </KeepAlive>
     </div>
