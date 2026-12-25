@@ -719,7 +719,7 @@ class TestVectorSubtabLinks:
                 m = re.search(r"/vector\?sub=([a-z]+)", f.get("path", ""))
                 if m:
                     subs.add(m.group(1))
-        assert subs and subs <= {"env", "load", "search", "internals"}, subs
+        assert subs and subs <= {"env", "load", "search", "eval", "internals"}, subs      # eval = 정확도 측정(2026-12-25)
 
 
 class TestSlides:
@@ -1805,3 +1805,42 @@ class TestNl2sqlEval:
         assert client.post("/api/nl2sql/eval/run", json={"items": [], "profiles": ["X"]}).status_code == 400
         items = [{"question": "q", "sql": "SELECT 1 FROM dual"}] * 50
         assert client.post("/api/nl2sql/eval/run", json={"items": items, "profiles": ["A", "B"], "repeats": 4}).status_code == 400
+
+
+class TestMeasureAndNewScreens:
+    """2026-12-25 의 새 화면(벡터 · 그래프 질문의 정확도 측정 · 합성 데이터 · 컨버지드 질의) — 읽기와 거부만. LLM 호출 · 객체 생성 요청은 넣지 않는다."""
+
+    def test_벡터_측정_meta(self, client):
+        d = client.get("/api/vector/eval/meta").json()
+        assert d["success"] is True and d["limits"]["top_k"] == 10 and d["limits"]["searches"] == 400
+        assert isinstance(d["sample"], list)
+
+    def test_그래프_질문_측정_meta(self, client):
+        d = client.get("/api/pgx/eval/meta", params={"set": "social"}).json()
+        assert d["set"] == "social" and d["limits"]["calls"] == 150 and len(d["sample"]) == 6
+        assert {"profile", "ready"} <= set(d)
+
+    def test_합성_데이터_meta(self, client):
+        d = client.get("/api/nl2sql/synth/meta").json()
+        assert d["success"] is True and d["limits"]["rows"] == {"parent": 20, "child": 50}
+        assert d["default_prompt"] and len(d["ddl"]) >= 2
+
+    def test_컨버지드_질의_상태(self, client):
+        r = client.get("/api/live/spaces/own/converged")
+        if r.status_code == 400:
+            pytest.skip("분석할 수 있는 문서 세트가 없다")
+        d = r.json()
+        assert r.status_code == 200 and {"ready", "reason", "view", "model", "parts"} <= set(d)
+        assert [p["key"] for p in d["parts"]] == ["relational", "json", "graph", "vector", "one"]
+
+    def test_빈_세트는_400(self, client):
+        assert client.post("/api/vector/eval/run", json={"items": [], "modes": ["vector"]}).status_code == 400
+        assert client.post("/api/pgx/eval/run", json={"set": "social", "items": []}).status_code == 400
+
+    def test_범위_밖은_422(self, client):
+        body = {"profile_name": "PYTEST_NO_SUCH", "rows_parent": 999}
+        assert client.post("/api/nl2sql/synth/run", json=body).status_code == 422
+
+    def test_모르는_세트는_400(self, client):
+        assert client.get("/api/pgx/eval/meta", params={"set": "nope"}).status_code == 400
+        assert client.post("/api/pgx/eval/run", json={"set": "nope", "items": []}).status_code == 400

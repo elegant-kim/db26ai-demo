@@ -709,7 +709,7 @@ class TestOciMonitorMove:
         graph_data = {"social", "bank", "oci"}
         graph_parts = {"define", "explore", "ask", "pgq"}
         rdf_parts = {"define", "explore", "triples", "infer", "sparql"}
-        impact = {"impact": {"items", "changes", "gaps", "order", "conflicts"}, "compare": set(), "docs": {"list", "model", "graph"}}
+        impact = {"impact": {"items", "changes", "gaps", "order", "conflicts"}, "compare": set(), "converged": set(), "docs": {"list", "model", "graph"}}
         live_subs = {"agent": {"define": set(), "run": set(), "history": set()}, "docimpact": impact, "docimpact_own": impact}      # 서브탭 → 안쪽 나눔
         parts = {"status", "resources", "history", "ask"}
         for f in FEATURES:
