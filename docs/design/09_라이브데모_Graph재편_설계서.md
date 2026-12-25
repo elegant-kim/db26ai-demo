@@ -73,6 +73,8 @@
 | `tests/test_api_smoke.py` | 기능 지도의 탭 수(7 그대로), 새 API 검사 |
 | 문서 | `CLAUDE.md` 탭 표와 API 목록, `docs/guides/01`, `04`, `docs/design/03`, `04`, `docs/SESSION_HANDOFF.md` |
 
+> **지금 상태(2026-12-25, 이 절의 표는 12-17 의 계획)**: 상단 메뉴는 Graph 가 Duality 앞이다(③ Graph · ④ Duality). Graph 의 위 나눔은 「공통 · Property Graph · RDF」(`?sub=common|pg|rdf`), Property Graph 에 「정의」, RDF 에 「그래프 탐색」(2D)이 더해졌다. 정본은 CLAUDE.md.
+
 ## 3. 「라이브 데모」 메뉴
 
 - 상단의 「라이브 데모」 를 누르면 이 메뉴에만 목록이 펼쳐진다. 항목을 고르면 그 데모로 들어간다. 마지막에 고른 항목은 브라우저가 기억한다.

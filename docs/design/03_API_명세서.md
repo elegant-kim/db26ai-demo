@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **158개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **159개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -106,25 +106,7 @@
 | `DELETE` | `/api/vector/onnx-models/{model_name}` | — | DB에서 ONNX 모델 삭제 | `app/routers/vector.py:794` |
 | `GET` | `/api/vector/onnx-models/{model_name}/detail` | — | ONNX 모델 상세 정보 조회 | `app/routers/vector.py:853` |
 
-## ③ JSON Relational Duality
-
-| Method | 경로 | 요청 | 설명 | 구현 |
-|---|---|---|---|---|
-| `POST` | `/api/duality/compare` | DualityCompareRequest | 관계형 SQL(JOIN)과 Duality View 문서를 각각 조회 — relational_tables · relational_rows · document_count, 한쪽 실패는 relational_error 또는 json_error. | `app/routers/duality.py:105` |
-| `POST` | `/api/duality/create-views` | — | 데모 테이블 DEMO_DV_ORDERS · DEMO_DV_ORDER_ITEMS(없으면 생성 · 시드)와 Duality View 셋을 만든다. 여러 번 불러도 같다. | `app/routers/duality.py:75` |
-| `POST` | `/api/duality/doc` | DualityCrudRequest | Duality View 의 단일 JSON 문서를 조회한다 (ETag 포함). 없으면 404. | `app/routers/duality.py:117` |
-| `POST` | `/api/duality/doc/delete` | DualityCrudRequest | 문서 DELETE(ORDERS_DV 만) — 주문과 명세가 함께 지워진다. 응답 changes. | `app/routers/duality.py:135` |
-| `POST` | `/api/duality/doc/insert` | DualityCrudRequest | 문서 INSERT(ORDERS_DV 만) — 주문과 명세가 함께 생긴다. 응답 changes. | `app/routers/duality.py:129` |
-| `POST` | `/api/duality/doc/update` | DualityCrudRequest | 문서 UPDATE — 응답 changes(테이블에 반영된 차이) · new_etag · document. 옛 ETag 409(ORA-42699), 읽기 전용 수정 400(ORA-40940). | `app/routers/duality.py:123` |
-| `POST` | `/api/duality/docs` | DualityCrudRequest | Duality View 문서 목록 (ID + 요약) 조회 | `app/routers/duality.py:111` |
-| `POST` | `/api/duality/drop-views` | — | Duality View 셋과 데모 테이블 둘을 지운다. CUSTOMERS · PRODUCTS 는 그대로. | `app/routers/duality.py:81` |
-| `POST` | `/api/duality/etag-simulation` | — | ETag 시뮬레이션 — SSE(step · done · error). 세션 A · B 가 같은 문서를 읽고 B 의 옛 ETag UPDATE 가 ORA-42699 로 거부된 뒤 원복. 실행 중이면 409. | `app/routers/duality.py:141` |
-| `GET` | `/api/duality/recent-queries` | — | V$SQL 에서 Duality View 관련 최근 실행 쿼리를 조회한다. | `app/routers/duality.py:156` |
-| `POST` | `/api/duality/reseed` | — | 주문 데이터 초기화 — 데모 테이블 둘만 비우고 SALES 에서 다시 시드한다. 테이블이 없으면 409. | `app/routers/duality.py:87` |
-| `GET` | `/api/duality/structure` | — | 뷰 구조 — tables · links · columns(JSON 키와 컬럼) · json_schema · ddl · sql_executed. 없는 이름 400, 뷰 없음 404. | `app/routers/duality.py:99` |
-| `GET` | `/api/duality/views` | — | 현재 존재하는 Duality View 목록을 조회한다. | `app/routers/duality.py:93` |
-
-## ④ Graph › Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)
+## ③ Graph › Property Graph — OCI 환경 (⑤ OCI 환경 모니터링도 같은 API)
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
@@ -146,18 +128,37 @@
 | `GET` | `/api/env/recent-queries` | — | V$SQL 최근 실행 쿼리 — scope=graph(ENV_GRAPH, 기본) · all(ENV_ 표·그래프 전부, 생산성 › OCI 환경 모니터링). | `app/routers/envgraph.py:185` |
 | `GET` | `/api/env/resources` | — | 리소스 전체 목록 — 태그 4종·누락·점검 규칙 포함. 필터는 화면에서. | `app/routers/envgraph.py:98` |
 
-## ④ Graph › RDF — 기본 예제 · 트리플 · 추론 · SPARQL
+## ③ Graph › RDF — 기본 예제 · 그래프 · 트리플 · 추론 · SPARQL
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `GET` | `/api/rdf/examples` | — | 추론 전후 비교의 예시(infer[]) · SPARQL 예시(sparql[]) · 기본 이름 공간 선언 · 규칙 이름 · 줄 한도 | `app/routers/rdf.py:60` |
-| `POST` | `/api/rdf/infer/compare` | CompareRequest | 추론 전후 비교 — 같은 SPARQL 을 규칙 없이(plain)와 규칙과 함께(inferred) 실행, 더 나온 줄에 new 표시. 실행한 SQL(SEM_MATCH)을 같이 | `app/routers/rdf.py:78` |
+| `GET` | `/api/rdf/graph` | — | 그래프 탐색의 노드와 간선 — rulebase 를 주면(RDFS, OWLPRIME) 추론으로 생긴 간선을 inferred 로 더한다. 간선 500건까지, 실행한 SQL 을 같이. 그래프가 없으면 400 | `app/routers/rdf.py:72` |
+| `POST` | `/api/rdf/infer/compare` | CompareRequest | 추론 전후 비교 — 같은 SPARQL 을 규칙 없이(plain)와 규칙과 함께(inferred) 실행, 더 나온 줄에 new 표시. 실행한 SQL(SEM_MATCH)을 같이 | `app/routers/rdf.py:84` |
 | `GET` | `/api/rdf/meta` | — | RDF 네트워크 · 그래프 · 추론 그래프(RDFS, OWLPRIME)의 상태와 건수, 만드는 문장, DB 의 Java 상태(sparql_ready) | `app/routers/rdf.py:54` |
-| `GET` | `/api/rdf/recent-queries` | — | V$SQL 최근 실행 쿼리 — SEM_MATCH 와 RDF 네트워크를 읽은 문장 10건 | `app/routers/rdf.py:72` |
-| `POST` | `/api/rdf/sample/create` | SetRequest | 기본 예제 만들기 — SSE(event: step, done, error). 네트워크(없으면) → 그래프 → 트리플 → 추론 RDFS → OWLPRIME. 있으면 지우고 다시 | `app/routers/rdf.py:90` |
-| `POST` | `/api/rdf/sample/drop` | SetRequest | 기본 예제 지우기 — 추론 그래프 둘과 그래프. 네트워크는 남긴다 | `app/routers/rdf.py:131` |
-| `POST` | `/api/rdf/sparql` | SparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200건까지, 제한 시간 60초). rulebase 로 추론을 붙이고 translate 면 바뀐 SQL(SPARQL_TO_SQL)도. 고치는 문장은 400 | `app/routers/rdf.py:84` |
+| `GET` | `/api/rdf/recent-queries` | — | V$SQL 최근 실행 쿼리 — SEM_MATCH 와 RDF 네트워크를 읽은 문장 10건 | `app/routers/rdf.py:78` |
+| `POST` | `/api/rdf/sample/create` | SetRequest | 기본 예제 만들기 — SSE(event: step, done, error). 네트워크(없으면) → 그래프 → 트리플 → 추론 RDFS → OWLPRIME. 있으면 지우고 다시 | `app/routers/rdf.py:96` |
+| `POST` | `/api/rdf/sample/drop` | SetRequest | 기본 예제 지우기 — 추론 그래프 둘과 그래프. 네트워크는 남긴다 | `app/routers/rdf.py:137` |
+| `POST` | `/api/rdf/sparql` | SparqlRequest | SPARQL SELECT, ASK 실행(SEM_MATCH, 200건까지, 제한 시간 60초). rulebase 로 추론을 붙이고 translate 면 바뀐 SQL(SPARQL_TO_SQL)도. 고치는 문장은 400 | `app/routers/rdf.py:90` |
 | `GET` | `/api/rdf/triples` | — | 트리플 표(SQL 로 읽는다) — source: asserted(원본) 또는 RDFS, OWLPRIME(그 추론으로 생긴 것). q 찾는 말, pred 술어, vocab 어휘 줄 포함. 응답에 술어별 건수와 실행한 SQL · bind 값 | `app/routers/rdf.py:66` |
+
+## ④ JSON Relational Duality
+
+| Method | 경로 | 요청 | 설명 | 구현 |
+|---|---|---|---|---|
+| `POST` | `/api/duality/compare` | DualityCompareRequest | 관계형 SQL(JOIN)과 Duality View 문서를 각각 조회 — relational_tables · relational_rows · document_count, 한쪽 실패는 relational_error 또는 json_error. | `app/routers/duality.py:105` |
+| `POST` | `/api/duality/create-views` | — | 데모 테이블 DEMO_DV_ORDERS · DEMO_DV_ORDER_ITEMS(없으면 생성 · 시드)와 Duality View 셋을 만든다. 여러 번 불러도 같다. | `app/routers/duality.py:75` |
+| `POST` | `/api/duality/doc` | DualityCrudRequest | Duality View 의 단일 JSON 문서를 조회한다 (ETag 포함). 없으면 404. | `app/routers/duality.py:117` |
+| `POST` | `/api/duality/doc/delete` | DualityCrudRequest | 문서 DELETE(ORDERS_DV 만) — 주문과 명세가 함께 지워진다. 응답 changes. | `app/routers/duality.py:135` |
+| `POST` | `/api/duality/doc/insert` | DualityCrudRequest | 문서 INSERT(ORDERS_DV 만) — 주문과 명세가 함께 생긴다. 응답 changes. | `app/routers/duality.py:129` |
+| `POST` | `/api/duality/doc/update` | DualityCrudRequest | 문서 UPDATE — 응답 changes(테이블에 반영된 차이) · new_etag · document. 옛 ETag 409(ORA-42699), 읽기 전용 수정 400(ORA-40940). | `app/routers/duality.py:123` |
+| `POST` | `/api/duality/docs` | DualityCrudRequest | Duality View 문서 목록 (ID + 요약) 조회 | `app/routers/duality.py:111` |
+| `POST` | `/api/duality/drop-views` | — | Duality View 셋과 데모 테이블 둘을 지운다. CUSTOMERS · PRODUCTS 는 그대로. | `app/routers/duality.py:81` |
+| `POST` | `/api/duality/etag-simulation` | — | ETag 시뮬레이션 — SSE(step · done · error). 세션 A · B 가 같은 문서를 읽고 B 의 옛 ETag UPDATE 가 ORA-42699 로 거부된 뒤 원복. 실행 중이면 409. | `app/routers/duality.py:141` |
+| `GET` | `/api/duality/recent-queries` | — | V$SQL 에서 Duality View 관련 최근 실행 쿼리를 조회한다. | `app/routers/duality.py:156` |
+| `POST` | `/api/duality/reseed` | — | 주문 데이터 초기화 — 데모 테이블 둘만 비우고 SALES 에서 다시 시드한다. 테이블이 없으면 409. | `app/routers/duality.py:87` |
+| `GET` | `/api/duality/structure` | — | 뷰 구조 — tables · links · columns(JSON 키와 컬럼) · json_schema · ddl · sql_executed. 없는 이름 400, 뷰 없음 404. | `app/routers/duality.py:99` |
+| `GET` | `/api/duality/views` | — | 현재 존재하는 Duality View 목록을 조회한다. | `app/routers/duality.py:93` |
 
 ## ⑤ 개발생산성 향상
 
