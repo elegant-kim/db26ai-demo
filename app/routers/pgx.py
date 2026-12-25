@@ -10,7 +10,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app import pgx, pgx_eval, pgxask, sse
+from app import pgx, pgxask, sse
 from app.database import get_pool
 from app.redact import redact
 
@@ -51,14 +51,6 @@ class PgxAskRequest(BaseModel):
     set: str = "social"
     question: str = ""
     use_hint: bool = True
-    test: bool = False
-
-
-class PgxEvalRequest(BaseModel):
-    set: str = "social"
-    items: list[dict] = []
-    hints: str = "both"          # off · on · both — 안내문 없이 · 함께 · 둘 다
-    repeats: int = 1
     test: bool = False
 
 
@@ -181,41 +173,3 @@ async def pgx_ask_setup(req: PgxAskSetupRequest):
 async def pgx_ask(req: PgxAskRequest):
     """자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 AI_QUERY_LOG(source=PGX)"""
     return await _run(pgxask.ask, req.set, req.question, req.use_hint, req.test)
-
-
-@router.get("/eval/meta")
-async def pgx_eval_meta(set: str = "social", test: bool = False):
-    """정확도 측정의 한도와 표본 세트 — {set, limits{questions, repeats, calls, rows}, sample[{key, question, sql, expect}], profile, ready}. 질문이 없는 세트는 400"""
-    return await _run(pgx_eval.meta, set, test)
-
-
-@router.post("/eval/run")
-async def pgx_eval_run(req: PgxEvalRequest):
-    """질문의 정확도 측정 — SSE(start · step · done · error). 안내문 설정(plain · hint)마다 반복. 한 번에 하나(409), 화면이 끊기면 새 호출을 하지 않는다"""
-    try:
-        gs = pgxask.ask_set(req.set)
-    except pgx.PgxError as e:
-        return _fail(400, str(e))
-    why = pgx_eval.check_request(req.items, req.hints, req.repeats)
-    if why:
-        return _fail(400, why)
-    pool = await get_pool()
-    if pool is None:
-        return _fail(503, "DB 연결 없음")
-    if pgx_eval.EVAL_LOCK.locked():
-        return _fail(409, pgx_eval.BUSY_MESSAGE)
-    try:
-        name = pgxask.profile_name(gs, req.test)
-        if await pgxask._existing(pool, name) is None:
-            return _fail(400, f"질문용 프로필이 없습니다 — 먼저 생성하세요: {name}")
-    except Exception as e:
-        logger.warning("pgx eval 준비 실패: %s", (redact(str(e)).splitlines() or ["?"])[0])
-        return _fail(500, str(e))
-
-    async def run(emit):
-        if pgx_eval.EVAL_LOCK.locked():
-            raise RuntimeError(pgx_eval.BUSY_MESSAGE)
-        async with pgx_eval.EVAL_LOCK:
-            return await pgx_eval.run(pool, gs.id, req.items, req.hints, req.repeats, emit, req.test)
-
-    return sse.stream(run, label=f"pgx-eval:{gs.id}")
