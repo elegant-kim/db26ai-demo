@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * ④ Graph › RDF (2026-12-17, 설계 docs/design/09 6절) — 안쪽 나눔 `&part=define|triples|infer|sparql`, 데이터 `&set=sample|<문서 세트>`.
- * 데이터는 둘 이상이고 나눔은 같다(2026-12-24): 기본 예제(지어낸 규범 문서 다섯 건 — `rdf/Rdf*.vue`)와 라이브 데모의 문서 온톨로지(`rdf/Doc*.vue`,
- * 그래프가 있는 문서 세트마다 하나 — 목록과 이름은 LIVE_DEMO). 2D 그래프는 뒤 단계.
+ * ③ Graph › RDF (2026-12-17, 설계 docs/design/09 6절) — 안쪽 나눔 `&part=define|explore|triples|infer|sparql`, 데이터 `&set=sample|<문서 세트>`.
+ * 그래프 탐색(`explore`)은 기본 예제에만 있다. 나머지 나눔은 두 데이터가 같다(2026-12-24): 기본 예제(지어낸 규범 문서 다섯 건 — `rdf/Rdf*.vue`)와 라이브 데모의 문서 온톨로지(`rdf/Doc*.vue`,
+ * 그래프가 있는 문서 세트마다 하나 — 목록과 이름은 LIVE_DEMO).
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -23,11 +23,12 @@ import DocInfer from './rdf/DocInfer.vue'
 import DocSparql from './rdf/DocSparql.vue'
 import DocTriples from './rdf/DocTriples.vue'
 import RdfDefine from './rdf/RdfDefine.vue'
+import RdfExplore from './rdf/RdfExplore.vue'
 import RdfTriples from './rdf/RdfTriples.vue'
 import RdfInfer from './rdf/RdfInfer.vue'
 import RdfSparql from './rdf/RdfSparql.vue'
 
-defineProps<{ part: RdfPartId }>()
+const props = defineProps<{ part: RdfPartId }>()
 const emit = defineEmits<{ (e: 'update:part', v: RdfPartId): void }>()
 const r = useRdfStore()
 const live = useLiveStore()
@@ -43,7 +44,16 @@ const demos = computed(() => live.demos.filter((d) => d.kind === 'docimpact' && 
 const sets = computed(() => [{ value: SAMPLE, label: '기본 예제' }, ...demos.value.map((d) => ({ value: d.space!, label: `문서 온톨로지 — ${d.label}` }))])
 const waiting = computed(() => wanted.value !== SAMPLE && !live.loaded)                        // 목록을 읽기 전 — 기본 예제를 잠깐 보였다가 바꾸지 않는다
 const demo = computed(() => demos.value.find((d) => d.space === wanted.value) ?? null)
-function choose(v: string) { wanted.value = v; void router.replace({ query: { ...route.query, set: v } }) }
+function choose(v: string) {
+  wanted.value = v
+  void router.replace({ query: { ...route.query, set: v, part: v !== SAMPLE && props.part === 'explore' ? 'define' : route.query.part } })
+}
+const parts = computed(() => RDF_PARTS.filter((t) => !demo.value || t.id !== 'explore').map((t) => ({ value: t.id, label: t.label })))
+// 문서 온톨로지 세트를 주소로 `part=explore` 와 함께 열면 「정의」 로
+watch(() => [demo.value, props.part, route.path, route.query.sub] as const, ([d, p, path, sub]) => {
+  // 세트도 같이 적는다 — 고르기(choose)의 주소 바꾸기와 겹쳐도 세트가 사라지지 않게
+  if (d && p === 'explore' && path === '/graph' && sub === 'rdf') void router.replace({ query: { ...route.query, set: d.space, part: 'define' } })
+}, { immediate: true })
 
 const doc = computed(() => (demo.value ? useDocImpact(demo.value.space!) : null))
 watch(doc, (d) => { if (d && !d.graph) void d.loadGraph() }, { immediate: true })
@@ -53,7 +63,7 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
 
 <template>
   <div class="flex flex-col gap-5">
-    <Segmented :options="RDF_PARTS.map((t) => ({ value: t.id, label: t.label }))" :model-value="part" @update:model-value="(v: string) => emit('update:part', v as RdfPartId)" />
+    <Segmented :options="parts" :model-value="part" @update:model-value="(v: string) => emit('update:part', v as RdfPartId)" />
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" style="color: var(--text-muted);">
       <span>데이터</span>
       <Segmented size="sm" :options="sets" :model-value="demo ? wanted : SAMPLE" @update:model-value="choose" />
@@ -83,7 +93,7 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
     <template v-else-if="demo && doc">
       <ErrorBox v-if="doc.graphError && !state" :message="doc.graphError"><Button size="sm" variant="ghost" @click="doc.loadGraph()">다시 조회</Button></ErrorBox>
       <LoadingBlock v-else-if="!state" compact label="RDF 그래프 조회 중" />
-      <DocDefine v-else-if="part === 'define'" :key="wanted" :store="doc" :state="state" />
+      <DocDefine v-else-if="part === 'define' || part === 'explore'" :key="wanted" :store="doc" :state="state" />
       <EmptyState v-else-if="!state.ready" :icon="Share2" title="RDF 그래프 동기화 필요"><Button size="sm" @click="emit('update:part', 'define')">정의</Button></EmptyState>
       <KeepAlive v-else>
         <DocTriples v-if="part === 'triples'" :key="`t:${wanted}`" :space="wanted" :state="state" />
@@ -101,7 +111,8 @@ const loaded = computed(() => (state.value?.graphs ?? []).reduce((n, g) => n + (
         <Button size="sm" @click="emit('update:part', 'define')">정의</Button>
       </EmptyState>
       <KeepAlive v-else>
-        <RdfTriples v-if="part === 'triples'" />
+        <RdfExplore v-if="part === 'explore'" />
+        <RdfTriples v-else-if="part === 'triples'" />
         <RdfInfer v-else-if="part === 'infer'" />
         <RdfSparql v-else />
       </KeepAlive>

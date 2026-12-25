@@ -157,7 +157,7 @@ async def run_select_ai(pool, prompt: str, action: str, profile_name: str, conve
 
     conversation_id 가 있으면 GENERATE 오버로드 1 의 `params` 로 넘긴다(세션 상태 없음, 풀 커넥션 무관).
     반환: result · elapsed_ms · log_id · conversation_id · model · profile_name, 실패 시 error(+ 같은 메타).
-    log_question: 이력에 남길 질문(프롬프트에 안내문을 덧붙여 보낼 때 — ④ 질문 탭. 없으면 prompt 그대로).
+    log_question: 이력에 남길 질문(프롬프트에 안내문을 덧붙여 보낼 때 — ③ 질문 탭. 없으면 prompt 그대로).
     """
     profile = await resolve_profile(pool, profile_name)
     model = await profile_model(pool, profile)
@@ -199,7 +199,7 @@ async def list_profiles(pool) -> list:
     2026-11-28: DBA_CLOUD_AI_PROFILES 를 owner 없이 읽어 같은 DB 의 다른 스키마(PAF 실습 SAILAB_*) 프로필까지 셀렉트에 떴다 —
     고르면 그 프로필이 이 스키마에 없어 실패한다. 앱 스키마가 프로필의 주인이므로 USER_ 뷰만 본다.
     앱 chat 전용 프로필(settings.OCI_CHAT_PROFILE — object_list 없음, RAG·AWR 용)은 NL2SQL 에 쓰면 안 되니 뺀다.
-    ④ 질문 탭 전용 프로필(ENV_*, app/envask.py)도 뺀다 — 실제 OCI 환경 표를 읽는데 NL2SQL 탭은 결과를 가리지 않는다(2026-11-30).
+    ③ 질문 탭 전용 프로필(ENV_*, app/envask.py)도 뺀다 — 실제 OCI 환경 표를 읽는데 NL2SQL 탭은 결과를 가리지 않는다(2026-11-30).
     """
     from app.config import settings
     async with pool.acquire() as conn:

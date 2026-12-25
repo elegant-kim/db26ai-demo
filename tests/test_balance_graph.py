@@ -1,4 +1,4 @@
-"""메뉴 균형 맞추기 — ④ Graph · ⑤ OCI 환경 모니터링. DB · 서버 없이 돈다."""
+"""메뉴 균형 맞추기 — ③ Graph · ⑤ OCI 환경 모니터링. DB · 서버 없이 돈다."""
 import pytest
 
 from app import envask as ea

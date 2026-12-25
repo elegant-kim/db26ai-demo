@@ -1,5 +1,5 @@
 /**
- * ④ Graph › RDF (2026-12-17). API 는 /api/rdf/{…}, 정본은 app/rdf.py.
+ * ③ Graph › RDF (2026-12-17). API 는 /api/rdf/{…}, 정본은 app/rdf.py.
  * 값 하나(Term) = 이름(IRI) · 글(literal) · 빈 노드 — 화면은 `short`(`:intB_c12` · `rdfs:label`)로 보이고 원래 값은 title 로.
  */
 import { api } from './api'
@@ -28,6 +28,17 @@ export interface RdfExamples { infer: RdfInferExample[]; sparql: RdfSparqlExampl
 export interface RdfSparqlResult extends RdfMatch { rulebase: RdfRulebase; sparql: string; translated_sql?: string; translate_error?: string }
 
 export const getRdfMeta = () => api.get<RdfMeta & { success: boolean }>('/api/rdf/meta').then((r) => r.data)
+export interface RdfGraphNode {
+  id: string; short: string; label: string; kind: 'class' | 'property' | 'resource'; types: string[]
+  literals: { p: string; v: string; lang: string | null; inferred: boolean }[]
+}
+export interface RdfGraphEdge { s: string; p: string; o: string; p_short: string; inferred: boolean; rulebase: RdfRulebase }
+export interface RdfGraph {
+  set: string; rulebase: RdfRulebase; nodes: RdfGraphNode[]; edges: RdfGraphEdge[]; truncated: boolean; edge_limit: number
+  counts: { asserted: number; inferred: number }; sql: string; binds: Record<string, string>; elapsed_ms: number
+}
+
+export const getRdfGraph = (rulebase: RdfRulebase) => api.get<RdfGraph>('/api/rdf/graph', { params: { rulebase } }).then((r) => r.data)
 export const getRdfExamples = () => api.get<RdfExamples>('/api/rdf/examples').then((r) => r.data)
 export const getRdfTriples = (params: { source: RdfSource; q?: string; pred?: string; vocab?: boolean; page?: number; size?: number }) =>
   api.get<RdfTriples>('/api/rdf/triples', { params }).then((r) => r.data)
@@ -38,6 +49,7 @@ export const dropRdfSample = () => api.post<{ success: boolean; dropped: string[
 
 export const RDF_PARTS = [
   { id: 'define', label: '정의' },
+  { id: 'explore', label: '그래프 탐색' },       // 기본 예제에서만 — 문서 온톨로지 세트에서는 GraphRdf 가 감춘다
   { id: 'triples', label: '트리플' },
   { id: 'infer', label: '추론' },
   { id: 'sparql', label: 'SPARQL' },

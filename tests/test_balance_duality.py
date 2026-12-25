@@ -1,4 +1,4 @@
-"""③ Duality 의 순수 함수 — DB · 서버 없이(2026-12-25)."""
+"""④ Duality 의 순수 함수 — DB · 서버 없이(2026-12-25)."""
 import pytest
 
 from app import duality

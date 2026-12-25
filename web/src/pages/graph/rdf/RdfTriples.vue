@@ -4,6 +4,7 @@
  * 이 표는 SPARQL 이 아니라 SQL 로 읽는다 — 네트워크의 뷰를 값 표와 세 번 조인(실행한 SQL 을 아래에 보인다).
  */
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Rows3, Search } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -56,6 +57,15 @@ async function load() {
   } finally { if (my === seq) loading.value = false }
 }
 onMounted(load)
+// 그래프 탐색의 「트리플에서 보기」 — `?part=triples&q=<이름>`. 한 번 받고 주소에서 지운다(KeepAlive 라 다시 들어올 때 덮지 않게).
+// 아래의 감시들보다 먼저 둔다: 처음 뜰 때는 검색어를 담은 채 onMounted 가 한 번만 읽는다
+const route = useRoute()
+const router = useRouter()
+watch(() => [route.path, route.query.sub, route.query.part, route.query.q] as const, ([path, sub, part, text]) => {
+  if (path !== '/graph' || sub !== 'rdf' || part !== 'triples' || typeof text !== 'string' || !text) return
+  source.value = 'asserted'; pred.value = ''; page.value = 1; q.value = text
+  void router.replace({ query: { ...route.query, q: undefined } })
+}, { immediate: true })
 watch([source, vocab], () => { pred.value = ''; page.value = 1; void load() })
 watch(pred, () => { page.value = 1; void load() })
 watch(page, load)

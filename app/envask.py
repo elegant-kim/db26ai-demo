@@ -1,5 +1,5 @@
 """
-④ Property Graph · 질문 — OCI 환경을 자연어로 묻는다 (2026-11-30, 요청서 화면 5).
+③ Property Graph · 질문 — OCI 환경을 자연어로 묻는다 (2026-11-30, 요청서 화면 5).
 
 Select AI 프로필을 출처 × 방식마다 하나씩 둔다. 이름이 `ENV_` 로 시작한다 — NL2SQL 탭 셀렉트에서는 뺀다(그쪽은 결과를 가리지 않는다).
   ENV_SAMPLE_PGQ · ENV_REAL_PGQ — object_list = 그래프 ENV_GRAPH 하나 → Select AI 가 **SQL/PGQ** 를 만든다

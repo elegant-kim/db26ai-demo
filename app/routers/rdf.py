@@ -1,4 +1,4 @@
-"""④ Graph › RDF — `/api/rdf/*` (2026-12-17). 정본 `app/rdf.py`.
+"""③ Graph › RDF — `/api/rdf/*` (2026-12-17). 정본 `app/rdf.py`.
 
 기본 예제 만들기는 수십 초(네트워크가 없으면 20초쯤 더) — SSE 로 단계마다 알린다. 나머지는 JSON.
 """
@@ -66,6 +66,12 @@ async def rdf_examples():
 async def rdf_triples(set: str = "sample", source: str = "asserted", q: str = "", pred: str = "", vocab: bool = False, page: int = 1, size: int = 50):
     """트리플 표(SQL 로 읽는다) — source: asserted(원본) 또는 RDFS, OWLPRIME(그 추론으로 생긴 것). q 찾는 말, pred 술어, vocab 어휘 줄 포함. 응답에 술어별 건수와 실행한 SQL · bind 값"""
     return await _run(rdf.triples, set, source, q, pred, vocab, page, size)
+
+
+@router.get("/graph")
+async def rdf_graph(set: str = "sample", rulebase: str = ""):
+    """그래프 탐색의 노드와 간선 — rulebase 를 주면(RDFS, OWLPRIME) 추론으로 생긴 간선을 inferred 로 더한다. 간선 500건까지, 실행한 SQL 을 같이. 그래프가 없으면 400"""
+    return await _run(rdf.graph, set, rulebase)
 
 
 @router.get("/recent-queries")

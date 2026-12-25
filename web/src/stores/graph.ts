@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { errorMessage } from '@/lib/api'
 import { createEnvSource } from '@/lib/envSource'
 import {
-  comparePgq, createSampleGraph, dropSampleGraph, expandNode, getGraphDef, getGraphFull, getGraphSeed, getPgqQueries, impactOf,
+  comparePgq, createSampleGraph, dropSampleGraph, expandNode, getEnvOverview, getGraphDef, getGraphFull, getGraphSeed, getPgqQueries, impactOf,
   type ActionResult, type EnvEdge, type EnvNeighbor, type EnvNode, type PgqCompare, type PgqGraphDef, type PgqQueryDef,
   type PgqCustom,
 } from '@/lib/graph'
@@ -39,7 +39,7 @@ export const useGraphStore = defineStore('graph', () => {
     epoch++; pgqInflight = null; busy.value = ''
     nodes.value = {}; edges.value = []; selectedId.value = null; center.value = null; neighbors.value = []; impact.value = null
     queryLog.value = []; seeded.value = false; fullLoaded.value = false; anchorId.value = null
-    compareResults.value = {}; graphDef.value = null; manageResult.value = null
+    compareResults.value = {}; graphDef.value = null; manageResult.value = null; stats.value = null; statsError.value = null
     customResult.value = null; customError.value = null
   }
 
@@ -170,6 +170,21 @@ export const useGraphStore = defineStore('graph', () => {
       .finally(() => { if (my === epoch) pgqInflight = null })
     return pgqInflight
   }
+  // 정의 — 노드 · 간선 건수(테이블 기준). 간선 = 리소스 사이 관계 + 프로젝트 소속
+  const stats = ref<{ nodes: number; resources: number; projects: number; edges: number; relations: number; memberships: number } | null>(null)
+  const statsError = ref<string | null>(null)
+  async function loadStats() {
+    await init()
+    const my = epoch
+    statsError.value = null
+    try {
+      const r = await getEnvOverview(source.value, mask.value)
+      if (my !== epoch) return
+      const resources = r.totals.resources, projects = r.projects.length, relations = r.relations.total
+      const memberships = r.projects.reduce((n, p) => n + p.resources, 0)
+      stats.value = { nodes: resources + projects, resources, projects, edges: relations + memberships, relations, memberships }
+    } catch (e) { if (my === epoch) statsError.value = errorMessage(e) }
+  }
   async function compare(index = compareIndex.value) {
     const my = epoch
     busy.value = 'compare'
@@ -212,7 +227,7 @@ export const useGraphStore = defineStore('graph', () => {
     meta, source, sourceInfo, mask, maskLocked, lastError, busy, init, setSource, setMask, projectKeys,
     nodes, nodeList, edges, selectedId, center, neighbors, impact, queryLog, lastQuery, seeded, fullLoaded, anchorId, includeSystem, includeCompartment,
     seed, expand, showImpact, clearImpact, full,
-    compareQueries, compareIndex, compareResults, currentCompare, graphDef, manageResult, loadPgq, compare, manageGraph,
+    compareQueries, compareIndex, compareResults, currentCompare, graphDef, manageResult, loadPgq, stats, statsError, loadStats, compare, manageGraph,
     customSql, customResult, customError, useExample, compareCustom,
   }
 })

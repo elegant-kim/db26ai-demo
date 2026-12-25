@@ -1,5 +1,5 @@
 /**
- * ④ Property Graph — OCI 환경을 그래프로 (2026-11-28, 옛 SALES_GRAPH 화면 대체). API 는 /api/env/{...}, 정본은 app/envgraph.py.
+ * ③ Property Graph — OCI 환경을 그래프로 (2026-11-28, 옛 SALES_GRAPH 화면 대체). API 는 /api/env/{...}, 정본은 app/envgraph.py.
  * 노드 id 는 서버가 주는 해시(리소스) 또는 `p:<프로젝트 키>` — OCID 를 가려도 펼치기가 된다.
  */
 import { api } from './api'
@@ -80,6 +80,40 @@ export interface PgqCompare {
 }
 export interface PgqCustom { sql: string; pgq: string }
 export interface PgqGraphDef { exists: boolean; reason: string | null; writable: boolean; ddl: string; note: string | null }
+/** 그래프 정의(DDL)의 테이블 한 줄 — DDL 글에 적힌 것만 읽는다 */
+export interface DdlTable { table: string; alias: string | null; role: 'vertex' | 'edge'; key: string; label: string; source: string | null; destination: string | null }
+export function ddlTables(ddl: string): DdlTable[] {
+  const out: DdlTable[] = []
+  for (const [role, head] of [['vertex', /VERTEX\s+TABLES\s*\(/i], ['edge', /EDGE\s+TABLES\s*\(/i]] as const) {
+    const m = head.exec(ddl)
+    if (!m) continue
+    // 괄호 깊이를 세어 바깥 쉼표에서만 자른다
+    let depth = 0, item = ''
+    const items: string[] = []
+    for (const ch of ddl.slice(m.index + m[0].length)) {
+      if (ch === '(') depth++
+      if (ch === ')' && --depth < 0) break
+      if (ch === ',' && depth === 0) { items.push(item); item = '' } else item += ch
+    }
+    items.push(item)
+    for (const raw of items) {
+      const t = /^\s*([\w.$#]+)(?:\s+AS\s+(\w+))?/i.exec(raw)
+      if (!t) continue
+      const ref = (side: string) => {
+        const r = new RegExp(`${side}\\s+KEY\\s*\\(([^)]*)\\)\\s*REFERENCES\\s+(\\w+)`, 'i').exec(raw)
+        return r ? `${r[2]} (${r[1].trim()})` : null
+      }
+      out.push({
+        table: t[1], alias: t[2] ?? null, role,
+        key: /(?<!\bSOURCE\s)(?<!\bDESTINATION\s)\bKEY\s*\(([^)]*)\)/i.exec(raw)?.[1].trim() ?? '—',
+        label: /\bLABEL\s+(\w+)/i.exec(raw)?.[1] ?? '—',
+        source: ref('SOURCE'), destination: ref('DESTINATION'),
+      })
+    }
+  }
+  return out
+}
+
 export interface ActionResult { success: boolean; message?: string; error?: string; sql_executed?: string }
 
 const q = (source: EnvSource, mask: boolean | null, extra: Record<string, unknown> = {}) => ({ params: { source, ...(mask === null ? {} : { mask }), ...extra } })

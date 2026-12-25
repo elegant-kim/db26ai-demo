@@ -1,5 +1,5 @@
 """
-④ Property Graph — OCI 환경을 그래프로 (2026-11-28, 옛 SH 기반 SALES_GRAPH 화면을 대체).
+③ Property Graph — OCI 환경을 그래프로 (2026-11-28, 옛 SH 기반 SALES_GRAPH 화면을 대체).
 
 데이터는 표 6개(ENV_RUN·ENV_PROJECT·ENV_RESOURCE·ENV_RELATION·ENV_CHANGE·ENV_FINDING)와 그래프 ENV_GRAPH 다.
 계약의 정본은 oci-ksh-infra 의 `sql/07a_ocienv_schema.sql` — 이 앱은 **읽기만** 한다.

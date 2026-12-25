@@ -587,7 +587,7 @@ class TestProfileWizard:
 
 
 class TestEnvGraph:
-    """④ Property Graph(OCI 환경) — 가림·출처·태그 해석. DB 없이 돈다."""
+    """③ Property Graph(OCI 환경) — 가림·출처·태그 해석. DB 없이 돈다."""
 
     def test_OCID_는_고유부만_가린다(self):
         from app.envgraph import mask_ocid
@@ -650,7 +650,7 @@ class TestEnvGraph:
 
 
 class TestEnvAsk:
-    """④ 질문(app/envask.py) — Select AI 가 만든 문장을 실행하기 전 거름망, 예시 질문의 조사, 변경 항목 가림. DB 없이 돈다."""
+    """③ 질문(app/envask.py) — Select AI 가 만든 문장을 실행하기 전 거름망, 예시 질문의 조사, 변경 항목 가림. DB 없이 돈다."""
 
     def test_실행해도_되는_문장만_통과한다(self):
         from app.envask import check_sql
@@ -703,9 +703,10 @@ class TestOciMonitorMove:
 
         from app.feature_registry import FEATURES
         # 2026-12-17: /graph 는 [Property Graph | RDF] 가 서브탭이고 옛 서브탭은 그 안쪽 나눔(part)이다. 라이브 데모는 데모마다 서브탭이 다르다
-        subs = {"/graph": {"pg", "rdf"}, "/productivity": {"lockfree", "priority", "oci"}}
-        graph_parts = {"explore", "ask", "pgq"}
-        rdf_parts = {"define", "triples", "infer", "sparql"}
+        subs = {"/graph": {"common", "pg", "rdf"}, "/productivity": {"lockfree", "priority", "oci"}}
+        common_parts = {"why", "models", "oracle", "tour"}           # 2026-12-25 「공통」
+        graph_parts = {"define", "explore", "ask", "pgq"}
+        rdf_parts = {"define", "explore", "triples", "infer", "sparql"}
         impact = {"impact": {"items", "changes", "gaps", "order", "conflicts"}, "compare": set(), "docs": {"list", "model", "graph"}}
         live_subs = {"agent": {"define": set(), "run": set(), "history": set()}, "docimpact": impact, "docimpact_own": impact}      # 서브탭 → 안쪽 나눔
         parts = {"status", "resources", "history", "ask"}
@@ -714,6 +715,8 @@ class TestOciMonitorMove:
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             if url.path in subs and "sub" in q:
                 assert q["sub"] in subs[url.path], f"{f['name']} → {f['path']}: 없는 서브탭"
+            if url.path == "/graph" and q.get("sub") == "common":
+                assert q.get("part") in common_parts, f"{f['name']} → {f['path']}: 공통에 없는 안쪽 나눔"
             if url.path == "/graph" and q.get("sub") == "pg" and "part" in q:
                 assert q["part"] in graph_parts, f"{f['name']} → {f['path']}: 없는 안쪽 나눔"
             if url.path == "/graph" and q.get("sub") == "rdf":
@@ -759,7 +762,7 @@ class TestLiveDemoList:
 
 
 class TestRdfModule:
-    """④ Graph › RDF — DB 없이 볼 수 있는 것(app/rdf.py): 문장 거르기 · 이름 줄이기 · SEM_MATCH 조립 · 표본의 모양."""
+    """③ Graph › RDF — DB 없이 볼 수 있는 것(app/rdf.py): 문장 거르기 · 이름 줄이기 · SEM_MATCH 조립 · 표본의 모양."""
 
     def test_SELECT_와_ASK_만_받는다(self):
         from app import rdf

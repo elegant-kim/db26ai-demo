@@ -2,9 +2,9 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { postSse } from '@/composables/useSse'
 import { errorMessage } from '@/lib/api'
-import { dropRdfSample, getRdfExamples, getRdfMeta, type RdfExamples, type RdfMeta, type RdfStep } from '@/lib/rdf'
+import { dropRdfSample, getRdfExamples, getRdfGraph, getRdfMeta, type RdfExamples, type RdfGraph, type RdfMeta, type RdfRulebase, type RdfStep } from '@/lib/rdf'
 
-/** ④ Graph › RDF — 그래프의 상태(네트워크 · 그래프 · 추론)와 예시. 안쪽 화면 넷이 같이 본다. */
+/** ③ Graph › RDF — 그래프의 상태(네트워크 · 그래프 · 추론)와 예시. 안쪽 화면 넷이 같이 본다. */
 export const useRdfStore = defineStore('rdf', () => {
   const meta = ref<RdfMeta | null>(null)
   const examples = ref<RdfExamples | null>(null)
@@ -25,6 +25,27 @@ export const useRdfStore = defineStore('rdf', () => {
       .catch((e) => { error.value = errorMessage(e, 'RDF 그래프 상태 조회 실패') })
       .finally(() => { if (busy.value === 'load') busy.value = ''; inflight = null })
     return inflight
+  }
+
+  // 그래프 탐색 — 고른 규칙(''=원본)의 노드 · 간선
+  const graph = ref<RdfGraph | null>(null)
+  const graphRulebase = ref<RdfRulebase>('')
+  const graphLoading = ref(false)
+  const graphError = ref('')
+  let graphSeq = 0
+
+  async function loadGraph(rulebase: RdfRulebase = graphRulebase.value) {
+    const my = ++graphSeq
+    graphRulebase.value = rulebase
+    graphLoading.value = true
+    try {
+      const g = await getRdfGraph(rulebase)
+      if (my !== graphSeq) return
+      graph.value = g; graphError.value = ''
+    } catch (e) {
+      if (my !== graphSeq) return
+      graph.value = null; graphError.value = errorMessage(e, 'RDF 그래프 조회 실패')
+    } finally { if (my === graphSeq) graphLoading.value = false }
   }
 
   async function create() {
@@ -54,5 +75,5 @@ export const useRdfStore = defineStore('rdf', () => {
     rev.value++
   }
 
-  return { meta, examples, error, busy, steps, createError, message, rev, load, create, drop }
+  return { meta, examples, error, busy, steps, createError, message, rev, graph, graphRulebase, graphLoading, graphError, load, loadGraph, create, drop }
 })

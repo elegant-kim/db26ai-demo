@@ -1,4 +1,4 @@
-"""④ Graph › RDF — RDF 네트워크 · 표본 그래프 · 트리플 읽기 · 추론 전후 비교 · SPARQL (2026-12-17, 설계 `docs/design/09` 5 · 6절).
+"""③ Graph › RDF — RDF 네트워크 · 표본 그래프 · 트리플 읽기 · 추론 전후 비교 · SPARQL (2026-12-17, 설계 `docs/design/09` 5 · 6절).
 
 RDF 접근은 이 모듈 한 곳에 모은다(⑦ 문서 영향분석도 여기를 쓴다).
   · 네트워크 하나(`NET`, 앱 스키마 소유) 안에 **그래프 묶음**(`GraphSet`)마다 원본 그래프 1 + 추론 그래프 2(RDFS · OWLPRIME).
@@ -34,6 +34,7 @@ RULEBASES = ("RDFS", "OWLPRIME")
 ROW_LIMIT = 200
 SPARQL_TIMEOUT_MS = 60_000             # 화면에서 적은 SPARQL 의 실행 제한 시간
 SPARQL_MAX = 4000
+GRAPH_EDGE_LIMIT = 500                 # 그래프 탐색이 한 번에 그리는 간선 수
 
 
 class RdfError(Exception):
@@ -146,6 +147,14 @@ def short(value: str | None) -> str:
         if value.startswith(ns):
             return pre + value[len(ns):]
     return value
+
+
+def expand(text: str) -> str:
+    """화면에 보이는 짧은 이름(`:intB_c12`, `rdfs:label`)을 온 IRI 로 — 트리플 표의 검색어. 그 밖의 글은 그대로."""
+    for pre, ns in PREFIXES:
+        if text.startswith(pre) and re.fullmatch(r"[\w.-]+", text[len(pre):]):
+            return ns + text[len(pre):]
+    return text
 
 
 def sql_literal(text: str) -> str:
@@ -369,6 +378,16 @@ async def drop_set(set_key: str) -> dict:
 
 
 # ── 트리플 표 (SQL 로 읽는다) ───────────────────────────────────────────────
+def vocab_filter() -> tuple[list[str], dict]:
+    """어휘 자체에 대한 줄을 빼는 조건 — 추론은 그런 사실(rdf:type rdfs:Resource …)을 많이 만든다. 우리 이름 공간의 주어만(트리플 표 · 그래프 탐색 공통)."""
+    where = ["s LIKE :ns", "o NOT IN (:res, :cls, :prop)"]
+    return where, {"ns": NS + "%", "res": RDFS_NS + "Resource", "cls": RDFS_NS + "Class", "prop": RDF_NS + "Property"}
+
+
+def _missing(gs: GraphSet, source: str) -> RdfError:
+    return RdfError(f"{gs.label}의 {'그래프' if source == 'asserted' else source + ' 추론 그래프'}가 없습니다 — 「정의」 에서 먼저 만드세요.")
+
+
 def _term(value: str | None, vtype: str | None = None, lang: str | None = None) -> dict:
     kind = "uri" if (vtype or "").startswith("UR") else ("bnode" if (vtype or "").startswith("B") else "literal")
     return {"v": value, "short": short(value) if kind == "uri" else value, "kind": kind, "lang": lang}
@@ -383,18 +402,13 @@ async def triples(pool, set_key: str, source: str = "asserted", q: str = "", pre
     view = _view("RDFM", gs.graph) if source == "asserted" else _view("RDFI", gs.inferred(source))
     size = max(1, min(int(size), 200))
     page = max(1, int(page))
-    where, binds = [], {}
-    if not vocab:                      # 추론은 어휘 자체에 대한 사실(rdf:type rdfs:Resource …)을 많이 만든다 — 우리 이름 공간의 주어만
-        where.append("s LIKE :ns")
-        binds["ns"] = NS + "%"
-        where.append("o NOT IN (:res, :cls, :prop)")
-        binds.update({"res": RDFS_NS + "Resource", "cls": RDFS_NS + "Class", "prop": RDF_NS + "Property"})
+    where, binds = ([], {}) if vocab else vocab_filter()
     if pred:
         where.append("p = :pred")
         binds["pred"] = pred
     if q.strip():
         where.append("(INSTR(UPPER(s), UPPER(:q)) > 0 OR INSTR(UPPER(p), UPPER(:q)) > 0 OR INSTR(UPPER(o), UPPER(:q)) > 0)")
-        binds["q"] = q.strip()
+        binds["q"] = expand(q.strip())
     base = triple_sql(view)
     cond = (" WHERE " + " AND ".join(where)) if where else ""
     sql = f"SELECT s, p, o, o_type, o_lang FROM (\n{base}\n){cond}\nORDER BY p, s, o OFFSET :off ROWS FETCH NEXT :n ROWS ONLY"
@@ -408,12 +422,99 @@ async def triples(pool, set_key: str, source: str = "asserted", q: str = "", pre
             _, preds = await _rows(conn, f"SELECT p, COUNT(*) FROM ({base}){vcond} GROUP BY p ORDER BY 2 DESC, 1", vb)
         except Exception as e:
             if "ORA-00942" in str(e):
-                raise RdfError(f"{gs.label}의 {'그래프' if source == 'asserted' else source + ' 추론 그래프'}가 없습니다 — 「정의」 에서 먼저 만드세요.") from e
+                raise _missing(gs, source) from e
             raise
     return {"set": gs.key, "source": source, "total": int(total[0][0]), "page": page, "size": size, "elapsed_ms": int((time.time() - t) * 1000),
             "rows": [{"s": _term(r[0], "UR"), "p": _term(r[1], "UR"), "o": _term(r[2], r[3], r[4])} for r in rows],
             "predicates": [{"p": r[0], "short": short(r[0]), "n": int(r[1])} for r in preds],
             "sql": sql, "binds": {**binds, "off": (page - 1) * size, "n": size}}
+
+
+# ── 그래프 탐색 (노드 · 간선) ────────────────────────────────────────────────
+def build_graph(asserted: list[tuple], inferred: list[tuple], rulebase: str = "", limit: int = GRAPH_EDGE_LIMIT) -> dict:
+    """트리플 줄 (s, p, o, o_type, o_lang) → 그릴 노드 · 간선. 순수 함수.
+
+    IRI(빈 노드 포함) 하나가 노드 하나, 글자 값은 그 주어의 속성. 원본을 먼저 담고 추론은 원본에 없는 것만. 간선이 `limit` 을 넘으면 뒤를 버린다.
+    """
+    nodes: dict[str, dict] = {}
+    edges: list[dict] = []
+    seen: set[tuple] = set()
+    classes: set[str] = set()
+    properties: set[str] = set()
+    predicates: set[str] = set()
+    truncated = False
+    rdf_type, sub_class, sub_prop = RDF_NS + "type", RDFS_NS + "subClassOf", RDFS_NS + "subPropertyOf"
+    domain, rng, label = RDFS_NS + "domain", RDFS_NS + "range", RDFS_NS + "label"
+
+    def node(iri: str) -> dict:
+        if iri not in nodes:
+            nodes[iri] = {"id": iri, "short": short(iri), "label": short(iri), "kind": "resource", "types": [], "literals": []}
+        return nodes[iri]
+
+    for is_inferred, rows in ((False, asserted), (True, inferred)):
+        for s, p, o, o_type, o_lang in rows:
+            if (s, p, o, o_lang) in seen:
+                continue
+            seen.add((s, p, o, o_lang))
+            term = _term(o, o_type, o_lang)
+            if term["kind"] == "literal":
+                node(s)["literals"].append({"p": short(p), "v": o, "lang": o_lang, "inferred": is_inferred, "label": p == label})
+                predicates.add(p)
+                continue
+            if len(edges) >= limit:
+                truncated = True
+                continue
+            predicates.add(p)
+            subject = node(s)
+            node(o)
+            edges.append({"s": s, "p": p, "o": o, "p_short": short(p), "inferred": is_inferred, "rulebase": rulebase if is_inferred else ""})
+            if p == rdf_type:
+                classes.add(o)
+                if o not in subject["types"]:
+                    subject["types"].append(o)
+                if o.endswith("Property"):
+                    properties.add(s)
+            elif p == sub_class:
+                classes.update((s, o))
+            elif p == sub_prop:
+                properties.update((s, o))
+            elif p in (domain, rng):
+                properties.add(s)
+                classes.add(o)
+
+    for iri, n in nodes.items():
+        # 종류(class)로 쓰였으면 class, 아니면 술어로 쓰였거나 술어에 대한 줄이 있으면 property
+        n["kind"] = "class" if iri in classes else ("property" if iri in properties or iri in predicates else "resource")
+        names = [x for x in n["literals"] if x.pop("label")]
+        if names:
+            n["label"] = next((x["v"] for x in names if x["lang"] == "ko"), names[0]["v"])
+    return {"nodes": list(nodes.values()), "edges": edges, "truncated": truncated, "edge_limit": limit,
+            "counts": {"asserted": sum(1 for e in edges if not e["inferred"]), "inferred": sum(1 for e in edges if e["inferred"])}}
+
+
+async def graph(pool, set_key: str = "sample", rulebase: str = "") -> dict:
+    """그래프 탐색의 재료 — 원본(RDFM), 규칙을 주면 그 추론 그래프(RDFI)까지. 트리플 표와 같은 SQL · 같은 어휘 줄 제외."""
+    gs = get_set(set_key)
+    if rulebase not in ("", *RULEBASES):
+        raise RdfError(f"모르는 규칙입니다: {rulebase}")
+    where, binds = vocab_filter()
+    sources = [("asserted", _view("RDFM", gs.graph))] + ([(rulebase, _view("RDFI", gs.inferred(rulebase)))] if rulebase else [])
+    rows: dict[str, list[tuple]] = {}
+    sqls = []
+    t = time.time()
+    async with pool.acquire() as conn:
+        for source, view in sources:
+            sql = f"SELECT s, p, o, o_type, o_lang FROM (\n{triple_sql(view)}\n) WHERE {' AND '.join(where)}\nORDER BY p, s, o"
+            sqls.append(sql)
+            try:
+                _, rows[source] = await _rows(conn, sql, binds)
+            except Exception as e:
+                if "ORA-00942" in str(e):
+                    raise _missing(gs, source) from e
+                raise
+    out = build_graph(rows["asserted"], rows.get(rulebase, []) if rulebase else [], rulebase)
+    sql = sqls[0] if len(sqls) == 1 else f"-- 원본\n{sqls[0]};\n\n-- 추론 {rulebase}\n{sqls[1]}"
+    return {"set": gs.key, "rulebase": rulebase, **out, "sql": sql, "binds": binds, "elapsed_ms": int((time.time() - t) * 1000)}
 
 
 # ── SPARQL (SEM_MATCH) ─────────────────────────────────────────────────────

@@ -28,7 +28,7 @@ const router = createRouter({ history: createWebHistory(), routes })
 // 2026-11-30: Property Graph 의 「현황」·「변경 이력」 은 생산성 › OCI 환경 모니터링으로 옮겼다 — 옛 링크(기능 지도·문서·북마크)를 그쪽으로 보낸다
 // 2026-12-17: 「Property Graph」 → 「Graph」 = [Property Graph | RDF]. 옛 서브탭은 Property Graph 의 안쪽 나눔(part)이 됐다 —
 // 옛 주소(`?sub=explore|ask|pgq`, 더 옛 `manage|compare|pattern|viz`)를 새 자리로. `&run=1` · `&view=` · `&source=` · `&focus=` 는 그대로 넘긴다
-const GRAPH_OLD_SUBS: Record<string, string> = { explore: 'explore', ask: 'ask', pgq: 'pgq', manage: 'pgq', compare: 'pgq', pattern: 'explore', viz: 'explore' }
+const GRAPH_OLD_SUBS: Record<string, string> = { explore: 'explore', ask: 'ask', pgq: 'pgq', manage: 'define', compare: 'pgq', pattern: 'explore', viz: 'explore' }
 
 router.beforeEach((to) => {
   const sub = to.query.sub

@@ -1,4 +1,4 @@
-"""④ Property Graph 라우터 — /api/env/* (2026-11-28, 옛 /api/graph/* 를 대체).
+"""③ Property Graph 라우터 — /api/env/* (2026-11-28, 옛 /api/graph/* 를 대체).
 
 OCI 환경(표 6개 + 그래프 ENV_GRAPH)을 읽는다. 출처는 `source=sample|real`, 가림은 `mask`. 정본은 app/envgraph.py,
 자연어 질문(/ask*)은 app/envask.py.

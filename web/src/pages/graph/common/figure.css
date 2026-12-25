@@ -1,0 +1,22 @@
+/* Graph › 공통 — 그림(SVG)의 공통 모양. 색은 토큰만 쓴다. 이름은 gcf- 로 시작한다(전역 클래스). */
+.gcf-svg { display: block; width: 100%; height: auto; margin: 0 auto; }
+.gcf-edge { stroke: var(--text-muted); stroke-width: 1.5; fill: none; }
+.gcf-edge-dash { stroke-dasharray: 5 4; }
+.gcf-arrowhead { fill: var(--text-muted); }
+.gcf-node { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: 2; }
+.gcf-box { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: 1.25; }
+.gcf-box-vocab { stroke-dasharray: 4 3; }
+.gcf-name { font-family: var(--font-mono); font-size: 11px; fill: var(--text-primary); }
+.gcf-name-strong { font-family: var(--font-mono); font-size: 12px; font-weight: 600; fill: var(--text-primary); }
+.gcf-short { font-size: 12px; font-weight: 700; }
+.gcf-sub { font-size: 10.5px; fill: var(--text-muted); }
+.gcf-edge-label { font-family: var(--font-mono); font-size: 10.5px; fill: var(--text-secondary); }
+.gcf-pill { fill: var(--accent-info-soft); }
+.gcf-pill-text { font-family: var(--font-mono); font-size: 10.5px; fill: var(--accent-info); }
+.gcf-prop { fill: var(--bg-surface); stroke: var(--border-strong); stroke-width: 1; }
+.gcf-prop-key { font-family: var(--font-mono); font-size: 10px; fill: var(--text-muted); }
+.gcf-prop-text { font-family: var(--font-mono); font-size: 10.5px; fill: var(--text-secondary); }
+.gcf-badge { fill: var(--accent-primary); }
+.gcf-badge-text { font-size: 11px; font-weight: 700; fill: var(--text-on-accent); }
+.gcf-path { stroke: var(--accent-primary); stroke-width: 1.5; stroke-dasharray: 4 4; fill: none; }
+.gcf-path-text { font-size: 11px; font-weight: 600; fill: var(--accent-primary); }

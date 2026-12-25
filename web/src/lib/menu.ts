@@ -18,9 +18,10 @@ export interface MenuDef {
 export const MENUS: MenuDef[] = [
   { id: 'nl2sql', label: 'NL2SQL', title: 'NL2SQL(Select AI)', subtitle: '자연어 → SQL 생성·실행', icon: MessageSquareText, path: '/nl2sql' },
   { id: 'vector', label: 'Vector Search', title: 'AI Vector Search', subtitle: '의미 검색 · 키워드 · 하이브리드 · RAG', icon: Search, path: '/vector' },
-  { id: 'duality', label: 'Duality', title: 'JSON Relational Duality', subtitle: '관계형 ↔ JSON, 하나의 데이터', icon: Braces, path: '/duality' },
   // 2026-12-17: 「Property Graph」 → 「Graph」 — 서브 메뉴 Property Graph(SQL/PGQ) · RDF. 제목 · 부제는 Graph.vue 가 서브 메뉴에 맞춰 바꾼다
   { id: 'graph', label: 'Graph', title: 'Graph', subtitle: 'Property Graph(SQL/PGQ) · RDF(SPARQL · 추론)', icon: Network, path: '/graph' },
+  // 2026-12-25: Graph 와 Duality 의 자리를 맞바꿨다(사용자 지시) — Vector Search 다음이 Graph
+  { id: 'duality', label: 'Duality', title: 'JSON Relational Duality', subtitle: '관계형 ↔ JSON, 하나의 데이터', icon: Braces, path: '/duality' },
   { id: 'productivity', label: '생산성', title: '개발생산성 향상', subtitle: 'Lock-Free Reservations · Priority Transactions · OCI 환경 모니터링', icon: Zap, path: '/productivity' },
   { id: 'perf', label: 'DB성능관리', title: 'DB성능관리', subtitle: '정기 점검 · AWR 분석 — 수집 → 분석 → 진단결과 → 보고서', icon: Activity, path: '/perf' },
   // 2026-12-17: 옛 「AI Agent」 자리. 누르면 데모 목록이 펼쳐진다(TopNav) — 목록은 DB 의 LIVE_DEMO(stores/live.ts), AI Agent 는 그 한 줄이다

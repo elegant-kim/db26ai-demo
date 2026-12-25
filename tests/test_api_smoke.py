@@ -70,8 +70,8 @@ class TestTabsReachable:
         "/api/vector/documents",          # ② Vector Search
         "/api/vector/embedding-config",
         "/api/vector/index-info",
-        "/api/duality/views",             # ③ Duality
-        "/api/env/meta",                  # ④ Property Graph (OCI 환경 그래프)
+        "/api/duality/views",             # ④ Duality
+        "/api/env/meta",                  # ③ Property Graph (OCI 환경 그래프)
         "/api/env/pgq/queries",
         "/api/productivity/recent-queries",  # ⑤ 개발생산성
         "/api/env/recent-queries?scope=all",  # ⑤ 생산성 › OCI 환경 모니터링 (2026-11-30)
@@ -147,7 +147,7 @@ class TestVectorSearch:
 
 
 class TestPropertyGraph:
-    """④ Property Graph — OCI 환경을 그래프로 (2026-11-28 개편). 샘플 환경(scripts/seed_env_sample.py)이 있어야 한다."""
+    """③ Property Graph — OCI 환경을 그래프로 (2026-11-28 개편). 샘플 환경(scripts/seed_env_sample.py)이 있어야 한다."""
 
     @pytest.fixture
     def sample(self, client):
@@ -334,7 +334,7 @@ class TestProductivity:
 
 
 class TestDuality:
-    """③ Duality — 2026-09-05 실측: 관계형 쪽 SAMPLE 문법 오류(ORA-03049)와 ETag 시뮬 4단계 중단·원복 실패가
+    """④ Duality — 2026-09-05 실측: 관계형 쪽 SAMPLE 문법 오류(ORA-03049)와 ETag 시뮬 4단계 중단·원복 실패가
     모두 HTTP 200 뒤에 숨어 있었다. 데모의 주장(같은 건 비교 · 여러 테이블에 반영 · DB 가 거부 · 원복)을 고정한다.
     문서를 고치는 테스트는 데모 테이블(ORDERS_DV)에만 한다 — CUSTOMERS · PRODUCTS 는 SH 원본이다."""
 
@@ -503,7 +503,10 @@ class TestFeatureRegistry:
         assert d["success"] is True
         assert d["total"] >= 30
         assert len(d["groups"]) == 7   # 6탭 + ⑦ 라이브 데모(옛 Select AI Agent, 2026-12-17)
-        assert [g["tab"] for g in d["groups"]][3] == "graph" and d["groups"][3]["tab_label"] == "Graph"
+        # 2026-12-25: 상단 메뉴에서 Graph 와 Duality 의 자리를 맞바꿨다 — 기능 지도도 화면 순서(Vector Search 다음이 Graph)
+        tabs = [g["tab"] for g in d["groups"]]
+        assert tabs[2] == "graph" and d["groups"][2]["tab_label"] == "Graph"
+        assert tabs[3] == "duality"
         assert d["groups"][-1]["tab"] == "live"
         for g in d["groups"]:
             assert g["items"], f"{g['tab_label']} 에 기능이 하나도 없다"
@@ -1129,7 +1132,8 @@ class TestLiveDemos:
         feats = [f for g in client.get("/api/guide/features").json()["groups"] for f in g["items"]]
         paths = [f["path"] for f in feats]
         assert not [p for p in paths if p.startswith("/agent")], "옛 /agent 주소가 남았다"
-        assert not [p for p in paths if p.startswith("/graph") and "sub=pg" not in p and "sub=rdf" not in p], "Graph 의 주소에 sub=pg|rdf 가 없다"
+        # 2026-12-25: 위 나눔에 「공통」 이 생겼다 — sub=common|pg|rdf 가운데 하나
+        assert not [p for p in paths if p.startswith("/graph") and not any(k in p for k in ("sub=common", "sub=pg", "sub=rdf"))], "Graph 의 주소에 sub=common|pg|rdf 가 없다"
         assert "/live?demo=agent&sub=run" in paths
 
 
@@ -1442,7 +1446,7 @@ class TestPerfKms:
 
 
 class TestRdf:
-    """④ Graph › RDF (2026-12-17). 표본 그래프는 읽기만 한다 — 만들고 지우는 것은 테스트 전용 묶음(PYTEST_RDF)으로."""
+    """③ Graph › RDF (2026-12-17). 표본 그래프는 읽기만 한다 — 만들고 지우는 것은 테스트 전용 묶음(PYTEST_RDF)으로."""
 
     @pytest.fixture(scope="class")
     def meta(self, client):
@@ -1473,6 +1477,22 @@ class TestRdf:
         assert 0 < q["total"] < a["total"]
         assert client.get("/api/rdf/triples", params={"source": "nope"}).status_code == 400
         assert client.get("/api/rdf/triples", params={"set": "nope"}).status_code == 400
+
+    def test_graph_탐색은_원본과_추론_간선을_가른다(self, client, meta):
+        base = client.get("/api/rdf/graph").json()
+        assert base["success"] and base["rulebase"] == "" and base["nodes"] and base["edges"]
+        assert not any(e["inferred"] for e in base["edges"]) and base["counts"] == {"asserted": len(base["edges"]), "inferred": 0}
+        ids = {n["id"] for n in base["nodes"]}
+        assert all(e["s"] in ids and e["o"] in ids for e in base["edges"]), "간선의 양 끝은 노드 목록에 있다"
+        for rb in ("RDFS", "OWLPRIME"):
+            r = client.get("/api/rdf/graph", params={"rulebase": rb})
+            d = r.json()
+            assert r.status_code == 200 and d["success"] and d["rulebase"] == rb, d
+            added = [e for e in d["edges"] if e["inferred"]]
+            assert added and all(e["rulebase"] == rb for e in added), rb
+            assert d["counts"] == {"asserted": base["counts"]["asserted"], "inferred": len(added)}, rb
+        bad = client.get("/api/rdf/graph", params={"rulebase": "nope"})
+        assert bad.status_code == 400 and bad.json()["success"] is False
 
     def test_추론_전후_비교의_건수가_예시와_같다(self, client, meta):
         from app import rdf
