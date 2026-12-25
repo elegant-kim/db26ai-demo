@@ -102,7 +102,7 @@ const chart = computed(() => {
           <span>·</span><span>프로필 {{ msg.profileName || s.profile }}</span>
           <span v-if="msg.model">·</span><span v-if="msg.model">모델 {{ msg.model }}</span>
           <span>·</span><span>multi turn {{ msg.multiTurn ? 'ON' : 'OFF' }}</span>
-          <span v-if="msg.logId">·</span><span v-if="msg.logId" title="AI_QUERY_LOG.id">log #{{ msg.logId }}</span>
+          <span v-if="msg.logId">·</span><span v-if="msg.logId" title="APP_AI_LOG.id">log #{{ msg.logId }}</span>
         </div>
         <div v-if="msg.resetNote" class="text-[11px] px-2.5 py-1.5 rounded-md" style="background: var(--accent-info-soft); color: var(--text-secondary);">{{ RESET_NOTE }}</div>
         <!-- 인라인 피드백 (1-B) — 이력 id 가 있는 성공 답변에만. DBMS_CLOUD_AI.FEEDBACK 은 프로필 벡터 인덱스에 들어가 유사 질문의 프롬프트에 주입된다 -->

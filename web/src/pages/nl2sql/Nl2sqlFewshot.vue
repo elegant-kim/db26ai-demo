@@ -113,14 +113,14 @@ async function doPurge() { purging.value = true; await f.purge(s.profile); purgi
     </Card>
 
     <!-- ② 등록된 피드백 -->
-    <Card title="등록된 피드백" :subtitle="`AI_FEEDBACK_LOG — ${s.profile || '—'}`" :icon="ThumbsUp">
+    <Card title="등록된 피드백" :subtitle="`APP_AI_FEEDBACK — ${s.profile || '—'}`" :icon="ThumbsUp">
       <template #actions>
         <Badge>{{ f.feedback.length }}</Badge>
         <Button size="sm" variant="ghost" :busy="f.feedbackLoading" @click="f.loadFeedback(s.profile)">새로고침</Button>
         <Button size="sm" variant="danger" :disabled="!f.feedback.length" @click="confirmPurge = true"><Trash2 :size="13" :stroke-width="1.75" /> 프로필 전체 삭제</Button>
       </template>
       <LoadingBlock v-if="f.feedbackLoading && !f.feedback.length" compact label="피드백을 읽는 중…" />
-      <EmptyState v-else-if="!f.feedback.length" :icon="ThumbsUp" compact title="등록된 피드백이 없습니다" desc="AI_FEEDBACK_LOG 0건" />
+      <EmptyState v-else-if="!f.feedback.length" :icon="ThumbsUp" compact title="등록된 피드백이 없습니다" desc="APP_AI_FEEDBACK 0건" />
       <div v-else class="rounded-md overflow-auto" style="border: 1px solid var(--border-default); max-height: 420px;">
         <table class="w-full text-sm" style="border-collapse: collapse;">
           <thead><tr style="background: var(--bg-surface); color: var(--text-muted);"><th v-for="c in ['유형', '질문', '사유', '정답 SQL', '출처', '등록일', '']" :key="c" class="text-left text-[11px] font-semibold px-3 py-2 whitespace-nowrap">{{ c }}</th></tr></thead>
@@ -133,7 +133,7 @@ async function doPurge() { purging.value = true; await f.purge(s.profile); purgi
               <td class="px-3 py-2 text-xs" style="color: var(--text-muted);">{{ r.HAS_CORRECTED ? '있음' : '—' }}</td>
               <td class="px-3 py-2 whitespace-nowrap"><Badge tone="code">{{ r.SOURCE }}</Badge><button v-if="r.CALL" type="button" class="ml-2 text-[11px]" style="color: var(--text-secondary);" :aria-expanded="!!openCall[r.ID]" @click="openCall[r.ID] = !openCall[r.ID]">호출문</button></td>
               <td class="px-3 py-2 text-xs whitespace-nowrap" style="color: var(--text-muted);">{{ fmtDateTime(r.CREATED_AT) }}</td>
-              <td class="px-3 py-2 text-right"><button type="button" class="p-1 rounded" style="color: var(--text-muted);" title="삭제 (FEEDBACK delete · AI_FEEDBACK_LOG)" @click="removing = r.ID"><XCircle :size="14" :stroke-width="1.75" /></button></td>
+              <td class="px-3 py-2 text-right"><button type="button" class="p-1 rounded" style="color: var(--text-muted);" title="삭제 (FEEDBACK delete · APP_AI_FEEDBACK)" @click="removing = r.ID"><XCircle :size="14" :stroke-width="1.75" /></button></td>
             </tr>
             <tr v-if="openCall[r.ID] && r.CALL"><td colspan="7" class="px-3 pb-3"><SqlBlock :code="r.CALL" label="등록 호출문 (DBMS_CLOUD_AI.FEEDBACK)" max-height="220px" /></td></tr>
             </template>
@@ -143,7 +143,7 @@ async function doPurge() { purging.value = true; await f.purge(s.profile); purgi
     </Card>
 
     <ConfirmModal :open="confirmPurge" title="프로필 피드백 전체 삭제" confirm-label="전부 삭제" danger :busy="purging" @confirm="doPurge" @cancel="confirmPurge = false">
-      프로필 <b>{{ s.profile }}</b> — 피드백 벡터 인덱스의 모든 질문에 <code class="font-mono">FEEDBACK(operation => 'delete')</code>, AI_FEEDBACK_LOG 기록 삭제. 되돌릴 수 없습니다.
+      프로필 <b>{{ s.profile }}</b> — 피드백 벡터 인덱스의 모든 질문에 <code class="font-mono">FEEDBACK(operation => 'delete')</code>, APP_AI_FEEDBACK 기록 삭제. 되돌릴 수 없습니다.
     </ConfirmModal>
     <ConfirmModal :open="removing !== null" title="피드백 삭제" confirm-label="삭제" danger @confirm="doRemove" @cancel="removing = null">
       삭제 — <b>{{ removingRow?.QUESTION }}</b>. 같은 질문의 Oracle 피드백이 함께 삭제됩니다. 되돌릴 수 없습니다.

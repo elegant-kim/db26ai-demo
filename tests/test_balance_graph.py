@@ -32,16 +32,16 @@ class TestCheckSql:
         assert check_sql(sql, "SAMPLE1") is None, check_sql(sql, "SAMPLE1")
 
     @pytest.mark.parametrize("sql", [
-        "SELECT * FROM ai_query_log /* ENV_ */",
-        "SELECT * FROM ai_query_log -- ENV_RESOURCE\n",
+        "SELECT * FROM app_ai_log /* ENV_ */",
+        "SELECT * FROM app_ai_log -- ENV_RESOURCE\n",
         "SELECT 'ENV_' FROM dual",
         "SELECT httpuritype('http://x').getclob() FROM env_resource",
         "SELECT \"HTTPURITYPE\"('http://x') FROM env_resource",
         "SELECT SYS_CONTEXT('USERENV','SESSION_USER') FROM env_run",
-        "SELECT * FROM env_run, ai_query_log",
-        "SELECT * FROM env_run r JOIN ai_query_log l ON 1 = 1",
-        "SELECT (SELECT MAX(question) FROM ai_query_log) FROM env_run",
-        "SELECT * FROM (env_run CROSS JOIN ai_query_log)",
+        "SELECT * FROM env_run, app_ai_log",
+        "SELECT * FROM env_run r JOIN app_ai_log l ON 1 = 1",
+        "SELECT (SELECT MAX(question) FROM app_ai_log) FROM env_run",
+        "SELECT * FROM (env_run CROSS JOIN app_ai_log)",
         "SELECT dbms_random.value FROM env_run",
         "SELECT apex_util.x FROM env_run",
         "SELECT * FROM TABLE(some_fn()), env_run",

@@ -38,7 +38,7 @@ GLOSSARY = (
     ("기한, 주기, 보존 기간, 한도", "값을 비교하거나 문서마다 견주는 질문(몇 일 이내인 조항, 보존 기간이 몇 년 이상인 조항)에만 DI_REQ 를 쓴다. 종류는 KIND, 값은 VALUE, 단위는 UNIT_OF, 본문의 표현은 TEXT 다. ACTIVE = 1 인 것만 쓴다."),
     ("인용, 근거", "어느 조항이 다른 조항을 인용하거나 근거로 삼는가는 DI_LINK 다. SRC_CLAUSE_ID 가 인용한 쪽, DST_CLAUSE_ID 가 인용된 쪽이고 ACTIVE = 1 인 것만 쓴다."),
 )
-# NL2SQL 메뉴의 예시 질문 — 화면에서 고치거나 더할 수 있다(AI_PROMPT_PRESET)
+# NL2SQL 메뉴의 예시 질문 — 화면에서 고치거나 더할 수 있다(APP_AI_PRESET)
 PRESET_FOR = "RULE%"
 PRESETS = ("내규별로 정한 보존 기간을 비교해줘", "기한이 5영업일 이내인 내규 조항과 기한을 보여줘", "번호가 바뀐 외부 조항을 옛 번호로 인용한 내규 조항을 찾아줘", "이번 개정으로 바뀐 외부 조항과 시행일을 보여줘",
            "외부 규정을 많이 인용하는 내규 순서는?", "내규에서 정의한 용어와 정의한 조항을 보여줘", "회사 내규마다 조항이 몇 개인지 보여줘")
@@ -141,9 +141,9 @@ async def setup(conn, space: str, owner: str) -> list[str]:
     await T._run(conn, "BEGIN DBMS_CLOUD_AI.CREATE_PROFILE(profile_name => :p, attributes => :a, description => :d); END;",
                  p=profile, a=json.dumps(attrs, ensure_ascii=False), d=f"규정 문서 {len(TABLES)}개 테이블 · 문서 세트 {space}")
     out.append(f"프로필 {profile}({attrs['model']})")
-    have = {q for (q,) in await T._rows(conn, "SELECT question FROM ai_prompt_preset WHERE profile_name = :p", p=PRESET_FOR)}
+    have = {q for (q,) in await T._rows(conn, "SELECT question FROM app_ai_preset WHERE profile_name = :p", p=PRESET_FOR)}
     new = [{"p": PRESET_FOR, "q": q, "s": 300 + 10 * i} for i, q in enumerate(PRESETS) if q not in have]
-    await T._many(conn, "INSERT INTO ai_prompt_preset (profile_name, title, question, action, sort_order) VALUES (:p, :q, :q, 'runsql', :s)", new)
+    await T._many(conn, "INSERT INTO app_ai_preset (profile_name, title, question, action, sort_order) VALUES (:p, :q, :q, 'runsql', :s)", new)
     await conn.commit()
     out.append(f"NL2SQL 예시 질문 {len(new)}건 추가")
     return out
@@ -177,7 +177,7 @@ async def drop(conn, space: str) -> list[str]:
     if not left and await T._rows(conn, "SELECT 1 FROM user_objects WHERE object_type = 'FUNCTION' AND object_name = :n", n=FUNCTION):
         await T._run(conn, f"DROP FUNCTION {FUNCTION}")
         out.append(f"함수 {FUNCTION}")
-        n = await T._many(conn, "DELETE FROM ai_prompt_preset WHERE profile_name = :p AND question = :q", [{"p": PRESET_FOR, "q": q} for q in PRESETS])
+        n = await T._many(conn, "DELETE FROM app_ai_preset WHERE profile_name = :p AND question = :q", [{"p": PRESET_FOR, "q": q} for q in PRESETS])
         await conn.commit()
         out.append(f"NL2SQL 예시 질문 {n}건")
     return out

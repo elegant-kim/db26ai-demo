@@ -46,7 +46,7 @@ const columnRows = computed<Rows>(() => ({
 
 <template>
   <div class="flex flex-col gap-5">
-    <Card title="뷰 생성 · 삭제 · 목록" subtitle="ORDERS_DV(4테이블) · CUSTOMERS_DV · PRODUCTS_DV(1테이블) — 주문 · 명세는 SH 의 SALES 에서 생성" :icon="Layers">
+    <Card title="뷰 생성 · 삭제 · 목록" subtitle="JDV_ORDER_DV(4테이블) · JDV_CUSTOMER_DV · JDV_PRODUCT_DV(1테이블) — 주문 · 명세는 SH 의 SALES 에서 생성" :icon="Layers">
       <template #actions>
         <span v-if="d.viewsLoaded" class="text-xs" style="color: var(--text-muted);">현재 {{ d.views.length }}개</span>
         <Badge v-for="v in d.views" :key="v.name" tone="positive">{{ v.name }}</Badge>
@@ -111,11 +111,11 @@ const columnRows = computed<Rows>(() => ({
 
     <ConfirmModal :open="confirmDrop" title="Duality View 를 삭제할까요?" danger confirm-label="삭제" :busy="d.manageBusy === 'drop-views'"
       @confirm="confirmDrop = false; d.manage('drop-views')" @cancel="confirmDrop = false">
-      뷰 3개와 데모 테이블 DEMO_DV_ORDERS · DEMO_DV_ORDER_ITEMS 가 삭제됩니다. CUSTOMERS · PRODUCTS 는 그대로입니다.
+      뷰 3개와 데모 테이블 JDV_ORDER · JDV_ORDER_ITEM 가 삭제됩니다. CUSTOMERS · PRODUCTS 는 그대로입니다.
     </ConfirmModal>
     <ConfirmModal :open="confirmReseed" title="주문 데이터를 초기화할까요?" danger confirm-label="초기화" :busy="d.manageBusy === 'reseed'"
       @confirm="confirmReseed = false; d.manage('reseed')" @cancel="confirmReseed = false">
-      DEMO_DV_ORDERS · DEMO_DV_ORDER_ITEMS 의 행을 모두 삭제하고 SH 의 SALES 에서 다시 넣습니다. 수정 · 추가한 주문은 사라집니다.
+      JDV_ORDER · JDV_ORDER_ITEM 의 행을 모두 삭제하고 SH 의 SALES 에서 다시 넣습니다. 수정 · 추가한 주문은 사라집니다.
     </ConfirmModal>
   </div>
 </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 답변 인라인 피드백 (PoC 1-B, 2026-09-30) — 👍 좋음 / 👎 나쁨 + 사유(선택) + 👎 면 올바른 SQL(접기) + 저장.
- * 저장 = 서버가 DBMS_CLOUD_AI.FEEDBACK(벡터 인덱스) 과 AI_FEEDBACK_LOG 를 한 트랜잭션으로. 등록 후엔 배지(👍 등록됨 · 사유) — 클릭하면 수정(=delete 후 add), 삭제 버튼.
+ * 저장 = 서버가 DBMS_CLOUD_AI.FEEDBACK(벡터 인덱스) 과 APP_AI_FEEDBACK 를 한 트랜잭션으로. 등록 후엔 배지(👍 등록됨 · 사유) — 클릭하면 수정(=delete 후 add), 삭제 버튼.
  * 답변 말풍선(Nl2sqlAnswer)과 이력 모달(Nl2sqlHistory)이 같이 쓴다 — 다른 것은 source 뿐.
  */
 import { computed, ref, watch } from 'vue'
@@ -74,7 +74,7 @@ async function remove() {
         <button type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md" :style="{ background: type === 'positive' ? 'var(--accent-positive-soft)' : 'transparent', color: type === 'positive' ? 'var(--accent-positive)' : 'var(--text-secondary)', boxShadow: 'inset 0 0 0 1px var(--border-default)' }" @click="type = 'positive'"><ThumbsUp :size="13" :stroke-width="1.75" /> 좋음</button>
         <button type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md" :style="{ background: type === 'negative' ? 'var(--accent-negative-soft)' : 'transparent', color: type === 'negative' ? 'var(--accent-negative)' : 'var(--text-secondary)', boxShadow: 'inset 0 0 0 1px var(--border-default)' }" @click="type = 'negative'"><ThumbsDown :size="13" :stroke-width="1.75" /> 나쁨</button>
         <input v-model="content" placeholder="사유 (선택)" class="flex-1 min-w-[180px] rounded-md px-2.5 py-1 text-xs" style="background: var(--bg-elevated); border: 1px solid var(--border-strong); color: var(--text-primary);" @keydown.enter.prevent="save" />
-        <Button size="sm" :busy="busy" :disabled="!canSave" title="DBMS_CLOUD_AI.FEEDBACK + AI_FEEDBACK_LOG (질문의 SELECT AI 문장이 없으면 1회 실행 — 수 초)" @click="save">저장</Button>
+        <Button size="sm" :busy="busy" :disabled="!canSave" title="DBMS_CLOUD_AI.FEEDBACK + APP_AI_FEEDBACK (질문의 SELECT AI 문장이 없으면 1회 실행 — 수 초)" @click="save">저장</Button>
         <Button v-if="existing" size="sm" variant="ghost" :disabled="busy" @click="editing = false">취소</Button>
       </div>
       <div v-if="type === 'negative'">

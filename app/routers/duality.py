@@ -73,7 +73,7 @@ async def _run(job):
 
 @router.post("/create-views")
 async def duality_create():
-    """데모 테이블 DEMO_DV_ORDERS · DEMO_DV_ORDER_ITEMS(없으면 생성 · 시드)와 Duality View 셋을 만든다. 여러 번 불러도 같다."""
+    """데모 테이블 JDV_ORDER · JDV_ORDER_ITEM(없으면 생성 · 시드)와 Duality View 셋을 만든다. 여러 번 불러도 같다."""
     return await _run(duality.create_duality_views)
 
 
@@ -127,13 +127,13 @@ async def duality_update_doc(req: DualityCrudRequest):
 
 @router.post("/doc/insert")
 async def duality_insert_doc(req: DualityCrudRequest):
-    """문서 INSERT(ORDERS_DV 만) — 주문과 명세가 함께 생긴다. 응답 changes."""
+    """문서 INSERT(JDV_ORDER_DV 만) — 주문과 명세가 함께 생긴다. 응답 changes."""
     return await _run(lambda pool: duality.insert_duality_doc(pool, _view(req.view_name), req.doc_json))
 
 
 @router.post("/doc/delete")
 async def duality_delete_doc(req: DualityCrudRequest):
-    """문서 DELETE(ORDERS_DV 만) — 주문과 명세가 함께 지워진다. 응답 changes."""
+    """문서 DELETE(JDV_ORDER_DV 만) — 주문과 명세가 함께 지워진다. 응답 changes."""
     return await _run(lambda pool: duality.delete_duality_doc(pool, _view(req.view_name), req.doc_id))
 
 

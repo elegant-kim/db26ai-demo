@@ -36,7 +36,7 @@ const fmtJson = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v, n
 <template>
   <div class="flex flex-col gap-4">
     <div v-if="a.error" class="px-3 py-2.5 rounded-md text-sm" style="background: var(--accent-negative-soft); border-left: 3px solid var(--accent-negative); color: var(--text-primary);">{{ a.error }}</div>
-    <Card title="Agent History" subtitle="USER_AI_AGENT_TEAM_HISTORY, AI_QUERY_LOG (exec_id 조인)" :icon="History">
+    <Card title="Agent History" subtitle="USER_AI_AGENT_TEAM_HISTORY, APP_AI_LOG (exec_id 조인)" :icon="History">
       <template #actions><Badge tone="info">{{ a.total.toLocaleString() }}건</Badge></template>
       <form class="flex flex-wrap items-center gap-2 mb-3" @submit.prevent="a.loadHistory(1)">
         <label class="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 flex-1 min-w-[220px]" style="background: var(--bg-elevated); border: 1px solid var(--border-strong);"><Search :size="14" :stroke-width="1.75" style="color: var(--text-muted);" /><input v-model="a.filter.q" placeholder="질문 검색" class="bg-transparent outline-none text-sm w-full" style="color: var(--text-primary);" /></label>

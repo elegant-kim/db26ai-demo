@@ -5,8 +5,8 @@ JSON Relational Duality View 관리 모듈
 - JSON 문서 CRUD 와 테이블에 반영된 변경분
 - ETag 동시성 제어 시뮬레이션(SSE)
 
-뷰 셋 — ORDERS_DV(주문 → 고객 · 명세 → 상품, 4테이블), CUSTOMERS_DV · PRODUCTS_DV(테이블 하나).
-CUSTOMERS · PRODUCTS 는 SH 샘플의 원본이라 그 위의 뷰는 UPDATE 만 연다. 문서 추가 · 삭제는 ORDERS_DV 만.
+뷰 셋 — JDV_ORDER_DV(주문 → 고객 · 명세 → 상품, 4테이블), JDV_CUSTOMER_DV · JDV_PRODUCT_DV(테이블 하나).
+CUSTOMERS · PRODUCTS 는 SH 샘플의 원본이라 그 위의 뷰는 UPDATE 만 연다. 문서 추가 · 삭제는 JDV_ORDER_DV 만.
 """
 
 import asyncio
@@ -69,11 +69,11 @@ def _first_line(e: Exception) -> str:
 # === Duality View · 데모 테이블 정의 ===
 
 # 테이블은 스키마 접두어 없이 쓴다 — 접속 계정(CURRENT_SCHEMA)의 테이블을 본다. 2026-10-11 ADMIN → DEMO26AI 이관 때 `admin.` 하드코딩이 전부 깨졌다.
-ORDER_VIEW = "ORDERS_DV"
+ORDER_VIEW = "JDV_ORDER_DV"
 
 DUALITY_VIEW_DDLS = {
-    ORDER_VIEW: """CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW orders_dv AS
-demo_dv_orders @insert @update @delete
+    ORDER_VIEW: """CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW jdv_order_dv AS
+jdv_order @insert @update @delete
 {
     _id       : order_id
     orderDate : order_date
@@ -85,7 +85,7 @@ demo_dv_orders @insert @update @delete
         lastName   : cust_last_name
         city       : cust_city
     }
-    items : demo_dv_order_items @insert @update @delete
+    items : jdv_order_item @insert @update @delete
     [ {
         itemId    : item_id
         lineNo    : line_no
@@ -99,7 +99,7 @@ demo_dv_orders @insert @update @delete
         }
     } ]
 }""",
-    "CUSTOMERS_DV": """CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW customers_dv AS
+    "JDV_CUSTOMER_DV": """CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW jdv_customer_dv AS
 customers @insert @update @delete
 {
     _id        : cust_id
@@ -112,7 +112,7 @@ customers @insert @update @delete
     creditLimit: cust_credit_limit
     email      : cust_email
 }""",
-    "PRODUCTS_DV": """CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW products_dv AS
+    "JDV_PRODUCT_DV": """CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW jdv_product_dv AS
 products @insert @update @delete
 {
     _id           : prod_id
@@ -124,19 +124,19 @@ products @insert @update @delete
 }""",
 }
 
-ORDERS_TABLE = "DEMO_DV_ORDERS"
-ITEMS_TABLE = "DEMO_DV_ORDER_ITEMS"
+ORDERS_TABLE = "JDV_ORDER"
+ITEMS_TABLE = "JDV_ORDER_ITEM"
 
 TABLE_DDLS = {
-    ORDERS_TABLE: """CREATE TABLE demo_dv_orders (
+    ORDERS_TABLE: """CREATE TABLE jdv_order (
     order_id   NUMBER PRIMARY KEY,
     cust_id    NUMBER NOT NULL REFERENCES customers(cust_id),
     order_date DATE,
     status     VARCHAR2(20)
 )""",
-    ITEMS_TABLE: """CREATE TABLE demo_dv_order_items (
+    ITEMS_TABLE: """CREATE TABLE jdv_order_item (
     item_id    NUMBER PRIMARY KEY,
-    order_id   NUMBER NOT NULL REFERENCES demo_dv_orders(order_id),
+    order_id   NUMBER NOT NULL REFERENCES jdv_order(order_id),
     line_no    NUMBER,
     prod_id    NUMBER NOT NULL REFERENCES products(prod_id),
     quantity   NUMBER,
@@ -145,7 +145,7 @@ TABLE_DDLS = {
 }
 
 # SH 의 SALES 를 (고객, 날짜)로 묶어 상품 2~4종인 것 30건 — 정해진 순서라 몇 번을 다시 넣어도 같다
-SEED_ORDERS_SQL = """INSERT INTO demo_dv_orders (order_id, cust_id, order_date, status)
+SEED_ORDERS_SQL = """INSERT INTO jdv_order (order_id, cust_id, order_date, status)
 SELECT ROW_NUMBER() OVER (ORDER BY cust_id, time_id), cust_id, time_id, 'SHIPPED'
 FROM (SELECT cust_id, time_id FROM sales WHERE cust_id <= 200
       GROUP BY cust_id, time_id
@@ -153,11 +153,11 @@ FROM (SELECT cust_id, time_id FROM sales WHERE cust_id <= 200
       ORDER BY cust_id, time_id
       FETCH FIRST 30 ROWS ONLY)"""
 
-SEED_ITEMS_SQL = """INSERT INTO demo_dv_order_items (item_id, order_id, line_no, prod_id, quantity, unit_price)
+SEED_ITEMS_SQL = """INSERT INTO jdv_order_item (item_id, order_id, line_no, prod_id, quantity, unit_price)
 SELECT ROW_NUMBER() OVER (ORDER BY o.order_id, s.prod_id), o.order_id,
        ROW_NUMBER() OVER (PARTITION BY o.order_id ORDER BY s.prod_id), s.prod_id, SUM(s.quantity_sold),
        ROUND(SUM(s.amount_sold) / NULLIF(SUM(s.quantity_sold), 0), 2)
-FROM demo_dv_orders o JOIN sales s ON s.cust_id = o.cust_id AND s.time_id = o.order_date
+FROM jdv_order o JOIN sales s ON s.cust_id = o.cust_id AND s.time_id = o.order_date
 GROUP BY o.order_id, s.prod_id"""
 
 _NO_PARALLEL = ("ALTER SESSION DISABLE PARALLEL DML", "ALTER SESSION DISABLE PARALLEL QUERY")
@@ -170,7 +170,7 @@ async def _existing(cursor, sql: str) -> set[str]:
 
 
 async def _demo_tables(cursor) -> set[str]:
-    return await _existing(cursor, "SELECT table_name FROM user_tables WHERE table_name IN ('DEMO_DV_ORDERS', 'DEMO_DV_ORDER_ITEMS')")
+    return await _existing(cursor, "SELECT table_name FROM user_tables WHERE table_name IN ('JDV_ORDER', 'JDV_ORDER_ITEM')")
 
 
 async def _count(cursor, table: str) -> int:
@@ -375,12 +375,12 @@ def relational_query(view_name: str, limit: int) -> tuple[str, int]:
        c.cust_id, c.cust_first_name, c.cust_last_name, c.cust_city,
        i.line_no, p.prod_id, p.prod_name, i.quantity, i.unit_price
 FROM (SELECT order_id, cust_id, order_date, status
-      FROM demo_dv_orders ORDER BY order_id FETCH FIRST {n} ROWS ONLY) o
+      FROM jdv_order ORDER BY order_id FETCH FIRST {n} ROWS ONLY) o
 JOIN customers c ON c.cust_id = o.cust_id
-LEFT JOIN demo_dv_order_items i ON i.order_id = o.order_id
+LEFT JOIN jdv_order_item i ON i.order_id = o.order_id
 LEFT JOIN products p ON p.prod_id = i.prod_id
 ORDER BY o.order_id, i.line_no""", 4
-    if view_name == "CUSTOMERS_DV":
+    if view_name == "JDV_CUSTOMER_DV":
         return f"""SELECT c.cust_id, c.cust_first_name, c.cust_last_name,
        c.cust_city, c.cust_income_level, c.cust_credit_limit
 FROM customers c
@@ -453,12 +453,12 @@ async def compare_relational_vs_json(pool, view_name: str, limit: int = 5) -> di
 # 뷰마다 (테이블, PK 컬럼, 문서 _id 에 해당하는 컬럼, 읽을 컬럼)
 SNAPSHOT_SPECS = {
     ORDER_VIEW: [
-        ("DEMO_DV_ORDERS", "ORDER_ID", "order_id", "order_id, cust_id, order_date, status"),
-        ("DEMO_DV_ORDER_ITEMS", "ITEM_ID", "order_id", "item_id, order_id, line_no, prod_id, quantity, unit_price"),
+        ("JDV_ORDER", "ORDER_ID", "order_id", "order_id, cust_id, order_date, status"),
+        ("JDV_ORDER_ITEM", "ITEM_ID", "order_id", "item_id, order_id, line_no, prod_id, quantity, unit_price"),
     ],
-    "CUSTOMERS_DV": [("CUSTOMERS", "CUST_ID", "cust_id",
+    "JDV_CUSTOMER_DV": [("CUSTOMERS", "CUST_ID", "cust_id",
                       "cust_id, cust_first_name, cust_last_name, cust_gender, cust_year_of_birth, cust_city, cust_income_level, cust_credit_limit, cust_email")],
-    "PRODUCTS_DV": [("PRODUCTS", "PROD_ID", "prod_id", "prod_id, prod_name, prod_desc, prod_category, prod_list_price, prod_min_price")],
+    "JDV_PRODUCT_DV": [("PRODUCTS", "PROD_ID", "prod_id", "prod_id, prod_name, prod_desc, prod_category, prod_list_price, prod_min_price")],
 }
 
 
@@ -506,8 +506,8 @@ def diff_snapshots(before: dict, after: dict) -> list[dict]:
 _SUMMARY = {
     ORDER_VIEW: "JSON_VALUE(data, '$.customer.firstName') || ' ' || JSON_VALUE(data, '$.customer.lastName') || ' · ' || "
                 "JSON_VALUE(data, '$.status') || ' · 품목 ' || JSON_VALUE(data, '$.items.size()' RETURNING NUMBER) || '건'",
-    "CUSTOMERS_DV": "JSON_VALUE(data, '$.firstName') || ' ' || JSON_VALUE(data, '$.lastName')",
-    "PRODUCTS_DV": "JSON_VALUE(data, '$.prodName')",
+    "JDV_CUSTOMER_DV": "JSON_VALUE(data, '$.firstName') || ' ' || JSON_VALUE(data, '$.lastName')",
+    "JDV_PRODUCT_DV": "JSON_VALUE(data, '$.prodName')",
 }
 
 
@@ -596,9 +596,9 @@ async def update_duality_doc(pool, view_name: str, doc_json: dict) -> dict:
 
 
 async def insert_duality_doc(pool, view_name: str, doc_json: dict) -> dict:
-    """문서 INSERT(ORDERS_DV) — 주문과 명세가 함께 생긴다."""
+    """문서 INSERT(JDV_ORDER_DV) — 주문과 명세가 함께 생긴다."""
     if view_name != ORDER_VIEW:
-        raise ValueError("문서 추가 · 삭제는 ORDERS_DV 에서만 됩니다.")
+        raise ValueError("문서 추가 · 삭제는 JDV_ORDER_DV 에서만 됩니다.")
     doc = {k: v for k, v in doc_json.items() if k != "_metadata"}
     doc_id = parse_doc_id(doc.get("_id"))
     sql = f"INSERT INTO {view_name} (data) VALUES (:doc)"
@@ -608,9 +608,9 @@ async def insert_duality_doc(pool, view_name: str, doc_json: dict) -> dict:
 
 
 async def delete_duality_doc(pool, view_name: str, doc_id) -> dict:
-    """문서 DELETE(ORDERS_DV) — 주문과 명세가 함께 지워진다."""
+    """문서 DELETE(JDV_ORDER_DV) — 주문과 명세가 함께 지워진다."""
     if view_name != ORDER_VIEW:
-        raise ValueError("문서 추가 · 삭제는 ORDERS_DV 에서만 됩니다.")
+        raise ValueError("문서 추가 · 삭제는 JDV_ORDER_DV 에서만 됩니다.")
     key = parse_doc_id(doc_id)
     sql = f'DELETE FROM {view_name} d WHERE d.data."_id" = :id'
     result = await _write(pool, view_name, key, sql, {"id": key}, missing=f"ID '{key}' 문서가 없습니다.")
@@ -632,7 +632,7 @@ def etag_plan(view_name: str, doc: dict) -> tuple[str, object, object]:
     if view_name == ORDER_VIEW:
         old = doc.get("status")
         return "status", "SHIPPED" if old == "PACKING" else "PACKING", "CANCELLED"
-    field = "creditLimit" if view_name == "CUSTOMERS_DV" else "prodListPrice"
+    field = "creditLimit" if view_name == "JDV_CUSTOMER_DV" else "prodListPrice"
     old = doc.get(field) or 0
     return field, old + 1, old + 999
 
@@ -744,10 +744,7 @@ async def query_duality_recent_sql(pool) -> dict:
        executions, elapsed_time/1000 AS elapsed_ms,
        TO_CHAR(last_active_time, 'HH24:MI:SS') AS last_active
 FROM v$sql
-WHERE (UPPER(sql_text) LIKE '%CUSTOMERS\\_DV%' ESCAPE '\\'
-    OR UPPER(sql_text) LIKE '%PRODUCTS\\_DV%' ESCAPE '\\'
-    OR UPPER(sql_text) LIKE '%ORDERS\\_DV%' ESCAPE '\\'
-    OR UPPER(sql_text) LIKE '%DEMO\\_DV\\_%' ESCAPE '\\'
+WHERE (UPPER(sql_text) LIKE '%JDV\\_%' ESCAPE '\\'
     OR UPPER(sql_text) LIKE '%DUALITY%')
   AND LOWER(sql_text) NOT LIKE '%v$sql%'
   AND parsing_schema_name = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')

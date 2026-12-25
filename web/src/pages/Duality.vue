@@ -28,7 +28,7 @@ onMounted(() => { void d.loadViews() })
 <template>
   <div class="flex flex-col gap-5">
     <PageHeader menu="duality" desc="Duality View — 관계형 테이블을 JSON 문서로 조회 · 수정">
-      <template #actions><RecentQueriesPanel endpoint="/api/duality/recent-queries" hint="V$SQL — ORDERS_DV · CUSTOMERS_DV · PRODUCTS_DV · DEMO_DV 문장 최근 10건" /></template>
+      <template #actions><RecentQueriesPanel endpoint="/api/duality/recent-queries" hint="V$SQL — JDV_ORDER_DV · JDV_CUSTOMER_DV · JDV_PRODUCT_DV · JDV_ORDER 문장 최근 10건" /></template>
     </PageHeader>
     <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as TabId)" />
     <ErrorBox :message="d.viewsError" title="뷰 목록 조회 실패" mono>

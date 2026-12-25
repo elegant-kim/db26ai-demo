@@ -452,18 +452,18 @@ async def _chat_profile(pool) -> Result:
     return judge_chat_profile(settings.OCI_CHAT_PROFILE, await _profile_status(pool, settings.OCI_CHAT_PROFILE))
 
 
-APP_TABLES = ("AI_QUERY_LOG", "AI_FEEDBACK_LOG", "AI_PROMPT_PRESET")
+APP_TABLES = ("APP_AI_LOG", "APP_AI_FEEDBACK", "APP_AI_PRESET")
 
 
 async def _app_tables(pool) -> Result:
     have = {r[0] for r in await _rows(pool, "SELECT table_name FROM user_tables WHERE table_name IN (:a, :b, :c)",
                                       dict(zip("abc", APP_TABLES, strict=True)))}
-    presets = await _one(pool, "SELECT COUNT(*) FROM ai_prompt_preset") if "AI_PROMPT_PRESET" in have else None
+    presets = await _one(pool, "SELECT COUNT(*) FROM app_ai_preset") if "APP_AI_PRESET" in have else None
     return judge_app_tables([t for t in APP_TABLES if t not in have], presets)
 
 
 async def _calls(pool) -> Result:
-    rows = await _rows(pool, "SELECT status FROM ai_query_log WHERE started_at >= SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '1' DAY ORDER BY id DESC")
+    rows = await _rows(pool, "SELECT status FROM app_ai_log WHERE started_at >= SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '1' DAY ORDER BY id DESC")
     return judge_calls([r[0] for r in rows])
 
 
@@ -594,7 +594,7 @@ async def _demos(pool) -> Result:
     except Exception as e:
         if not live.is_missing_table(e):
             raise
-        return Result(WARN, "기본 목록", "LIVE_DEMO 테이블이 없습니다.")
+        return Result(WARN, "기본 목록", "APP_DEMO 테이블이 없습니다.")
     if not demos:
         return Result(WARN, "0건", "메뉴는 기본 목록을 보입니다.")
     return Result(OK, f"{len(demos)}건")
@@ -662,7 +662,7 @@ async def _team(pool) -> Result:
     return judge_team(teams, agent.DEMO["team"])
 
 
-# ── LLM · 임베딩 호출(deep) — 접속은 풀 밖. AI_QUERY_LOG 에 남기지 않는다 ────
+# ── LLM · 임베딩 호출(deep) — 접속은 풀 밖. APP_AI_LOG 에 남기지 않는다 ────
 async def _generate(profile: str, prompt: str, action: str) -> str:
     conn = await database.connect_standalone(call_timeout_ms=int((DEEP_TIMEOUT_S - 2) * 1000))
     try:

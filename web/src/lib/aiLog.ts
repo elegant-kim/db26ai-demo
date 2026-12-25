@@ -1,6 +1,6 @@
 import { api } from './api'
 
-/** Select AI 호출 이력(AI_QUERY_LOG) — 정본 app/ai_log.py. 「이력」 서브탭(PoC 1-C, 2026-09-29). */
+/** Select AI 호출 이력(APP_AI_LOG) — 정본 app/ai_log.py. 「이력」 서브탭(PoC 1-C, 2026-09-29). */
 export interface LogRow {
   ID: number; STARTED_AT: string; SOURCE: string; PROFILE_NAME: string | null; ACTION: string | null; QUESTION: string | null
   STATUS: 'SUCCEEDED' | 'FAILED'; ELAPSED_MS: number | null; CONVERSATION_ID: string | null; ROW_COUNT: number | null; MODEL: string | null

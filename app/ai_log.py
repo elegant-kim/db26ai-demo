@@ -1,8 +1,8 @@
-"""Select AI 호출 이력(AI_QUERY_LOG) 조회 — 「이력」 서브탭(고객사 PoC 확장 1-C, 2026-09-29).
+"""Select AI 호출 이력(APP_AI_LOG) 조회 — 「이력」 서브탭(고객사 PoC 확장 1-C, 2026-09-29).
 
 기록은 app/select_ai.py 의 run_select_ai() / execute_raw_sql() 이 하고, 여기는 **읽기만** 한다.
 필터는 전부 바인드 변수 — 질문 LIKE 는 대소문자 무시(UPPER), 기간은 datetime-local 문자열(YYYY-MM-DDTHH:MI) 그대로 받는다.
-피드백은 AI_FEEDBACK_LOG 의 **가장 최근 한 건**을 조인해 👍/👎 로 보여준다(1-B 가 쓰기를 맡는다).
+피드백은 APP_AI_FEEDBACK 의 **가장 최근 한 건**을 조인해 👍/👎 로 보여준다(1-B 가 쓰기를 맡는다).
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ _FEEDBACK_JOIN = """
 LEFT JOIN (
   SELECT f.log_id, f.id AS feedback_id, f.feedback_type, f.feedback_content,
          ROW_NUMBER() OVER (PARTITION BY f.log_id ORDER BY f.created_at DESC, f.id DESC) rn
-  FROM   ai_feedback_log f
+  FROM   app_ai_feedback f
 ) fb ON fb.log_id = l.id AND fb.rn = 1"""
 
 
@@ -77,7 +77,7 @@ async def list_query_log(pool, q: str = "", date_from: str = "", date_to: str = 
     size = max(1, min(int(size), PAGE_SIZE_MAX))
     page = max(1, int(page))
     where, binds = _where(q, date_from, date_to, profile, action, status, feedback)
-    base = f"FROM ai_query_log l{_FEEDBACK_JOIN}{where}"
+    base = f"FROM app_ai_log l{_FEEDBACK_JOIN}{where}"
     sql_rows = f"""SELECT l.id, l.started_at, l.source, l.profile_name, l.action,
        DBMS_LOB.SUBSTR(l.question, 300, 1) AS question, l.status, l.elapsed_ms, l.conversation_id,
        l.row_count, l.model, fb.feedback_type, fb.feedback_id
@@ -102,12 +102,12 @@ async def get_query_log(pool, log_id: int) -> dict | None:
         async with conn.cursor() as cur:
             await cur.execute("""SELECT id, started_at, source, profile_name, action, question, generated_sql, response_text, status,
                                         error_msg, elapsed_ms, conversation_id, row_count, model, sql_id, created_by
-                                 FROM ai_query_log WHERE id = :id""", {"id": int(log_id)})
+                                 FROM app_ai_log WHERE id = :id""", {"id": int(log_id)})
             rows = await _rows(cur)
             if not rows:
                 return None
             await cur.execute("""SELECT id, feedback_type, feedback_content, corrected_sql, source, created_at, updated_at
-                                 FROM ai_feedback_log WHERE log_id = :id ORDER BY created_at DESC, id DESC""", {"id": int(log_id)})
+                                 FROM app_ai_feedback WHERE log_id = :id ORDER BY created_at DESC, id DESC""", {"id": int(log_id)})
             feedback = await _rows(cur)
     return {**rows[0], "feedback": feedback}
 
@@ -135,17 +135,17 @@ async def query_log_summary(pool, profile: str = "") -> dict:
                                          SUM(CASE WHEN fb.feedback_type = 'positive' THEN 1 ELSE 0 END) positive,
                                          SUM(CASE WHEN fb.feedback_type = 'negative' THEN 1 ELSE 0 END) negative,
                                          MIN(l.started_at) first_at, MAX(l.started_at) last_at
-                                  FROM ai_query_log l{_FEEDBACK_JOIN}{where}""", binds)
+                                  FROM app_ai_log l{_FEEDBACK_JOIN}{where}""", binds)
             s = (await _rows(cur))[0]
             await cur.execute(f"""SELECT l.profile_name, MAX(l.model) AS model, COUNT(*) n,
                                          SUM(CASE WHEN l.status = 'SUCCEEDED' THEN 1 ELSE 0 END) succeeded,
                                          ROUND(AVG(CASE WHEN l.status = 'SUCCEEDED' THEN l.elapsed_ms END)) avg_ms,
                                          MAX(l.elapsed_ms) max_ms
-                                  FROM ai_query_log l{where}
+                                  FROM app_ai_log l{where}
                                   GROUP BY l.profile_name ORDER BY n DESC""", binds)
             by_profile = await _rows(cur)
             await cur.execute(f"""SELECT l.action, COUNT(*) n, ROUND(AVG(CASE WHEN l.status = 'SUCCEEDED' THEN l.elapsed_ms END)) avg_ms
-                                  FROM ai_query_log l{where} GROUP BY l.action ORDER BY n DESC""", binds)
+                                  FROM app_ai_log l{where} GROUP BY l.action ORDER BY n DESC""", binds)
             by_action = await _rows(cur)
             await cur.execute("SELECT profile_name FROM user_cloud_ai_profiles")
             existing = [row[0] for row in await cur.fetchall()]

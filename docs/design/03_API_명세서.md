@@ -48,15 +48,15 @@
 | `GET` | `/api/nl2sql/eval/meta` | — | 정확도 측정의 한도 · 표본 세트 · 템플릿 주소 · 프로필마다의 설정(측정용 EVAL_* 포함, DB 를 읽지 못하면 null). | `app/routers/nl2sql.py:750` |
 | `POST` | `/api/nl2sql/eval/run` | NlEvalRequest | 정확도 측정 — SSE(event: start · step · done · error). 한 번에 하나(실행 중 409), 화면이 끊기면 남은 호출을 하지 않는다. | `app/routers/nl2sql.py:764` |
 | `GET` | `/api/nl2sql/feedback` | — | 등록된 피드백 목록(앱 기록 기준). | `app/routers/nl2sql.py:543` |
-| `POST` | `/api/nl2sql/feedback` | FeedbackRequest | 👍/👎 저장 — DBMS_CLOUD_AI.FEEDBACK(sql_text 오버로드) + AI_FEEDBACK_LOG 를 한 트랜잭션으로. 같은 이력에 다시 저장하면 delete 후 add. | `app/routers/nl2sql.py:555` |
-| `POST` | `/api/nl2sql/feedback/purge` | PurgeRequest | 프로필의 피드백 전체 삭제 — 벡터 인덱스의 질문마다 FEEDBACK(delete) + AI_FEEDBACK_LOG. 되돌릴 수 없다(화면은 확인 모달). | `app/routers/nl2sql.py:647` |
+| `POST` | `/api/nl2sql/feedback` | FeedbackRequest | 👍/👎 저장 — DBMS_CLOUD_AI.FEEDBACK(sql_text 오버로드) + APP_AI_FEEDBACK 를 한 트랜잭션으로. 같은 이력에 다시 저장하면 delete 후 add. | `app/routers/nl2sql.py:555` |
+| `POST` | `/api/nl2sql/feedback/purge` | PurgeRequest | 프로필의 피드백 전체 삭제 — 벡터 인덱스의 질문마다 FEEDBACK(delete) + APP_AI_FEEDBACK. 되돌릴 수 없다(화면은 확인 모달). | `app/routers/nl2sql.py:647` |
 | `GET` | `/api/nl2sql/feedback/status` | — | 피드백 준비 상태 — 프로필 embedding_model 유무 · `<PROFILE>_FEEDBACK_VECINDEX` 존재 · 인덱스 안 행 수 · 앱 기록 수. 환경 탭 배지. | `app/routers/nl2sql.py:531` |
 | `DELETE` | `/api/nl2sql/feedback/{feedback_id}` | — | 피드백 삭제 — Oracle FEEDBACK(delete) + 앱 행. | `app/routers/nl2sql.py:580` |
 | `POST` | `/api/nl2sql/fewshot/parse` | multipart 파일 | CSV/JSON/XLSX 파싱 → 미리보기 행(question·sql·note, 비어 있으면 error). 등록은 하지 않는다. | `app/routers/nl2sql.py:607` |
-| `POST` | `/api/nl2sql/fewshot/register` | FewshotRows | 일괄 등록 — SSE(event: row · done · error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK negative + response(넣은 SQL 이 저장된다) + AI_FEEDBACK_LOG(FEWSHOT). | `app/routers/nl2sql.py:635` |
+| `POST` | `/api/nl2sql/fewshot/register` | FewshotRows | 일괄 등록 — SSE(event: row · done · error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK negative + response(넣은 SQL 이 저장된다) + APP_AI_FEEDBACK(FEWSHOT). | `app/routers/nl2sql.py:635` |
 | `GET` | `/api/nl2sql/fewshot/template` | — | 템플릿 CSV 다운로드 — 헤더 question,sql,note (한글 헤더 질문/SQL/설명 도 받는다). | `app/routers/nl2sql.py:600` |
 | `POST` | `/api/nl2sql/fewshot/validate` | FewshotRows | 각 SQL 을 EXPLAIN PLAN 으로 문법·객체 검증(실행 안 함) → valid/error. | `app/routers/nl2sql.py:622` |
-| `GET` | `/api/nl2sql/history` | — | Select AI 호출 이력(AI_QUERY_LOG) 한 쪽 — 최신순, 필터: 질문 LIKE(대소문자 무시)·기간·프로필·액션·상태·피드백(any/none/positive/negative). 최근 피드백 한 건을 조인. | `app/routers/nl2sql.py:418` |
+| `GET` | `/api/nl2sql/history` | — | Select AI 호출 이력(APP_AI_LOG) 한 쪽 — 최신순, 필터: 질문 LIKE(대소문자 무시)·기간·프로필·액션·상태·피드백(any/none/positive/negative). 최근 피드백 한 건을 조인. | `app/routers/nl2sql.py:418` |
 | `GET` | `/api/nl2sql/history/summary` | — | 이력 요약 — 총 질의·성공률·평균/최대 elapsed·피드백 비율 + 프로필(모델)별·액션별 평균 elapsed. | `app/routers/nl2sql.py:435` |
 | `GET` | `/api/nl2sql/history/{log_id}` | — | 이력 한 건 상세 — 질문·생성 SQL·답변 앞부분·오류 전문 + 그 건의 피드백 목록. | `app/routers/nl2sql.py:447` |
 | `GET` | `/api/nl2sql/presets` | — | 예시 질문 프리셋 — profile 을 주면 NULL(전체) + LIKE 패턴이 맞는 것만. 화면의 「예시 질문 고르기」 소스. | `app/routers/nl2sql.py:468` |
@@ -115,7 +115,7 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/env/ask` | AskRequest | 자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV). | `app/routers/envgraph.py:122` |
+| `POST` | `/api/env/ask` | AskRequest | 자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 APP_AI_LOG(source=ENV). | `app/routers/envgraph.py:122` |
 | `GET` | `/api/env/ask/meta` | — | 질문 — 질문용 프로필(그래프·표) 유무, 모델, 덧붙이는 안내문, 예시 질문(이름은 데이터에서 고른다). | `app/routers/envgraph.py:110` |
 | `POST` | `/api/env/ask/setup` | AskSetupRequest | 질문용 Select AI 프로필 ENV_<출처>_PGQ · ENV_<출처>_SQL 을 만든다(recreate 면 지우고 다시). | `app/routers/envgraph.py:116` |
 | `GET` | `/api/env/changes` | — | 변경 이력 — 수집 회차별 생김·바뀜·지워짐과 바뀐 항목의 전·후. | `app/routers/envgraph.py:104` |
@@ -137,11 +137,11 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/pgx/ask` | PgxAskRequest | 자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 AI_QUERY_LOG(source=PGX) | `app/routers/pgx.py:173` |
+| `POST` | `/api/pgx/ask` | PgxAskRequest | 자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 APP_AI_LOG(source=PGX) | `app/routers/pgx.py:173` |
 | `GET` | `/api/pgx/ask/meta` | — | 질문 — 질문용 프로필 유무 · 모델 · 덧붙이는 안내문 · 예시 질문(정답 건수와 함께). {set, profiles[{mode, name, exists, status}], ready, graph{name, exists}, base_profile, model, hints{pgq}, examples[{mode, key, q, expect}], max_rows} | `app/routers/pgx.py:161` |
-| `POST` | `/api/pgx/ask/setup` | PgxAskSetupRequest | 질문용 Select AI 프로필 GX_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400 | `app/routers/pgx.py:167` |
+| `POST` | `/api/pgx/ask/setup` | PgxAskSetupRequest | 질문용 Select AI 프로필 PGR_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400 | `app/routers/pgx.py:167` |
 | `POST` | `/api/pgx/compare` | PgxCompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 — 응답은 /api/env/pgq/compare 와 같은 평면 모양(sql_* · pgq_* + 양쪽 실행계획). 예제가 없으면 400 | `app/routers/pgx.py:155` |
-| `POST` | `/api/pgx/drop` | PgxSetRequest | 예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message} | `app/routers/pgx.py:104` |
+| `POST` | `/api/pgx/drop` | PgxSetRequest | 예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(PGR_ 또는 PYTEST_PGR_ 로 시작하는 것). 응답 {set, dropped[], message} | `app/routers/pgx.py:104` |
 | `POST` | `/api/pgx/expand` | PgxNodeRequest | 노드 하나의 이웃 한 단계 — node · nodes[] · edges[] · neighbors[{direction, edge, edge_kind, edge_label, id, label, kind}] · sql_executed · binds · elapsed_ms | `app/routers/pgx.py:128` |
 | `GET` | `/api/pgx/graph` | — | 세트 전체 — nodes[{id, label, kind, props}] · edges[{id, s, t, kind, props}] · kinds · sql(읽는 데 쓴 SQL/PGQ) · elapsed_ms · truncated. 예제가 없으면 400 | `app/routers/pgx.py:122` |
 | `GET` | `/api/pgx/meta` | — | 예제 세트 전부의 상태 — sets[{id, label, desc, hidden, graph_name, exists, reason, counts{nodes, edges, by_label}, seed, tables[], kinds{nodes[], edges[]}, queries(수), ddl, statements[{key, label, note, sql}]}] · busy | `app/routers/pgx.py:89` |
@@ -169,10 +169,10 @@
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
 | `POST` | `/api/duality/compare` | DualityCompareRequest | 관계형 SQL(JOIN)과 Duality View 문서를 각각 조회 — relational_tables · relational_rows · document_count, 한쪽 실패는 relational_error 또는 json_error. | `app/routers/duality.py:105` |
-| `POST` | `/api/duality/create-views` | — | 데모 테이블 DEMO_DV_ORDERS · DEMO_DV_ORDER_ITEMS(없으면 생성 · 시드)와 Duality View 셋을 만든다. 여러 번 불러도 같다. | `app/routers/duality.py:75` |
+| `POST` | `/api/duality/create-views` | — | 데모 테이블 JDV_ORDER · JDV_ORDER_ITEM(없으면 생성 · 시드)와 Duality View 셋을 만든다. 여러 번 불러도 같다. | `app/routers/duality.py:75` |
 | `POST` | `/api/duality/doc` | DualityCrudRequest | Duality View 의 단일 JSON 문서를 조회한다 (ETag 포함). 없으면 404. | `app/routers/duality.py:117` |
-| `POST` | `/api/duality/doc/delete` | DualityCrudRequest | 문서 DELETE(ORDERS_DV 만) — 주문과 명세가 함께 지워진다. 응답 changes. | `app/routers/duality.py:135` |
-| `POST` | `/api/duality/doc/insert` | DualityCrudRequest | 문서 INSERT(ORDERS_DV 만) — 주문과 명세가 함께 생긴다. 응답 changes. | `app/routers/duality.py:129` |
+| `POST` | `/api/duality/doc/delete` | DualityCrudRequest | 문서 DELETE(JDV_ORDER_DV 만) — 주문과 명세가 함께 지워진다. 응답 changes. | `app/routers/duality.py:135` |
+| `POST` | `/api/duality/doc/insert` | DualityCrudRequest | 문서 INSERT(JDV_ORDER_DV 만) — 주문과 명세가 함께 생긴다. 응답 changes. | `app/routers/duality.py:129` |
 | `POST` | `/api/duality/doc/update` | DualityCrudRequest | 문서 UPDATE — 응답 changes(테이블에 반영된 차이) · new_etag · document. 옛 ETag 409(ORA-42699), 읽기 전용 수정 400(ORA-40940). | `app/routers/duality.py:123` |
 | `POST` | `/api/duality/docs` | DualityCrudRequest | Duality View 문서 목록 (ID + 요약) 조회 | `app/routers/duality.py:111` |
 | `POST` | `/api/duality/drop-views` | — | Duality View 셋과 데모 테이블 둘을 지운다. CUSTOMERS · PRODUCTS 는 그대로. | `app/routers/duality.py:81` |
@@ -257,9 +257,9 @@
 | `GET` | `/api/agent/definitions` | — | 팀·에이전트·태스크·툴 목록 + 속성 JSON (USER_AI_AGENT_* 뷰). 샘플 이름은 demo 로 같이 준다. | `app/routers/agent.py:40` |
 | `DELETE` | `/api/agent/demo-team` | — | 샘플 팀·태스크·에이전트·툴 삭제(프로필은 남긴다) — 그 팀의 실행 이력도 지워진다. ?test=true 면 통합 테스트 전용 한 벌(PYTEST_*). | `app/routers/agent.py:64` |
 | `POST` | `/api/agent/demo-team` | DemoTeamRequest | 샘플 팀 생성 — 고른 프로필(기본 OCI_SH_PROFILE)로 SQL 툴 → 에이전트 → 태스크 → 팀(sequential). 있으면 지우고 다시 — DROP_TEAM(force) 라 그 팀의 실행 이력도 지워진다. test=true 면 통합 테스트 전용 한 벌(PYTEST_*). | `app/routers/agent.py:52` |
-| `GET` | `/api/agent/history` | — | Agent History — USER_AI_AGENT_TEAM_HISTORY ⋈ AI_QUERY_LOG(exec_id) ⋈ 최근 피드백. 필터 질문 LIKE·기간·팀·상태. | `app/routers/agent.py:95` |
+| `GET` | `/api/agent/history` | — | Agent History — USER_AI_AGENT_TEAM_HISTORY ⋈ APP_AI_LOG(exec_id) ⋈ 최근 피드백. 필터 질문 LIKE·기간·팀·상태. | `app/routers/agent.py:95` |
 | `GET` | `/api/agent/history/{exec_id}` | — | 실행 한 건 — 팀 행 + 태스크 단계 + 툴 호출 + 앱 로그(답·SQL) + 피드백. | `app/routers/agent.py:107` |
-| `POST` | `/api/agent/run` | RunRequest | DBMS_CLOUD_AI_AGENT.RUN_TEAM — 답 + team_exec_id + 단계(태스크)·툴 호출(Thinking) + AI_QUERY_LOG(source RUN_TEAM). conversation_id 로 멀티턴. | `app/routers/agent.py:77` |
+| `POST` | `/api/agent/run` | RunRequest | DBMS_CLOUD_AI_AGENT.RUN_TEAM — 답 + team_exec_id + 단계(태스크)·툴 호출(Thinking) + APP_AI_LOG(source RUN_TEAM). conversation_id 로 멀티턴. | `app/routers/agent.py:77` |
 
 ## 매뉴얼
 

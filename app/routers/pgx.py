@@ -1,7 +1,7 @@
 """③ Graph › Property Graph 의 예제 세트 라우터 — /api/pgx/* (2026-12-25).
 
 세트(`social` SNS · `bank` 계좌 이체 · `course` 대학 수강)의 정의 · 시드 · 대표 질의는 전부 app/pgx.py 의 레지스트리에 있다.
-OCI 환경 그래프(/api/env/*)와는 따로다. `test: true` 는 통합 테스트 전용 한 벌(`PYTEST_GX_*`) — 테스트는 그것만 만들고 지운다.
+OCI 환경 그래프(/api/env/*)와는 따로다. `test: true` 는 통합 테스트 전용 한 벌(`PYTEST_PGR_*`) — 테스트는 그것만 만들고 지운다.
 질문(/ask* — 자연어 → Select AI 가 SQL/PGQ 를 만든다)은 app/pgxask.py, 응답의 모양은 /api/env/ask* 와 같다.
 """
 import logging
@@ -102,7 +102,7 @@ async def pgx_setup(req: PgxSetRequest):
 
 @router.post("/drop")
 async def pgx_drop(req: PgxSetRequest):
-    """예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message}"""
+    """예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(PGR_ 또는 PYTEST_PGR_ 로 시작하는 것). 응답 {set, dropped[], message}"""
     blocked = await _not_ready(req.set)
     if blocked:
         return blocked
@@ -165,11 +165,11 @@ async def pgx_ask_meta(set: str = "social", test: bool = False):
 
 @router.post("/ask/setup")
 async def pgx_ask_setup(req: PgxAskSetupRequest):
-    """질문용 Select AI 프로필 GX_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400"""
+    """질문용 Select AI 프로필 PGR_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400"""
     return await _run(pgxask.setup, req.set, req.recreate, req.test)
 
 
 @router.post("/ask")
 async def pgx_ask(req: PgxAskRequest):
-    """자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 AI_QUERY_LOG(source=PGX)"""
+    """자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 APP_AI_LOG(source=PGX)"""
     return await _run(pgxask.ask, req.set, req.question, req.use_hint, req.test)

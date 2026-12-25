@@ -179,7 +179,7 @@ function openCompare() {
     </div>
 
     <ConfirmModal :open="confirmDelete" title="프리셋 삭제" confirm-label="삭제" danger :busy="s.presetBusy" @confirm="dropPreset" @cancel="confirmDelete = false">
-      삭제 (AI_PROMPT_PRESET) — <b>{{ pickedPreset?.TITLE }}</b>. 되돌릴 수 없습니다.
+      삭제 (APP_AI_PRESET) — <b>{{ pickedPreset?.TITLE }}</b>. 되돌릴 수 없습니다.
     </ConfirmModal>
   </div>
 </template>

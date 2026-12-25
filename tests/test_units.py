@@ -578,10 +578,10 @@ class TestProfileWizard:
         from app.profiles import build_attributes, plsql_for
         attrs, errs = build_attributes({"provider": "openai", "credential_name": "MY_OPENAI_CRED", "model": "gpt-4o",
                                         "provider_endpoint": "https://api.openai.com/v1",
-                                        "object_list": [{"owner": "demo26ai", "name": "poc_stores"}, {"name": "poc_sales"}], "annotations": True, "conversation": False, "embedding_model": ""},
+                                        "object_list": [{"owner": "demo26ai", "name": "nlq_retail_store"}, {"name": "nlq_retail_sale"}], "annotations": True, "conversation": False, "embedding_model": ""},
                                        default_owner="APPUSER")
         # 명시한 owner 는 대문자로, 비운 owner 는 접속 스키마(default_owner)로 — 'ADMIN' 같은 상수는 없다 (2026-10-11)
-        assert not errs and attrs["object_list"] == [{"owner": "DEMO26AI", "name": "POC_STORES"}, {"owner": "APPUSER", "name": "POC_SALES"}] and attrs["annotations"] is True and "embedding_model" not in attrs
+        assert not errs and attrs["object_list"] == [{"owner": "DEMO26AI", "name": "NLQ_RETAIL_STORE"}, {"owner": "APPUSER", "name": "NLQ_RETAIL_SALE"}] and attrs["annotations"] is True and "embedding_model" not in attrs
         assert "DBMS_CLOUD_AI.CREATE_PROFILE" in plsql_for("X", attrs)
 
     def test_oci_는_region_필수(self):
@@ -890,16 +890,16 @@ class TestSqlSafe:
 
     def test_식별자는_대문자로_돌려주고_나머지는_거부한다(self):
         from app.sqlsafe import ident
-        assert ident("customers_dv") == "CUSTOMERS_DV" and ident(" Sys$x#1 ") == "SYS$X#1"
+        assert ident("jdv_customer_dv") == "JDV_CUSTOMER_DV" and ident(" Sys$x#1 ") == "SYS$X#1"
         for bad in ["", None, "1abc", "a b", "a;drop table t", "a'--", 'a"b', "a.b", "가나다", "a" * 129, "x) UNION SELECT"]:
             with pytest.raises(ValueError):
                 ident(bad)
 
     def test_목록에_있는_이름만_받는다(self):
         from app.sqlsafe import one_of
-        assert one_of("customers_dv", ["CUSTOMERS_DV", "ORDERS_DV"]) == "CUSTOMERS_DV"
+        assert one_of("jdv_customer_dv", ["JDV_CUSTOMER_DV", "JDV_ORDER_DV"]) == "JDV_CUSTOMER_DV"
         with pytest.raises(ValueError):
-            one_of("user_tables", ["CUSTOMERS_DV"])
+            one_of("user_tables", ["JDV_CUSTOMER_DV"])
 
     def test_리터럴은_따옴표를_겹친다(self):
         from app.sqlsafe import literal

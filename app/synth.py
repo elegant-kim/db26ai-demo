@@ -21,7 +21,7 @@ from app.sqlsafe import literal
 
 logger = logging.getLogger(__name__)
 
-PREFIX = "DEMO_SYN_"
+PREFIX = "NLQ_SYN_"
 TEST_PREFIX = "PYTEST_SYN_"       # 통합 테스트 전용 한 벌
 MAX_PARENT_ROWS = 20
 MAX_CHILD_ROWS = 50

@@ -31,7 +31,7 @@ const desc = computed(() => (isOci.value
     <PageHeader menu="productivity" :desc="desc">
       <template #actions>
         <RecentQueriesPanel v-if="isOci" endpoint="/api/env/recent-queries?scope=all" hint="V$SQL 에서 ENV_ 표·그래프 관련 최근 10건" />
-        <RecentQueriesPanel v-else endpoint="/api/productivity/recent-queries" hint="V$SQL 에서 DEMO_LOCKFREE · DEMO_PRIORITY · TXN_PRIORITY · RESERVABLE 관련 최근 10건" />
+        <RecentQueriesPanel v-else endpoint="/api/productivity/recent-queries" hint="V$SQL 에서 TXN_LOCKFREE · TXN_PRIORITY_ORDER · TXN_PRIORITY · RESERVABLE 관련 최근 10건" />
       </template>
     </PageHeader>
     <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as TabId)" />

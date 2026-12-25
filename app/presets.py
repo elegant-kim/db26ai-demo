@@ -1,4 +1,4 @@
-"""저장 질문 프리셋(AI_PROMPT_PRESET) — 예시 질문 드롭다운의 DB 판 (고객사 PoC 확장 1-D, 2026-09-29).
+"""저장 질문 프리셋(APP_AI_PRESET) — 예시 질문 드롭다운의 DB 판 (고객사 PoC 확장 1-D, 2026-09-29).
 
 옛 하드코딩(`web/src/lib/nl2sql.ts` EXAMPLE_QUESTIONS)은 `sql/setup/72_poc_prompt_preset_seed.sql` 로 이관했다.
 `profile_name` 은 NULL(모든 프로필) 또는 LIKE 패턴(`%SH%`) — 조회 시 `:profile LIKE profile_name` 으로 맞춘다.
@@ -49,10 +49,10 @@ async def list_presets(pool, profile: str = "") -> list[dict]:
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
             if profile:
-                await cur.execute("""SELECT id, profile_name, title, question, action, sort_order, created_at FROM ai_prompt_preset
+                await cur.execute("""SELECT id, profile_name, title, question, action, sort_order, created_at FROM app_ai_preset
                                      WHERE profile_name IS NULL OR UPPER(:p) LIKE UPPER(profile_name) ORDER BY sort_order, id""", {"p": profile})
             else:
-                await cur.execute("SELECT id, profile_name, title, question, action, sort_order, created_at FROM ai_prompt_preset ORDER BY sort_order, id")
+                await cur.execute("SELECT id, profile_name, title, question, action, sort_order, created_at FROM app_ai_preset ORDER BY sort_order, id")
             return await _rows(cur)
 
 
@@ -60,7 +60,7 @@ async def create_preset(pool, title: str, question: str, action: str = "runsql",
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
             out = cur.var(int)
-            await cur.execute("""INSERT INTO ai_prompt_preset (profile_name, title, question, action, sort_order)
+            await cur.execute("""INSERT INTO app_ai_preset (profile_name, title, question, action, sort_order)
                                  VALUES (:pn, :t, :q, :a, :so) RETURNING id INTO :out""",
                               {"pn": profile_name or None, "t": title.strip(), "q": question.strip(), "a": action or "runsql", "so": sort_order, "out": out})
             await conn.commit()
@@ -71,7 +71,7 @@ async def create_preset(pool, title: str, question: str, action: str = "runsql",
 async def update_preset(pool, preset_id: int, title: str, question: str, action: str = "runsql", profile_name: str | None = None) -> bool:
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
-            await cur.execute("""UPDATE ai_prompt_preset SET title = :t, question = :q, action = :a, profile_name = :pn WHERE id = :id""",
+            await cur.execute("""UPDATE app_ai_preset SET title = :t, question = :q, action = :a, profile_name = :pn WHERE id = :id""",
                               {"t": title.strip(), "q": question.strip(), "a": action or "runsql", "pn": profile_name or None, "id": int(preset_id)})
             n = cur.rowcount
             await conn.commit()
@@ -81,7 +81,7 @@ async def update_preset(pool, preset_id: int, title: str, question: str, action:
 async def delete_preset(pool, preset_id: int) -> bool:
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
-            await cur.execute("DELETE FROM ai_prompt_preset WHERE id = :id", {"id": int(preset_id)})
+            await cur.execute("DELETE FROM app_ai_preset WHERE id = :id", {"id": int(preset_id)})
             n = cur.rowcount
             await conn.commit()
             return n > 0

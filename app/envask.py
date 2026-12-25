@@ -13,7 +13,7 @@ Select AI 프로필을 출처 × 방식마다 하나씩 둔다. 이름이 `ENV_`
     RESOURCE·LEVEL 같은 예약어를 그래프 변수로 써서 ORA-40957(missing variable name) 이 났다.
   그래프·안내문 붙임 — gpt-oss-120b 6/6 실행, 5/6 정답(Llama 4/6 실행).  표 — gpt-oss-120b 6/6 실행, 5/6 정답.
   → 그래프에는 주석 같은 설명이 붙지 않는다. 안내문(GRAPH_HINT)을 질문 뒤에 붙여 보내고, 화면에 그대로 보여 준다.
-    AI_QUERY_LOG 에는 질문만 남긴다(source='ENV').
+    APP_AI_LOG 에는 질문만 남긴다(source='ENV').
 
 실행: showsql 로 문장만 받고 앱이 실행한다 — 결과를 가리려면(시연 모드) 앱이 행을 받아야 한다.
 SELECT·WITH 한 문장, ENV_* 테이블·그래프와 허용한 함수만, 읽기 전용 · 60초 · 200건까지. 거름망은 check_sql(토큰 검사) — 표 프로필에는 enforce_object_list 도 건다.
@@ -467,7 +467,7 @@ _SIDE_LABEL = {"sql": "관계형 SQL", "pgq": "SQL/PGQ"}
 
 
 async def compare_custom(pool, source: str, sql: str, pgq: str, mask: bool) -> dict:
-    """직접 쓴 문장을 실행한다(채운 쪽만). 응답은 `eg.compare` 와 같은 평면 구조. 이력(AI_QUERY_LOG)에는 남기지 않는다.
+    """직접 쓴 문장을 실행한다(채운 쪽만). 응답은 `eg.compare` 와 같은 평면 구조. 이력(APP_AI_LOG)에는 남기지 않는다.
 
     문장에는 스키마를 적지 않는다 — 접속의 CURRENT_SCHEMA 를 출처의 스키마로 바꿔, 검사를 통과한 원문 그대로 실행한다.
     하나라도 거부되면 어느 쪽도 실행하지 않는다.

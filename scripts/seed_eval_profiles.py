@@ -150,8 +150,8 @@ async def register(conn, name: str) -> int:
                                  response => :r, feedback_content => :f, operation => 'add'); END;""",
                               {"p": name, "t": statement, "r": x["sql"], "f": x["note"]})
             # 앱의 「피드백 · Few-shot」 목록에도 보이게
-            await cur.execute("DELETE FROM ai_feedback_log WHERE profile_name = :p AND DBMS_LOB.SUBSTR(question, 4000, 1) = :q", {"p": name, "q": x["question"]})
-            await cur.execute("""INSERT INTO ai_feedback_log (log_id, profile_name, question, generated_sql, sql_id, feedback_type, feedback_content, corrected_sql, source)
+            await cur.execute("DELETE FROM app_ai_feedback WHERE profile_name = :p AND DBMS_LOB.SUBSTR(question, 4000, 1) = :q", {"p": name, "q": x["question"]})
+            await cur.execute("""INSERT INTO app_ai_feedback (log_id, profile_name, question, generated_sql, sql_id, feedback_type, feedback_content, corrected_sql, source)
                                  VALUES (NULL, :p, :q, :s, :sid, 'negative', :f, :s, 'FEWSHOT')""",
                               {"p": name, "q": x["question"], "s": x["sql"], "sid": sql_id or None, "f": x["note"]})
             await conn.commit()

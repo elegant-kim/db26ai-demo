@@ -82,7 +82,7 @@
 - 주소에는 중립 키만 쓴다(`demo=docimpact`). 이름이 주소나 로그에 남지 않는다.
 
 ```sql
-CREATE TABLE live_demo (
+CREATE TABLE app_demo (
   demo_key    VARCHAR2(30) PRIMARY KEY,          -- 주소에 쓰는 중립 키: docimpact, agent
   label       VARCHAR2(100 CHAR) NOT NULL,       -- 목록에 보이는 이름(시드는 중립 이름)
   kind        VARCHAR2(20) NOT NULL,             -- 화면 종류: docimpact | agent
@@ -212,7 +212,7 @@ CREATE TABLE live_demo (
 
 ## 8. NL2SQL 예시 질문 묶음
 
-지금 상태(2026-12-17 확인): 예시 질문은 DB(`AI_PROMPT_PRESET`)에 있고 프로필 이름 패턴으로 걸러 보인다. `%SH%` 14건, `%RETAIL%` 10건, 공통 3건, `%SSB%` 10건(맞는 프로필이 없어 어디에도 안 보인다). 화면에는 고른 프로필의 것만 한 목록으로 나와 묶음이 보이지 않는다.
+지금 상태(2026-12-17 확인): 예시 질문은 DB(`APP_AI_PRESET`)에 있고 프로필 이름 패턴으로 걸러 보인다. `%SH%` 14건, `%RETAIL%` 10건, 공통 3건, `%SSB%` 10건(맞는 프로필이 없어 어디에도 안 보인다). 화면에는 고른 프로필의 것만 한 목록으로 나와 묶음이 보이지 않는다.
 
 바꿀 것.
 

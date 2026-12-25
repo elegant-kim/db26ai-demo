@@ -3,7 +3,7 @@ import { postSse } from '@/composables/useSse'
 import { fromDualityRelational, type Rows } from './normalize'
 import type { Step } from './types/steps'
 
-export const ORDER_VIEW = 'ORDERS_DV'
+export const ORDER_VIEW = 'JDV_ORDER_DV'
 
 export type DualityDoc = Record<string, unknown>
 export interface OrderItem { itemId: number; lineNo: number; quantity: number; unitPrice: number; product?: { productId: number; name?: string; category?: string } }

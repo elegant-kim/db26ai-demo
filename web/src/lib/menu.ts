@@ -24,7 +24,7 @@ export const MENUS: MenuDef[] = [
   { id: 'duality', label: 'Duality', title: 'JSON Relational Duality', subtitle: '관계형 ↔ JSON, 하나의 데이터', icon: Braces, path: '/duality' },
   { id: 'productivity', label: '생산성', title: '개발생산성 향상', subtitle: 'Lock-Free Reservations · Priority Transactions · OCI 환경 모니터링', icon: Zap, path: '/productivity' },
   { id: 'perf', label: 'DB성능관리', title: 'DB성능관리', subtitle: '정기 점검 · AWR 분석 — 수집 → 분석 → 진단결과 → 보고서', icon: Activity, path: '/perf' },
-  // 2026-12-17: 옛 「AI Agent」 자리. 누르면 데모 목록이 펼쳐진다(TopNav) — 목록은 DB 의 LIVE_DEMO(stores/live.ts), AI Agent 는 그 한 줄이다
+  // 2026-12-17: 옛 「AI Agent」 자리. 누르면 데모 목록이 펼쳐진다(TopNav) — 목록은 DB 의 APP_DEMO(stores/live.ts), AI Agent 는 그 한 줄이다
   { id: 'live', label: '라이브 데모', title: '라이브 데모', subtitle: '고르는 데모 — 문서 영향분석 · AI Agent', icon: MonitorPlay, path: '/live' },
   { id: 'manual', label: '매뉴얼', title: '매뉴얼', subtitle: '기능 지도 · 사용 설명서 · 현재 상태', icon: BookOpen, path: '/manual' },
 ]

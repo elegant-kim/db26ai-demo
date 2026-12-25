@@ -375,7 +375,7 @@ class TestRegistry:
         assert q.pgq.split("ORDER BY")[-1].strip() == q.sql.split("ORDER BY")[-1].strip()
         for text in (pgx.fill(q.pgq, gs), pgx.fill(q.sql, gs), pgx.fill(q.pgq, gs, test=True)):
             assert "{T}" not in text and "{MODEL}" not in text and ";" not in text
-        assert f"gx_{gs.code.lower()}_graph" in pgx.fill(q.pgq, gs) and f"pytest_gx_{gs.code.lower()}_graph" in pgx.fill(q.pgq, gs, test=True)
+        assert f"pgr_{gs.code.lower()}_graph" in pgx.fill(q.pgq, gs) and f"pytest_pgr_{gs.code.lower()}_graph" in pgx.fill(q.pgq, gs, test=True)
         assert q.title and q.question and q.what and not q.question.endswith(".")
         # 집계는 GRAPH_TABLE 바깥(ORA-49011) — 안에서는 길이 한정 경로 위의 변수(간선 e · 거친 정점 m)에만 쓴다
         for inside in _graph_tables(q.pgq):
@@ -401,27 +401,27 @@ class TestRegistry:
     def test_한_문장_예에_넷이_다_있다(self):
         q = next(q for q in pgx.COURSE.queries if q.key == "one_statement")
         text = pgx.fill(q.pgq, pgx.COURSE)
-        for word in ("GRAPH_TABLE", "LEFT JOIN gx_crs_enroll", "JSON_OBJECT", "VECTOR_DISTANCE", "FROM doc_chunks"):
+        for word in ("GRAPH_TABLE", "LEFT JOIN pgr_crs_enroll", "JSON_OBJECT", "VECTOR_DISTANCE", "FROM doc_chunks"):
             assert word in text, word
         assert re.search(r"\(SELECT VECTOR_EMBEDDING\(\w+ USING g\.needs AS data\) FROM dual\)", text), "임베딩은 스칼라 서브쿼리로 감싼다"
 
     def test_이름은_접두어로만_만든다(self):
-        assert pgx.table_name(pgx.SOCIAL, "person") == "GX_SNS_PERSON" and pgx.graph_name(pgx.BANK) == "GX_BANK_GRAPH"
-        assert pgx.table_name(pgx.COURSE, "prereq", test=True) == "PYTEST_GX_CRS_PREREQ"
-        for bad in ("ENV_GRAPH", "DOC_CHUNKS", "GX_SNS_PERSON; DROP TABLE X", "SALES", "PYTEST_RDF", "GX_"):
+        assert pgx.table_name(pgx.SOCIAL, "person") == "PGR_SNS_PERSON" and pgx.graph_name(pgx.BANK) == "PGR_BANK_GRAPH"
+        assert pgx.table_name(pgx.COURSE, "prereq", test=True) == "PYTEST_PGR_CRS_PREREQ"
+        for bad in ("ENV_GRAPH", "DOC_CHUNKS", "PGR_SNS_PERSON; DROP TABLE X", "SALES", "PYTEST_RDF", "PGR_"):
             with pytest.raises((pgx.PgxError, ValueError)):
                 pgx._guard(bad)
         for gs in pgx.SETS.values():
             for s in pgx.statements(gs) + pgx.statements(gs, test=True):
                 assert "{T}" not in s["sql"]
             made = re.findall(r"(?:CREATE TABLE|CREATE PROPERTY GRAPH|INSERT INTO) (\w+)", " ".join(s["sql"] for s in pgx.statements(gs, test=True)))
-            assert made and all(m.startswith(f"pytest_gx_{gs.code.lower()}_") for m in made), made
+            assert made and all(m.startswith(f"pytest_pgr_{gs.code.lower()}_") for m in made), made
 
     def test_생성_문장의_순서는_테이블_데이터_그래프다(self):
         keys = [s["key"] for s in pgx.statements(pgx.SOCIAL)]
         assert keys == ["table:person", "table:follow", "table:post", "table:like", "data:person", "data:follow", "data:post", "data:like", "graph"]
         ddl = pgx.statements(pgx.SOCIAL)[-1]["sql"]
-        assert "gx_sns_post AS post" in ddl and "gx_sns_post AS wrote" in ddl, "게시글 테이블은 정점이자 간선(작성)이다"
+        assert "pgr_sns_post AS post" in ddl and "pgr_sns_post AS wrote" in ddl, "게시글 테이블은 정점이자 간선(작성)이다"
 
     def test_그래프의_라벨과_변수에_예약어가_없다(self):
         reserved = {"LEVEL", "RESOURCE", "USER", "DATE", "NUMBER", "COMMENT", "SIZE", "MODE", "TABLE", "ORDER", "GROUP", "START", "END"}
@@ -433,9 +433,9 @@ class TestRegistry:
 
     def test_펼치기_문장은_그_종류의_간선마다_한_갈래다(self):
         sql = pgx.expand_sql(pgx.SOCIAL, "person")
-        assert sql.count("GRAPH_TABLE (gx_sns_graph") == 4 and sql.count(":key") == 4 and sql.count("UNION ALL") == 3
+        assert sql.count("GRAPH_TABLE (pgr_sns_graph") == 4 and sql.count(":key") == 4 and sql.count("UNION ALL") == 3
         assert pgx.expand_sql(pgx.SOCIAL, "post").count("GRAPH_TABLE") == 2
-        assert pgx.expand_sql(pgx.BANK, "account", test=True).count("pytest_gx_bank_graph") == 2
+        assert pgx.expand_sql(pgx.BANK, "account", test=True).count("pytest_pgr_bank_graph") == 2
         with pytest.raises(pgx.PgxError):
             pgx.expand_sql(pgx.BANK, "person")
 
@@ -530,9 +530,9 @@ class TestAsk:
             pgxask.hint(pgx.COURSE)
 
     def test_프로필_이름(self):
-        assert pgxask.profile_name(pgx.SOCIAL) == "GX_SNS_PGQ" and pgxask.profile_name(pgx.BANK, True) == "PYTEST_GX_BANK_PGQ"
-        assert pgxask.allowed(pgx.BANK) == (("GX_BANK_ACCOUNT", "GX_BANK_TRANSFER"), ("GX_BANK_GRAPH",))
-        assert pgxask.allowed(pgx.SOCIAL, True)[1] == ("PYTEST_GX_SNS_GRAPH",)
+        assert pgxask.profile_name(pgx.SOCIAL) == "PGR_SNS_PGQ" and pgxask.profile_name(pgx.BANK, True) == "PYTEST_PGR_BANK_PGQ"
+        assert pgxask.allowed(pgx.BANK) == (("PGR_BANK_ACCOUNT", "PGR_BANK_TRANSFER"), ("PGR_BANK_GRAPH",))
+        assert pgxask.allowed(pgx.SOCIAL, True)[1] == ("PYTEST_PGR_SNS_GRAPH",)
 
     @pytest.mark.parametrize("gs", ASK_SETS, ids=lambda g: g.id)
     def test_안내문은_그래프_정의의_라벨과_속성을_빠짐없이_적는다(self, gs):
@@ -593,31 +593,31 @@ class TestAsk:
     def test_Select_AI_가_만드는_꼴도_통과한다(self):
         """스키마를 붙이고 이름을 따옴표로 감싼 그래프, 따옴표 속성, 긴 변수 이름 — 재면서 본 꼴."""
         ok = [
-            'SELECT DISTINCT name FROM GRAPH_TABLE("OWNER1"."GX_SNS_GRAPH" MATCH (a IS "PERSON") -[f IS "FOLLOWS"]-> (b IS "PERSON") '
+            'SELECT DISTINCT name FROM GRAPH_TABLE("OWNER1"."PGR_SNS_GRAPH" MATCH (a IS "PERSON") -[f IS "FOLLOWS"]-> (b IS "PERSON") '
             "WHERE UPPER(a.\"NAME\") = UPPER('한이솔') COLUMNS (b.\"NAME\" AS name))",
-            "SELECT city, COUNT(*) AS n FROM (SELECT city FROM GRAPH_TABLE(gx_sns_graph MATCH (p IS person) COLUMNS (p.city AS city))) GROUP BY city",
-            "WITH f AS (SELECT name FROM GRAPH_TABLE(gx_sns_graph MATCH (a IS person) -[e IS follows]->{1,3} (b IS person) "
+            "SELECT city, COUNT(*) AS n FROM (SELECT city FROM GRAPH_TABLE(pgr_sns_graph MATCH (p IS person) COLUMNS (p.city AS city))) GROUP BY city",
+            "WITH f AS (SELECT name FROM GRAPH_TABLE(pgr_sns_graph MATCH (a IS person) -[e IS follows]->{1,3} (b IS person) "
             "COLUMNS (b.name AS name, COUNT(e.follow_id) AS hops))) SELECT name FROM f ORDER BY name FETCH FIRST 3 ROWS ONLY",
-            "SELECT p.name FROM gx_sns_person p JOIN gx_sns_follow f ON f.dst_id = p.person_id",
+            "SELECT p.name FROM pgr_sns_person p JOIN pgr_sns_follow f ON f.dst_id = p.person_id",
         ]
         for sql in ok:
             assert pgxask.check_sql(sql, pgx.SOCIAL, "OWNER1") is None, (sql, pgxask.check_sql(sql, pgx.SOCIAL, "OWNER1"))
 
     @pytest.mark.parametrize("sql", [
-        "SELECT * FROM ai_query_log",                                                          # 다른 테이블
-        "SELECT * FROM gx_sns_person p, user_tables t",                                        # 쉼표 뒤의 다른 테이블
+        "SELECT * FROM app_ai_log",                                                          # 다른 테이블
+        "SELECT * FROM pgr_sns_person p, user_tables t",                                        # 쉼표 뒤의 다른 테이블
         "SELECT * FROM GRAPH_TABLE(env_graph MATCH (a IS oci_resource) COLUMNS (a.ocid AS o))",  # 다른 그래프
-        "SELECT * FROM GRAPH_TABLE(gx_bank_graph MATCH (a IS account) COLUMNS (a.holder AS h))",  # 다른 세트의 그래프
-        "SELECT * FROM gx_bank_account",                                                       # 다른 세트의 테이블
-        "SELECT * FROM pytest_gx_sns_person",                                                  # 테스트 한 벌의 테이블
-        'SELECT * FROM "OTHER"."GX_SNS_PERSON"',                                               # 다른 스키마
-        "SELECT * FROM GRAPH_TABLE(\"OTHER\".\"GX_SNS_GRAPH\" MATCH (a IS person) COLUMNS (a.name AS n))",
-        "DELETE FROM gx_sns_person",                                                           # DML
-        "SELECT name FROM gx_sns_person FOR UPDATE",
-        "SELECT name FROM gx_sns_person; DROP TABLE gx_sns_person",                            # 두 문장
-        "SELECT SYS_CONTEXT('USERENV', 'SESSION_USER') FROM gx_sns_person",                    # 허용 밖 함수
-        "SELECT DBMS_RANDOM.VALUE FROM gx_sns_person",                                         # 패키지
-        "SELECT HTTPURITYPE('http://example.invalid').getclob() FROM gx_sns_person",
+        "SELECT * FROM GRAPH_TABLE(pgr_bank_graph MATCH (a IS account) COLUMNS (a.holder AS h))",  # 다른 세트의 그래프
+        "SELECT * FROM pgr_bank_account",                                                       # 다른 세트의 테이블
+        "SELECT * FROM pytest_pgr_sns_person",                                                  # 테스트 한 벌의 테이블
+        'SELECT * FROM "OTHER"."PGR_SNS_PERSON"',                                               # 다른 스키마
+        "SELECT * FROM GRAPH_TABLE(\"OTHER\".\"PGR_SNS_GRAPH\" MATCH (a IS person) COLUMNS (a.name AS n))",
+        "DELETE FROM pgr_sns_person",                                                           # DML
+        "SELECT name FROM pgr_sns_person FOR UPDATE",
+        "SELECT name FROM pgr_sns_person; DROP TABLE pgr_sns_person",                            # 두 문장
+        "SELECT SYS_CONTEXT('USERENV', 'SESSION_USER') FROM pgr_sns_person",                    # 허용 밖 함수
+        "SELECT DBMS_RANDOM.VALUE FROM pgr_sns_person",                                         # 패키지
+        "SELECT HTTPURITYPE('http://example.invalid').getclob() FROM pgr_sns_person",
         "SELECT 1 FROM dual",                                                                  # 예제를 읽지 않는 문장
         "",
     ])
@@ -626,11 +626,11 @@ class TestAsk:
 
     def test_거름의_허용_목록은_세트마다_따로이고_OCI_의_것은_그대로다(self):
         from app import envask as ea
-        bank = "SELECT h FROM GRAPH_TABLE(gx_bank_graph MATCH (a IS account) COLUMNS (a.holder AS h))"
+        bank = "SELECT h FROM GRAPH_TABLE(pgr_bank_graph MATCH (a IS account) COLUMNS (a.holder AS h))"
         assert pgxask.check_sql(bank, pgx.BANK, "OWNER1") is None and pgxask.check_sql(bank, pgx.SOCIAL, "OWNER1")
         assert pgxask.check_sql(bank, pgx.BANK, "OWNER1", test=True), "테스트 한 벌은 시연용 그래프를 읽지 못한다"
         assert ea._EnvStatement.allowed_tables == ea.TABLES and ea._EnvStatement.allowed_graphs == ("ENV_GRAPH",)
-        assert ea.check_sql(bank, "OWNER1") and ea.check_sql("SELECT * FROM gx_sns_person", "OWNER1")
+        assert ea.check_sql(bank, "OWNER1") and ea.check_sql("SELECT * FROM pgr_sns_person", "OWNER1")
         env = "SELECT n FROM GRAPH_TABLE(env_graph MATCH (a IS oci_resource) COLUMNS (a.display_name AS n))"
         assert ea.check_sql(env, "OWNER1") is None and pgxask.check_sql(env, pgx.BANK, "OWNER1")
 
@@ -697,7 +697,7 @@ ASK_ANSWERS: dict[tuple[str, str], object] = {
 class TestAskRetry:
     """문장을 만들지 못하면 한 번 더 묻는다 — 거름에 걸린 문장은 다시 묻지 않는다 (DB · LLM 없이)."""
 
-    SQL = "SELECT DISTINCT name FROM GRAPH_TABLE (GX_SNS_GRAPH MATCH (a IS person) -[e IS follows]-> (b IS person) COLUMNS (b.name AS name))"
+    SQL = "SELECT DISTINCT name FROM GRAPH_TABLE (PGR_SNS_GRAPH MATCH (a IS person) -[e IS follows]-> (b IS person) COLUMNS (b.name AS name))"
 
     def _patch(self, monkeypatch, answers):
         from app import envask, pgxask, select_ai

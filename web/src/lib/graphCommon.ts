@@ -92,15 +92,15 @@ export const WHY = {
     tableSide: '테이블로 보면',
     graphSide: '그래프로 보면',
     tables: [
-      { caption: 'GX_CRS_COURSE — 과목', head: ['course_id', 'title', 'category'], rows: CHAIN_NODES.map((n) => [String(n.id), n.name, n.category]) },
-      { caption: 'GX_CRS_PREREQ — 선수과목', head: ['prereq_id', 'course_id', 'needs_id'], rows: CHAIN_EDGES.map((e) => [String(e.id), String(e.src), String(e.dst)]) },
+      { caption: 'PGR_CRS_COURSE — 과목', head: ['course_id', 'title', 'category'], rows: CHAIN_NODES.map((n) => [String(n.id), n.name, n.category]) },
+      { caption: 'PGR_CRS_PREREQ — 선수과목', head: ['prereq_id', 'course_id', 'needs_id'], rows: CHAIN_EDGES.map((e) => [String(e.id), String(e.src), String(e.dst)]) },
     ] as MiniTable[],
     caption: '대학 수강 예제(지어낸 데이터)의 과목 8건 중 4건, 선수과목 8건 중 3건. 왼쪽은 테이블의 행, 오른쪽은 같은 행을 노드와 간선으로 그린 것이다.',
     columnNote: '원 안의 숫자는 course_id 다. 화살표는 「이 과목을 들으려면 저 과목을 먼저」 의 방향이다.',
     mapTitle: '행과 그래프의 대응',
     map: [
-      { from: 'GX_CRS_COURSE 의 행 4건', to: '노드 4개' },
-      { from: 'GX_CRS_PREREQ 의 행 3건', to: '간선 3개' },
+      { from: 'PGR_CRS_COURSE 의 행 4건', to: '노드 4개' },
+      { from: 'PGR_CRS_PREREQ 의 행 3건', to: '간선 3개' },
       { from: '컬럼 — title · category', to: '속성' },
     ],
     aria: '과목 인공지능에서 알고리즘으로, 알고리즘에서 자료구조로, 자료구조에서 프로그래밍 기초로 선수과목 화살표가 이어지는 사슬',
@@ -193,8 +193,8 @@ export const MODELS = {
     ],
     pgEdge: { label: 'requires', props: [] as string[] },
     pgRows: [
-      { caption: 'GX_CRS_COURSE — 노드가 되는 행 2건', head: ['course_id', 'title', 'category'], rows: [['7', '인공지능', '전공선택'], ['4', '알고리즘', '전공필수']] },
-      { caption: 'GX_CRS_PREREQ — 간선이 되는 행 1건', head: ['prereq_id', 'course_id', 'needs_id'], rows: [['5', '7', '4']] },
+      { caption: 'PGR_CRS_COURSE — 노드가 되는 행 2건', head: ['course_id', 'title', 'category'], rows: [['7', '인공지능', '전공선택'], ['4', '알고리즘', '전공필수']] },
+      { caption: 'PGR_CRS_PREREQ — 간선이 되는 행 1건', head: ['prereq_id', 'course_id', 'needs_id'], rows: [['5', '7', '4']] },
     ] as MiniTable[],
     pgNote: '이미 있는 테이블의 행 3건이다 — 그래프를 위해 새로 적는 것은 없다.',
     /** 그림은 이 순서에 기댄다: 0 사실 · 1 주어의 종류 · 2 목적어의 종류 · 3, 4 종류의 계층(어휘) */
@@ -287,11 +287,11 @@ FROM TABLE(SEM_MATCH(
   '<네트워크 소유자>', '<네트워크>'))`
 
 /** 「테이블을 고치면 그래프에 바로 보인다」 의 실측에 쓴 문장 (2026-12-25, 풀 밖 접속 하나 · 커밋 없음) */
-export const TX_PROBE_SQL = `UPDATE gx_crs_course SET title = :n WHERE course_id = :i;
+export const TX_PROBE_SQL = `UPDATE pgr_crs_course SET title = :n WHERE course_id = :i;
 -- :n = '자료구조론', :i = 3 (자료구조). 커밋하지 않는다
 
 SELECT COUNT(*)
-FROM GRAPH_TABLE (gx_crs_graph
+FROM GRAPH_TABLE (pgr_crs_graph
     MATCH (c IS course) -[IS requires]-> (p IS course)
     WHERE p.title = :n
     COLUMNS (c.title AS title));
@@ -388,7 +388,7 @@ export const ORACLE = {
       { label: 'UPDATE 후 · 커밋 전', value: '2건', body: '같은 접속에서 같은 조회' },
       { label: 'ROLLBACK 후', value: '0건', body: '되돌리면 그래프에서도 없다' },
     ],
-    caption: '테이블 GX_CRS_COURSE 에서 과목 이름 「자료구조」 를 「자료구조론」 으로 고치고, 커밋하기 전에 같은 접속에서 GRAPH_TABLE 패턴으로 조회한 건수. 새 이름의 노드만 찾는 조회는 0건 → 1건 → 0건이었다.',
+    caption: '테이블 PGR_CRS_COURSE 에서 과목 이름 「자료구조」 를 「자료구조론」 으로 고치고, 커밋하기 전에 같은 접속에서 GRAPH_TABLE 패턴으로 조회한 건수. 새 이름의 노드만 찾는 조회는 0건 → 1건 → 0건이었다.',
     sqlLabel: '실행한 문장',
     aria: '과목 이름을 고치기 전 0건, 고친 뒤 커밋 전 2건, 롤백한 뒤 0건으로 바뀌는 세 단계',
   },

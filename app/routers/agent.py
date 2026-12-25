@@ -75,7 +75,7 @@ async def demo_team_drop(test: bool = False):
 
 @router.post("/run")
 async def run(req: RunRequest):
-    """DBMS_CLOUD_AI_AGENT.RUN_TEAM — 답 + team_exec_id + 단계(태스크)·툴 호출(Thinking) + AI_QUERY_LOG(source RUN_TEAM). conversation_id 로 멀티턴."""
+    """DBMS_CLOUD_AI_AGENT.RUN_TEAM — 답 + team_exec_id + 단계(태스크)·툴 호출(Thinking) + APP_AI_LOG(source RUN_TEAM). conversation_id 로 멀티턴."""
     if not req.team_name or not req.prompt.strip():
         return JSONResponse(status_code=400, content={"success": False, "error": "team_name 과 prompt 가 필요합니다."})
     pool = await get_pool()
@@ -93,7 +93,7 @@ async def run(req: RunRequest):
 
 @router.get("/history")
 async def history(q: str = "", date_from: str = "", date_to: str = "", team: str = "", state: str = "", page: int = 1, size: int = 20):
-    """Agent History — USER_AI_AGENT_TEAM_HISTORY ⋈ AI_QUERY_LOG(exec_id) ⋈ 최근 피드백. 필터 질문 LIKE·기간·팀·상태."""
+    """Agent History — USER_AI_AGENT_TEAM_HISTORY ⋈ APP_AI_LOG(exec_id) ⋈ 최근 피드백. 필터 질문 LIKE·기간·팀·상태."""
     pool = await get_pool()
     if pool is None:
         return _503()

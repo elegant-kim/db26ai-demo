@@ -2,14 +2,14 @@
 
 OCI 환경의 질문(`app/envask.py`)과 같은 방식이고 응답의 모양도 같다(OCI 에만 있는 출처 · 가림은 없다):
 
-  프로필   세트마다 하나 `GX_<코드>_PGQ`(통합 테스트는 `PYTEST_GX_…`) — object_list 는 그 세트의 그래프 하나, 모델 · 크리덴셜은
+  프로필   세트마다 하나 `PGR_<코드>_PGQ`(통합 테스트는 `PYTEST_PGR_…`) — object_list 는 그 세트의 그래프 하나, 모델 · 크리덴셜은
           OCI 의 질문이 쓰는 기준 프로필(`envask.BASE_PREFER`)에서 복사, max_tokens 8192. 그래프 프로필에는 enforce_object_list 를
           걸지 않는다(걸면 그래프 질문을 전부 거부한다 — envask 머리말)
   안내문   `hint` — 정점 · 간선 · 속성 · 값의 줄은 세트의 정의(`app/pgx.py` 의 레지스트리와 시드)에서 조립하고, 세트마다 손으로 적은
           줄(`Ask.notes` — 여러 단계와 고리의 예)과 공통 줄(`_RULES`)을 붙인다. 이 DB 에서 실행해 확인한 꼴만 가르친다
   거름     `check_sql` — envask 의 토큰 검사 클래스에 허용 목록만 바꿔 준다: 그 세트의 테이블과 그래프
   실행     읽기 전용 트랜잭션 · 풀 밖 접속 · 60초 · 200건(envask 의 `_execute`)
-  이력     AI_QUERY_LOG 의 source = 'PGX'(질문만 — 안내문은 빼고). 프로필은 NL2SQL 의 프로필 목록에 뜨지 않는다(`select_ai.list_profiles`)
+  이력     APP_AI_LOG 의 source = 'PGX'(질문만 — 안내문은 빼고). 프로필은 NL2SQL 의 프로필 목록에 뜨지 않는다(`select_ai.list_profiles`)
 
 예시 질문(`Ask.examples`)은 안내문을 붙여 재서 5회 중 4회 이상 맞은 것만 둔다 — 정답의 건수는 시드에서 계산한 값이다.
 2026-12-25 측정(gpt-oss-120b): 지금 안내문으로 SNS 115회 중 107회 · 금융 110회 중 102회 정답, 안내문 없이는 50회 중 36회 · 55회 중 28회.
@@ -30,8 +30,8 @@ from app.redact import redact
 
 logger = logging.getLogger(__name__)
 
-SOURCE = "PGX"                    # AI_QUERY_LOG.source (VARCHAR2(16), 값의 제약 없음) — OCI 의 질문은 'ENV'
-_PROFILE = re.compile(r"^(PYTEST_)?GX_[A-Z]{2,6}_PGQ$")
+SOURCE = "PGX"                    # APP_AI_LOG.source (VARCHAR2(16), 값의 제약 없음) — OCI 의 질문은 'ENV'
+_PROFILE = re.compile(r"^(PYTEST_)?PGR_[A-Z]{2,6}_PGQ$")
 _FEW = 8                          # 값의 가짓수가 이 아래면 안내문에 값을 늘어놓는다
 
 # 세트와 무관한 줄 — SQL/PGQ 로 적는 법. 안 되는 꼴(+ · * · SHORTEST — ORA-40985 · ORA-40987)은 쓰지 말라고 적는다
@@ -54,7 +54,7 @@ def ask_set(set_id: str) -> pgx.GraphSet:
 
 
 def profile_name(gs: pgx.GraphSet, test: bool = False) -> str:
-    name = sqlsafe.ident(f"{'PYTEST_' if test else ''}GX_{gs.code}_PGQ", "프로필 이름")
+    name = sqlsafe.ident(f"{'PYTEST_' if test else ''}PGR_{gs.code}_PGQ", "프로필 이름")
     if not _PROFILE.match(name):
         raise pgx.PgxError(f"질문용 프로필 이름이 아닙니다: {name}")
     return name

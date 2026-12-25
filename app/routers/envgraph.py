@@ -120,7 +120,7 @@ async def env_ask_setup(req: AskSetupRequest):
 
 @router.post("/ask")
 async def env_ask(req: AskRequest):
-    """자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 AI_QUERY_LOG(source=ENV)."""
+    """자연어 질문 → Select AI showsql(그래프면 SQL/PGQ) → 앱이 실행(200행까지)·가림. 이력은 APP_AI_LOG(source=ENV)."""
     return await _run(ea.ask, req.source, req.mode, req.question, eg.effective_mask(req.source, req.mask), req.use_hint)
 
 

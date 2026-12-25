@@ -1,4 +1,4 @@
-"""답변 피드백 — DBMS_CLOUD_AI.FEEDBACK + AI_FEEDBACK_LOG 를 한 서비스로 (고객사 PoC 확장 1-B, 2026-09-30).
+"""답변 피드백 — DBMS_CLOUD_AI.FEEDBACK + APP_AI_FEEDBACK 를 한 서비스로 (고객사 PoC 확장 1-B, 2026-09-30).
 
 2026-09-30 실측(docs/verified-signatures.md §6):
 - FEEDBACK 은 프로필에 **`embedding_model` 속성**이 있어야 한다 — 없으면 ORA-20048.
@@ -55,7 +55,7 @@ async def feedback_status(pool, profile_name: str) -> dict:
                     out["index_rows"] = int((await cur.fetchone())[0])
                 except Exception as e:
                     logger.warning("[feedback] VECTAB 행 수 조회 실패 (%s): %s", row[0], e)
-            await cur.execute("SELECT COUNT(*) FROM ai_feedback_log WHERE profile_name = :p", {"p": profile_name})
+            await cur.execute("SELECT COUNT(*) FROM app_ai_feedback WHERE profile_name = :p", {"p": profile_name})
             out["app_rows"] = int((await cur.fetchone())[0])
     out["ready"] = bool(out["embedding_model"])
     return out
@@ -128,7 +128,7 @@ def feedback_call_text(profile: str, statement: str, feedback_type: str, correct
 
 async def submit_feedback(pool, log_id: int, feedback_type: str, feedback_content: str = "", corrected_sql: str = "",
                           source: str = "INLINE") -> dict:
-    """한 트랜잭션: (기존 피드백 있으면 Oracle delete + 앱 행 삭제) → SELECT AI 문장 확보 → FEEDBACK add → AI_FEEDBACK_LOG INSERT.
+    """한 트랜잭션: (기존 피드백 있으면 Oracle delete + 앱 행 삭제) → SELECT AI 문장 확보 → FEEDBACK add → APP_AI_FEEDBACK INSERT.
     Oracle 호출이 실패하면 앱 행도 남기지 않고 오류를 그대로 올린다(원칙 1-B)."""
     if feedback_type not in FEEDBACK_TYPES:
         raise ValueError("feedback_type 은 positive/negative 만 됩니다.")
@@ -139,7 +139,7 @@ async def submit_feedback(pool, log_id: int, feedback_type: str, feedback_conten
     t0 = time.time()
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
-            await cur.execute("SELECT id, profile_name, question, generated_sql, conversation_id FROM ai_query_log WHERE id = :id", {"id": int(log_id)})
+            await cur.execute("SELECT id, profile_name, question, generated_sql, conversation_id FROM app_ai_log WHERE id = :id", {"id": int(log_id)})
             rows = await _rows(cur)
             if not rows:
                 raise LookupError(f"이력이 없습니다: {log_id}")
@@ -152,15 +152,15 @@ async def submit_feedback(pool, log_id: int, feedback_type: str, feedback_conten
             try:
                 await cur.execute("BEGIN DBMS_CLOUD_AI.SET_PROFILE(:p); END;", {"p": profile})
                 # 같은 이력에 이미 피드백이 있으면 지우고 다시 넣는다(수정 API 없음)
-                await cur.execute("SELECT COUNT(*) FROM ai_feedback_log WHERE log_id = :id", {"id": int(log_id)})
+                await cur.execute("SELECT COUNT(*) FROM app_ai_feedback WHERE log_id = :id", {"id": int(log_id)})
                 had = int((await cur.fetchone())[0])
                 if had:
                     await cur.execute("BEGIN DBMS_CLOUD_AI.FEEDBACK(profile_name => :p, sql_text => :t, operation => 'delete'); END;", {"p": profile, "t": statement})
-                    await cur.execute("DELETE FROM ai_feedback_log WHERE log_id = :id", {"id": int(log_id)})
+                    await cur.execute("DELETE FROM app_ai_feedback WHERE log_id = :id", {"id": int(log_id)})
                 sql_id = await _ensure_mapped(cur, statement)
                 await add_feedback(cur, profile, statement, feedback_type, corrected_sql, feedback_content)
                 out = cur.var(int)
-                await cur.execute("""INSERT INTO ai_feedback_log (log_id, profile_name, conversation_id, question, generated_sql, sql_id, feedback_type,
+                await cur.execute("""INSERT INTO app_ai_feedback (log_id, profile_name, conversation_id, question, generated_sql, sql_id, feedback_type,
                                      feedback_content, corrected_sql, source, updated_at)
                                      VALUES (:log_id, :p, :cid, :q, :gs, :sid, :ft, :fc, :cs, :src, CASE WHEN :had > 0 THEN SYSTIMESTAMP END)
                                      RETURNING id INTO :out""",
@@ -182,7 +182,7 @@ async def delete_feedback(pool, feedback_id: int) -> dict:
     """Oracle FEEDBACK(delete) + 앱 행 삭제. 같은 질문의 다른 앱 행이 남아 있어도 Oracle 쪽은 질문 단위라 같이 지워진다(그 사실을 응답에)."""
     async with pool.acquire() as conn:
         async with conn.cursor() as cur:
-            await cur.execute("SELECT id, log_id, profile_name, question FROM ai_feedback_log WHERE id = :id", {"id": int(feedback_id)})
+            await cur.execute("SELECT id, log_id, profile_name, question FROM app_ai_feedback WHERE id = :id", {"id": int(feedback_id)})
             rows = await _rows(cur)
             if not rows:
                 raise LookupError(f"피드백이 없습니다: {feedback_id}")
@@ -191,7 +191,7 @@ async def delete_feedback(pool, feedback_id: int) -> dict:
             try:
                 await cur.execute("BEGIN DBMS_CLOUD_AI.SET_PROFILE(:p); END;", {"p": f["PROFILE_NAME"]})
                 await cur.execute("BEGIN DBMS_CLOUD_AI.FEEDBACK(profile_name => :p, sql_text => :t, operation => 'delete'); END;", {"p": f["PROFILE_NAME"], "t": statement})
-                await cur.execute("DELETE FROM ai_feedback_log WHERE id = :id", {"id": int(feedback_id)})
+                await cur.execute("DELETE FROM app_ai_feedback WHERE id = :id", {"id": int(feedback_id)})
                 await conn.commit()
             except Exception:
                 await conn.rollback()
@@ -208,7 +208,7 @@ async def list_feedback(pool, profile_name: str = "", limit: int = 200) -> list[
             await cur.execute(f"""SELECT id, log_id, profile_name, feedback_type, DBMS_LOB.SUBSTR(question, 300, 1) AS question, feedback_content,
                                          CASE WHEN corrected_sql IS NOT NULL THEN 1 ELSE 0 END AS has_corrected, source, created_at, updated_at,
                                          question AS full_question, corrected_sql
-                                  FROM ai_feedback_log {where} ORDER BY id DESC FETCH FIRST {int(limit)} ROWS ONLY""", binds)
+                                  FROM app_ai_feedback {where} ORDER BY id DESC FETCH FIRST {int(limit)} ROWS ONLY""", binds)
             rows = await _rows(cur)
     for r in rows:
         r["CALL"] = feedback_call_text(r.get("PROFILE_NAME") or "", statement_for(r.pop("FULL_QUESTION", None) or ""),

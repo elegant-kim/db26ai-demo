@@ -6,7 +6,7 @@
 elapsed_ms, result{columns, rows}, error}.
 
 - 세션은 풀 밖 단독 접속이다 — 미커밋 트랜잭션 · `ALTER SESSION SET TXN_PRIORITY` 가 풀의 접속에 남지 않게.
-- 데모 테이블(`DEMO_LOCKFREE_ACCOUNT` · `DEMO_LOCKFREE_PLAIN` · `DEMO_PRIORITY_ORDERS`)은 실행마다 만들고 지운다.
+- 데모 테이블(`TXN_LOCKFREE_ACCOUNT` · `TXN_LOCKFREE_PLAIN` · `TXN_PRIORITY_ORDER`)은 실행마다 만들고 지운다.
   이름이 고정이라 한 번에 하나만 돈다(`busy()`).
 - 2026-12-25 이전의 Priority Transactions 는 6단계 중 5단계가 실행 없이 적어 둔 문구였다. 지금은 전부 실행한 결과다 —
   자동 롤백은 DB 파라미터 `PRIORITY_TXNS_HIGH_WAIT_TARGET` 이 설정돼 있을 때만 일어나므로, 미설정이면 「대기 지속」 을 그대로 보인다.
@@ -127,28 +127,28 @@ class _Run:
 
 # === Lock-Free Reservations ===
 
-LOCKFREE_DDL = """CREATE TABLE demo_lockfree_account (
+LOCKFREE_DDL = """CREATE TABLE txn_lockfree_account (
     account_id NUMBER PRIMARY KEY,
     owner      VARCHAR2(50),
-    balance    NUMBER RESERVABLE CONSTRAINT demo_lockfree_min CHECK (balance >= 0)
+    balance    NUMBER RESERVABLE CONSTRAINT txn_lockfree_min CHECK (balance >= 0)
 )"""
 
-PLAIN_DDL = """CREATE TABLE demo_lockfree_plain (
+PLAIN_DDL = """CREATE TABLE txn_lockfree_plain (
     account_id NUMBER PRIMARY KEY,
     owner      VARCHAR2(50),
-    balance    NUMBER CONSTRAINT demo_lockfree_plain_min CHECK (balance >= 0)
+    balance    NUMBER CONSTRAINT txn_lockfree_plain_min CHECK (balance >= 0)
 )"""
 
-_LF_UPDATE = "UPDATE demo_lockfree_account SET balance = balance - :amt WHERE account_id = 1"
-_LF_BALANCE = "SELECT balance FROM demo_lockfree_account WHERE account_id = 1"
-_PL_UPDATE = "UPDATE demo_lockfree_plain SET balance = balance - :amt WHERE account_id = 1"
+_LF_UPDATE = "UPDATE txn_lockfree_account SET balance = balance - :amt WHERE account_id = 1"
+_LF_BALANCE = "SELECT balance FROM txn_lockfree_account WHERE account_id = 1"
+_PL_UPDATE = "UPDATE txn_lockfree_plain SET balance = balance - :amt WHERE account_id = 1"
 _COLS_SQL = """SELECT column_name, data_type, reservable_column
 FROM user_tab_cols
-WHERE table_name = 'DEMO_LOCKFREE_ACCOUNT' AND hidden_column = 'NO'
+WHERE table_name = 'TXN_LOCKFREE_ACCOUNT' AND hidden_column = 'NO'
 ORDER BY column_id"""
 _JOURNAL_SQL = """SELECT t.table_name
 FROM user_objects o JOIN user_tables t ON t.table_name = 'SYS_RESERVJRNL_' || o.object_id
-WHERE o.object_name = 'DEMO_LOCKFREE_ACCOUNT' AND o.object_type = 'TABLE'"""
+WHERE o.object_name = 'TXN_LOCKFREE_ACCOUNT' AND o.object_type = 'TABLE'"""
 _WAIT_SQL = """SELECT sid, event, state, seconds_in_wait
 FROM v$session
 WHERE sid = :sid"""
@@ -162,12 +162,12 @@ async def run_lock_free(emit, balance: int = 500, a: int = 200, b: int = 100, c:
         sa, sb, sc, mon = conns
         summary: dict = {"balance": balance, "a": a, "b": b, "c": c}
         try:
-            await _drop(mon, "demo_lockfree_account")
-            await _drop(mon, "demo_lockfree_plain")
+            await _drop(mon, "txn_lockfree_account")
+            await _drop(mon, "txn_lockfree_plain")
 
             # 1. 테이블 — RESERVABLE 컬럼이면 DB 가 예약 저널 테이블을 같이 만든다
             ms = await _exec(mon, LOCKFREE_DDL)
-            await _exec(mon, "INSERT INTO demo_lockfree_account VALUES (1, 'Demo Account', :bal)", bal=balance)
+            await _exec(mon, "INSERT INTO txn_lockfree_account VALUES (1, 'Demo Account', :bal)", bal=balance)
             await mon.commit()
             jr = await _try_rows(mon, _JOURNAL_SQL)
             journal = jr["rows"][0]["TABLE_NAME"] if jr["rows"] else None
@@ -219,7 +219,7 @@ async def run_lock_free(emit, balance: int = 500, a: int = 200, b: int = 100, c:
 
             # 8. 대조 — 같은 구조의 일반 컬럼. 세션 B 는 A 가 커밋할 때까지 기다린다
             ms = await _exec(mon, PLAIN_DDL)
-            await _exec(mon, "INSERT INTO demo_lockfree_plain VALUES (1, 'Demo Account', :bal)", bal=balance)
+            await _exec(mon, "INSERT INTO txn_lockfree_plain VALUES (1, 'Demo Account', :bal)", bal=balance)
             await mon.commit()
             await run.step("대조용 테이블 생성 · 같은 구조 · RESERVABLE 없음", sql=PLAIN_DDL, elapsed_ms=ms)
 
@@ -243,15 +243,15 @@ async def run_lock_free(emit, balance: int = 500, a: int = 200, b: int = 100, c:
             await run.step(f"잔액 − {b:,} · A 의 COMMIT 까지 대기", session="B", sql=_PL_UPDATE, binds={"amt": b}, elapsed_ms=ms_plain)
         finally:
             await _close([sa, sb, sc])
-            await _drop(mon, "demo_lockfree_account")
-            await _drop(mon, "demo_lockfree_plain")
+            await _drop(mon, "txn_lockfree_account")
+            await _drop(mon, "txn_lockfree_plain")
             await _close([mon])
         return {"steps": run.steps, "summary": summary}
 
 
 # === Priority Transactions ===
 
-PRIORITY_DDL = """CREATE TABLE demo_priority_orders (
+PRIORITY_DDL = """CREATE TABLE txn_priority_order (
     order_id NUMBER PRIMARY KEY,
     status   VARCHAR2(20),
     amount   NUMBER
@@ -272,9 +272,9 @@ _PAIR_SQL = """SELECT s.sid, s.event, s.state, s.seconds_in_wait, t.txn_priority
 FROM v$session s LEFT JOIN v$transaction t ON t.addr = s.taddr
 WHERE s.sid IN (:sid_a, :sid_b)
 ORDER BY s.sid"""
-_PR_LOW = "UPDATE demo_priority_orders SET status = 'processing' WHERE order_id = 1"
-_PR_HIGH = "UPDATE demo_priority_orders SET status = 'paid' WHERE order_id = 1"
-_PR_ROW = "SELECT order_id, status, amount FROM demo_priority_orders WHERE order_id = 1"
+_PR_LOW = "UPDATE txn_priority_order SET status = 'processing' WHERE order_id = 1"
+_PR_HIGH = "UPDATE txn_priority_order SET status = 'paid' WHERE order_id = 1"
+_PR_ROW = "SELECT order_id, status, amount FROM txn_priority_order WHERE order_id = 1"
 
 
 def wait_target(params: dict) -> int | None:
@@ -298,7 +298,7 @@ async def run_priority_tx(emit, hold_s: int = 3) -> dict:
         summary: dict = {"hold_s": hold_s}
         task = None
         try:
-            await _drop(mon, "demo_priority_orders")
+            await _drop(mon, "txn_priority_order")
 
             # 1. 이 DB 의 설정 — 자동 롤백은 대기 목표가 설정돼 있어야 일어난다
             params = await _try_rows(mon, _PARAM_SQL)
@@ -311,7 +311,7 @@ async def run_priority_tx(emit, hold_s: int = 3) -> dict:
 
             # 2. 테이블
             ms = await _exec(mon, PRIORITY_DDL)
-            await _exec(mon, "INSERT INTO demo_priority_orders VALUES (1, 'pending', 1000)")
+            await _exec(mon, "INSERT INTO txn_priority_order VALUES (1, 'pending', 1000)")
             await mon.commit()
             await run.step("테이블 생성 · 주문 1건 · status pending", sql=PRIORITY_DDL, elapsed_ms=ms)
 
@@ -379,7 +379,7 @@ async def run_priority_tx(emit, hold_s: int = 3) -> dict:
                 except Exception as e:
                     logger.warning("우선순위 시뮬레이션 정리 실패: %s", redact(_first_line(e)))
             await _close([sa, sb])
-            await _drop(mon, "demo_priority_orders")
+            await _drop(mon, "txn_priority_order")
             await _close([mon])
         return {"steps": run.steps, "summary": summary}
 
@@ -392,8 +392,7 @@ async def query_prod_recent_sql(pool) -> dict:
        executions, elapsed_time/1000 AS elapsed_ms,
        TO_CHAR(last_active_time, 'HH24:MI:SS') AS last_active
 FROM v$sql
-WHERE (UPPER(sql_text) LIKE '%DEMO\\_LOCKFREE%' ESCAPE '\\'
-    OR UPPER(sql_text) LIKE '%DEMO\\_PRIORITY%' ESCAPE '\\'
+WHERE (UPPER(sql_text) LIKE '%TXN\\_LOCKFREE%' ESCAPE '\\'
     OR UPPER(sql_text) LIKE '%TXN\\_PRIORITY%' ESCAPE '\\'
     OR UPPER(sql_text) LIKE '%RESERVABLE%')
   AND sql_text NOT LIKE '%v$sql%'

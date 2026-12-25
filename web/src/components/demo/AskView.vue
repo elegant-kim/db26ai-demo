@@ -114,7 +114,7 @@ const rowsOf = (a: AskItem) => fromAskAnswer(a)
         <div class="mt-2"><ResultTable :rows="rowsOf(a)" dense max-height="340px" empty-text="0건" /></div>
         <div class="mt-1.5 flex items-center gap-1.5 text-xs" style="color: var(--text-muted);">
           <Info :size="12" :stroke-width="1.75" />
-          <span><template v-if="a.truncated">상위 {{ meta?.max_rows ?? 200 }}건 · </template><template v-if="a.masked">가림 켜짐 · </template>AI_QUERY_LOG #{{ a.log_id ?? '—' }} (NL2SQL › 이력)</span>
+          <span><template v-if="a.truncated">상위 {{ meta?.max_rows ?? 200 }}건 · </template><template v-if="a.masked">가림 켜짐 · </template>APP_AI_LOG #{{ a.log_id ?? '—' }} (NL2SQL › 이력)</span>
         </div>
       </template>
     </Card>

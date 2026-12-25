@@ -115,7 +115,7 @@ _LOG_COLS = ("source", "profile_name", "action", "question", "generated_sql", "r
 
 
 async def _insert_query_log(conn, **f) -> int | None:
-    """AI_QUERY_LOG 한 행. 로그 실패가 본 호출을 깨면 안 되므로 예외는 삼키되 warning 은 남긴다(개발노하우 3.1)."""
+    """APP_AI_LOG 한 행. 로그 실패가 본 호출을 깨면 안 되므로 예외는 삼키되 warning 은 남긴다(개발노하우 3.1)."""
     try:
         async with conn.cursor() as cur:
             out = cur.var(int)
@@ -125,12 +125,12 @@ async def _insert_query_log(conn, **f) -> int | None:
             for k in ("response_text", "error_msg"):
                 if vals[k] is not None:
                     vals[k] = redact(str(vals[k]))[:4000]   # provider=google 오류문의 `?key=` (app/redact.py)
-            await cur.execute(f"INSERT INTO ai_query_log ({cols}) VALUES ({binds}) RETURNING id INTO :out", {**vals, "out": out})
+            await cur.execute(f"INSERT INTO app_ai_log ({cols}) VALUES ({binds}) RETURNING id INTO :out", {**vals, "out": out})
             await conn.commit()
             v = out.getvalue()
             return int(v[0] if isinstance(v, list) else v)
     except Exception as e:
-        logger.warning("[select_ai] AI_QUERY_LOG 기록 실패: %s", e)
+        logger.warning("[select_ai] APP_AI_LOG 기록 실패: %s", e)
         return None
 
 
@@ -200,7 +200,7 @@ async def list_profiles(pool, include_eval: bool = False) -> list:
     고르면 그 프로필이 이 스키마에 없어 실패한다. 앱 스키마가 프로필의 주인이므로 USER_ 뷰만 본다.
     앱 chat 전용 프로필(settings.OCI_CHAT_PROFILE — object_list 없음, RAG·AWR 용)은 NL2SQL 에 쓰면 안 되니 뺀다.
     ③ 질문 탭 전용 프로필(ENV_*, app/envask.py)도 뺀다 — 실제 OCI 환경 표를 읽는데 NL2SQL 탭은 결과를 가리지 않는다(2026-11-30).
-    Property Graph 예제의 질문용 프로필(GX_* · PYTEST_GX_*, app/pgxask.py)도 뺀다 — object_list 가 그래프라 NL2SQL 의 질문에는 맞지 않는다.
+    Property Graph 예제의 질문용 프로필(PGR_* · PYTEST_PGR_*, app/pgxask.py)도 뺀다 — object_list 가 그래프라 NL2SQL 의 질문에는 맞지 않는다.
     정확도 측정용 프로필(EVAL_*, scripts/seed_eval_profiles.py)은 측정 화면(include_eval)에만 나온다.
     """
     from app.config import settings
@@ -208,7 +208,7 @@ async def list_profiles(pool, include_eval: bool = False) -> list:
         async with conn.cursor() as cursor:
             await cursor.execute("SELECT profile_name, status FROM user_cloud_ai_profiles "
                                  "WHERE profile_name <> :chat AND profile_name NOT LIKE 'ENV\\_%' ESCAPE '\\' "
-                                 "AND profile_name NOT LIKE 'GX\\_%' ESCAPE '\\' AND profile_name NOT LIKE 'PYTEST\\_GX\\_%' ESCAPE '\\' ORDER BY profile_name",
+                                 "AND profile_name NOT LIKE 'PGR\\_%' ESCAPE '\\' AND profile_name NOT LIKE 'PYTEST\\_PGR\\_%' ESCAPE '\\' ORDER BY profile_name",
                                  {"chat": settings.OCI_CHAT_PROFILE})
             return [{"profile_name": row[0], "status": row[1]} for row in await cursor.fetchall()
                     if include_eval or not str(row[0]).startswith("EVAL_")]

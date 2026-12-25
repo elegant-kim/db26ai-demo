@@ -5,7 +5,7 @@
 -- 한글 컬럼은 CHAR 단위(VARCHAR2(n CHAR)) — BYTE 단위면 ORA-12899 (개발노하우 3.3).
 
 -- ① 모든 Select AI 호출 (GENERATE · SELECT AI 직접 실행 · Phase 4 RUN_TEAM)
-CREATE TABLE ai_query_log (
+CREATE TABLE app_ai_log (
   id              NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   started_at      TIMESTAMP DEFAULT SYSTIMESTAMP NOT NULL,
   source          VARCHAR2(16)  DEFAULT 'GENERATE' NOT NULL,     -- GENERATE | RAWSQL | RUN_TEAM
@@ -23,14 +23,14 @@ CREATE TABLE ai_query_log (
   sql_id          VARCHAR2(13),
   created_by      VARCHAR2(128) DEFAULT SYS_CONTEXT('USERENV','SESSION_USER')
 );
-CREATE INDEX ai_query_log_ix1 ON ai_query_log (started_at DESC);
-CREATE INDEX ai_query_log_ix2 ON ai_query_log (profile_name, action, status);
-COMMENT ON TABLE ai_query_log IS 'Select AI 호출 이력 — 앱 서비스 계층(app/select_ai.py run_select_ai)이 매 호출 기록';
+CREATE INDEX app_ai_log_ix1 ON app_ai_log (started_at DESC);
+CREATE INDEX app_ai_log_ix2 ON app_ai_log (profile_name, action, status);
+COMMENT ON TABLE app_ai_log IS 'Select AI 호출 이력 — 앱 서비스 계층(app/select_ai.py run_select_ai)이 매 호출 기록';
 
 -- ② 답변 피드백 — DBMS_CLOUD_AI.FEEDBACK 과 한 트랜잭션으로 기록 (수정 = delete 후 add)
-CREATE TABLE ai_feedback_log (
+CREATE TABLE app_ai_feedback (
   id               NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  log_id           NUMBER REFERENCES ai_query_log(id),
+  log_id           NUMBER REFERENCES app_ai_log(id),
   profile_name     VARCHAR2(128) NOT NULL,
   conversation_id  VARCHAR2(36),
   question         CLOB,
@@ -43,11 +43,11 @@ CREATE TABLE ai_feedback_log (
   created_at       TIMESTAMP DEFAULT SYSTIMESTAMP,
   updated_at       TIMESTAMP
 );
-CREATE INDEX ai_feedback_log_ix1 ON ai_feedback_log (log_id);
-COMMENT ON TABLE ai_feedback_log IS 'Select AI 답변 피드백 — Oracle FEEDBACK(벡터 인덱스) 호출과 같이 기록';
+CREATE INDEX app_ai_feedback_ix1 ON app_ai_feedback (log_id);
+COMMENT ON TABLE app_ai_feedback IS 'Select AI 답변 피드백 — Oracle FEEDBACK(벡터 인덱스) 호출과 같이 기록';
 
 -- ③ 저장 질문 프리셋 (예시 질문 드롭다운의 DB 판 — 시드는 Phase 1-D)
-CREATE TABLE ai_prompt_preset (
+CREATE TABLE app_ai_preset (
   id           NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   profile_name VARCHAR2(128),                                     -- NULL = 모든 프로필. 'SH%' 같은 LIKE 패턴 허용
   title        VARCHAR2(200 CHAR) NOT NULL,
@@ -56,4 +56,4 @@ CREATE TABLE ai_prompt_preset (
   sort_order   NUMBER DEFAULT 100,
   created_at   TIMESTAMP DEFAULT SYSTIMESTAMP
 );
-COMMENT ON TABLE ai_prompt_preset IS 'Select AI 예시 질문 프리셋 — 화면에서 추가·수정·삭제';
+COMMENT ON TABLE app_ai_preset IS 'Select AI 예시 질문 프리셋 — 화면에서 추가·수정·삭제';

@@ -1,6 +1,6 @@
 """⑦ 라이브 데모 — `/api/live/*`. 데모 목록(`app/live.py`)과 「문서 변경 영향도 분석」 화면(`app/di_live.py` · `app/di_docs.py`). 설계 `docs/design/10` 11절.
 
-문서 세트마다의 주소는 `/api/live/spaces/<세트의 키>/…` 이다 — 세트의 키는 `LIVE_DEMO.space_key`. 오래 걸리는 일(비교 실행, 개정안 생성, 그래프 동기화)은 SSE 로 단계마다 알린다.
+문서 세트마다의 주소는 `/api/live/spaces/<세트의 키>/…` 이다 — 세트의 키는 `APP_DEMO.space_key`. 오래 걸리는 일(비교 실행, 개정안 생성, 그래프 동기화)은 SSE 로 단계마다 알린다.
 """
 from __future__ import annotations
 
@@ -44,11 +44,11 @@ async def live_demos():
     except Exception as e:
         if live.is_missing_table(e):
             return {"success": True, "demos": live.DEFAULT_DEMOS, "ready": False,
-                    "reason": "LIVE_DEMO 테이블이 없어 기본 목록을 표시합니다 — sql/setup/62_live_demo.sql"}
+                    "reason": "APP_DEMO 테이블이 없어 기본 목록을 표시합니다 — sql/setup/62_live_demo.sql"}
         logger.warning("[live] 목록을 읽지 못했다: %s", _first(e))
         return {"success": True, "demos": live.DEFAULT_DEMOS, "ready": False, "reason": "데모 목록을 읽지 못해 기본 목록을 표시합니다."}
     if not demos:
-        return {"success": True, "demos": live.DEFAULT_DEMOS, "ready": False, "reason": "LIVE_DEMO 테이블이 비어 기본 목록을 표시합니다."}
+        return {"success": True, "demos": live.DEFAULT_DEMOS, "ready": False, "reason": "APP_DEMO 테이블이 비어 기본 목록을 표시합니다."}
     return {"success": True, "demos": demos, "ready": True}
 
 

@@ -165,7 +165,7 @@ async def wizard_meta(pool) -> dict:
             await cur.execute("""SELECT table_name, num_rows, DBMS_LOB.SUBSTR(comments, 200, 1) FROM user_tables t
                                  LEFT JOIN user_tab_comments c USING (table_name)
                                  WHERE table_name NOT LIKE 'DR$%' AND table_name NOT LIKE 'VECTOR$%' AND table_name NOT LIKE 'DM$%'
-                                   AND table_name NOT LIKE '%$VECTAB' AND table_name NOT LIKE 'DBTOOLS$%' AND table_name NOT LIKE 'AI\\_%' ESCAPE '\\'
+                                   AND table_name NOT LIKE '%$VECTAB' AND table_name NOT LIKE 'DBTOOLS$%' AND table_name NOT LIKE 'APP\\_%' ESCAPE '\\'
                                  ORDER BY table_name""")
             for name, n, cmt in await cur.fetchall():
                 tables.append({"owner": owner, "name": name, "num_rows": n, "comment": (await _lob_to_str(cmt)) if hasattr(cmt, "read") else cmt})

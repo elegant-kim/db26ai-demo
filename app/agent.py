@@ -160,7 +160,7 @@ async def team_profile(pool, team: str) -> str | None:
 
 
 async def run_team(pool, team: str, prompt: str, conversation_id: str) -> dict:
-    """RUN_TEAM 한 번 → 답 + team_exec_id → 태스크/툴 히스토리(단계 시간·Thinking) → AI_QUERY_LOG(source RUN_TEAM, exec_id)."""
+    """RUN_TEAM 한 번 → 답 + team_exec_id → 태스크/툴 히스토리(단계 시간·Thinking) → APP_AI_LOG(source RUN_TEAM, exec_id)."""
     t0 = time.time()
     profile = await team_profile(pool, team)
     async with pool.acquire() as conn:
@@ -224,7 +224,7 @@ async def team_history(pool, q: str = "", date_from: str = "", date_to: str = ""
     size = max(1, min(int(size), 100))
     page = max(1, int(page))
     base = f"""FROM user_ai_agent_team_history h
-LEFT JOIN ai_query_log l ON l.exec_id = h.team_exec_id
+LEFT JOIN app_ai_log l ON l.exec_id = h.team_exec_id
 {_FEEDBACK_JOIN}{where}"""
     sql = f"""SELECT h.team_exec_id, h.team_name, h.state, h.start_date, h.end_date, h.conversation_id,
        ROUND((CAST(h.end_date AS DATE) - CAST(h.start_date AS DATE)) * 86400000) AS elapsed_ms,
@@ -255,10 +255,10 @@ async def exec_detail(pool, exec_id: str) -> dict | None:
                 return None
             head = rows[0]
             tasks, tools = await _exec_steps(cur, exec_id)
-            await cur.execute("SELECT id, profile_name, question, generated_sql, response_text, status, error_msg, elapsed_ms FROM ai_query_log WHERE exec_id = :x ORDER BY id DESC FETCH FIRST 1 ROWS ONLY", {"x": exec_id})
+            await cur.execute("SELECT id, profile_name, question, generated_sql, response_text, status, error_msg, elapsed_ms FROM app_ai_log WHERE exec_id = :x ORDER BY id DESC FETCH FIRST 1 ROWS ONLY", {"x": exec_id})
             logs = await _rows(cur)
             feedback = []
             if logs:
-                await cur.execute("SELECT id, feedback_type, feedback_content, corrected_sql, source, created_at, updated_at FROM ai_feedback_log WHERE log_id = :id ORDER BY created_at DESC, id DESC", {"id": logs[0]["ID"]})
+                await cur.execute("SELECT id, feedback_type, feedback_content, corrected_sql, source, created_at, updated_at FROM app_ai_feedback WHERE log_id = :id ORDER BY created_at DESC, id DESC", {"id": logs[0]["ID"]})
                 feedback = await _rows(cur)
     return {**head, "tasks": tasks, "tools": tools, "log": logs[0] if logs else None, "feedback": feedback}

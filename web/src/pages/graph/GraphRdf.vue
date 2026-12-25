@@ -2,7 +2,7 @@
 /**
  * ③ Graph › RDF (2026-12-17, 설계 docs/design/09 6절) — 안쪽 나눔 `&part=define|explore|triples|infer|sparql`, 데이터 `&set=sample|<문서 세트>`.
  * 그래프 탐색(`explore`)은 기본 예제에만 있다. 나머지 나눔은 두 데이터가 같다(2026-12-24): 기본 예제(지어낸 가족 관계 — `rdf/Rdf*.vue`)와 라이브 데모의 문서 온톨로지(`rdf/Doc*.vue`,
- * 그래프가 있는 문서 세트마다 하나 — 목록과 이름은 LIVE_DEMO).
+ * 그래프가 있는 문서 세트마다 하나 — 목록과 이름은 APP_DEMO).
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

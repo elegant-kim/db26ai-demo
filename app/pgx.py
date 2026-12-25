@@ -3,16 +3,16 @@
 세트 하나 = 테이블 · 시드 · 그래프 정의 · 대표 질의. **전부 이 파일의 레지스트리(`SETS`)에 데이터로 있다** — 화면은 이름 · 질의를
 여기서 받아 그리고, 예제의 낱말을 부품에 적지 않는다. OCI 환경 그래프(`app/envgraph.py`, `/api/env/*`)와는 따로다.
 
-  social  SNS            사람 · 게시글 / 팔로우 · 작성 · 좋아요        GX_SNS_*   + 그래프 GX_SNS_GRAPH
-  bank    계좌 이체       계좌 / 이체(금액 · 시각 · 채널)               GX_BANK_*  + 그래프 GX_BANK_GRAPH
-  course  대학 수강       학생 · 과목 / 수강 · 선수과목 (Graph › 공통 전용) GX_CRS_*   + 그래프 GX_CRS_GRAPH
+  social  SNS            사람 · 게시글 / 팔로우 · 작성 · 좋아요        PGR_SNS_*   + 그래프 PGR_SNS_GRAPH
+  bank    계좌 이체       계좌 / 이체(금액 · 시각 · 채널)               PGR_BANK_*  + 그래프 PGR_BANK_GRAPH
+  course  대학 수강       학생 · 과목 / 수강 · 선수과목 (Graph › 공통 전용) PGR_CRS_*   + 그래프 PGR_CRS_GRAPH
 
 규칙:
 - **데이터는 전부 지어낸 것이다** — 사람 · 법인 이름은 가상이고 계좌번호는 두지 않는다. 고정 씨앗의 생성기(`_Rand`, 선형 합동)와
   리터럴로만 만든다: 같은 코드면 언제나 같은 행이다(파이썬 판에 기대지 않는다).
-- 스키마 이름을 적지 않는다(접속 계정의 테이블). SQL 에 끼우는 이름은 레지스트리의 상수와 접두어 둘(`gx_` · `pytest_gx_`)뿐이고
+- 스키마 이름을 적지 않는다(접속 계정의 테이블). SQL 에 끼우는 이름은 레지스트리의 상수와 접두어 둘(`pgr_` · `pytest_pgr_`)뿐이고
   요청에서 온 값(노드의 키)은 bind 다.
-- 이 모듈이 만들고 지우는 객체는 이름이 `GX_` 또는 `PYTEST_GX_` 로 시작한다(`_guard`). `test=True` 는 통합 테스트 전용 한 벌이다 —
+- 이 모듈이 만들고 지우는 객체는 이름이 `PGR_` 또는 `PYTEST_PGR_` 로 시작한다(`_guard`). `test=True` 는 통합 테스트 전용 한 벌이다 —
   테스트는 시연용 세트를 만들거나 지우지 않는다.
 - 대표 질의마다 SQL/PGQ 문장과 **같은 답을 내는 JOIN 문장**, 기대 건수가 있다. 건수는 `tests/test_balance_pgx.py` 가 시드에서
   파이썬으로 다시 계산해 지키고, 두 문장의 결과가 같은지는 `tests/test_api_smoke.py::TestPgx` 가 DB 에서 본다.
@@ -43,7 +43,7 @@ from app.redact import redact
 logger = logging.getLogger(__name__)
 
 _LOCK = asyncio.Lock()            # 만들기 · 지우기는 한 번에 하나 — 같은 이름의 테이블을 다룬다
-_GUARD = re.compile(r"^(PYTEST_)?GX_[A-Z]{2,6}_[A-Z]{2,12}$")
+_GUARD = re.compile(r"^(PYTEST_)?PGR_[A-Z]{2,6}_[A-Z]{2,12}$")
 _NODE_ID = re.compile(r"^([a-z_]{1,20}):(\d{1,9})$")
 SETUP_TIMEOUT_MS = 120000
 
@@ -55,7 +55,7 @@ class PgxError(Exception):
 # ── 정의의 모양 ─────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Table:
-    name: str                       # 접미어 — person → gx_sns_person
+    name: str                       # 접미어 — person → pgr_sns_person
     label: str                      # 보일 이름
     ddl: str                        # CREATE TABLE {T}… — {T} = 접두어
     columns: tuple[str, ...]
@@ -114,7 +114,7 @@ class Ask:
 @dataclass(frozen=True)
 class GraphSet:
     id: str
-    code: str                       # 이름의 가운데 — GX_<code>_…
+    code: str                       # 이름의 가운데 — PGR_<code>_…
     label: str
     desc: str
     hidden: bool
@@ -1035,8 +1035,8 @@ def get_set(set_id: str) -> GraphSet:
 
 
 def prefix(gs: GraphSet, test: bool = False) -> str:
-    """테이블 · 그래프 이름의 앞부분(소문자) — gx_sns_ · pytest_gx_sns_."""
-    return f"{'pytest_gx' if test else 'gx'}_{gs.code.lower()}_"
+    """테이블 · 그래프 이름의 앞부분(소문자) — pgr_sns_ · pytest_pgr_sns_."""
+    return f"{'pytest_pgr' if test else 'pgr'}_{gs.code.lower()}_"
 
 
 def _guard(name: str) -> str:

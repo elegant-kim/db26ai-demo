@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 「이력」 서브탭 (PoC 1-C, 2026-09-29) — 모든 Select AI 호출이 AI_QUERY_LOG 에 남는다는 것을 표로.
+ * 「이력」 서브탭 (PoC 1-C, 2026-09-29) — 모든 Select AI 호출이 APP_AI_LOG 에 남는다는 것을 표로.
  * 요약 카드 4 → 필터 → 표(행 클릭 = 상세 모달) → 페이징. 프로필(모델)별 평균 elapsed 는 3-C 의 절반.
  * 피드백 편집(모달 안)은 1-B 의 FeedbackBox 가 들어올 자리 — 지금은 조회만.
  */
@@ -100,7 +100,7 @@ const detailKv = computed(() => {
     </Card>
 
     <!-- 필터 + 표 -->
-    <Card title="질의 이력" subtitle="AI_QUERY_LOG — Select AI 호출" :icon="History">
+    <Card title="질의 이력" subtitle="APP_AI_LOG — Select AI 호출" :icon="History">
       <template #actions><Badge tone="info">{{ fmtNum(h.total) }}건</Badge></template>
       <form class="flex flex-wrap items-center gap-2 mb-3" @submit.prevent="h.search()">
         <label class="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 flex-1 min-w-[220px]" style="background: var(--bg-elevated); border: 1px solid var(--border-strong);"><Search :size="14" :stroke-width="1.75" style="color: var(--text-muted);" /><input v-model="h.filter.q" placeholder="질문 검색 (대소문자 무시)" class="bg-transparent outline-none text-sm w-full" style="color: var(--text-primary);" /></label>
@@ -138,7 +138,7 @@ const detailKv = computed(() => {
       </div>
       <Pagination :total="h.total" :page="h.page" :page-size="h.size" class="mt-2" @update:page="(p: number) => h.load(p)" />
       <button v-if="h.sql" type="button" class="mt-2 inline-flex items-center gap-1 text-xs" style="color: var(--text-secondary);" @click="showSql = !showSql"><component :is="showSql ? ChevronDown : ChevronRight" :size="13" :stroke-width="2" /> 조회 SQL</button>
-      <SqlBlock v-if="showSql && h.sql" :code="h.sql" label="AI_QUERY_LOG 조회 SQL (바인드 값 대입)" max-height="260px" class="mt-2" />
+      <SqlBlock v-if="showSql && h.sql" :code="h.sql" label="APP_AI_LOG 조회 SQL (바인드 값 대입)" max-height="260px" class="mt-2" />
     </Card>
 
     <!-- 상세 모달 -->

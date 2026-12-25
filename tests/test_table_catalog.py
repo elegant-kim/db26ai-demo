@@ -24,7 +24,7 @@ class TestCatalog:
     def test_the_manual_says_the_same(self):
         assert [n for n, e in G.TABLES.items() if f"| `{n}` | {e.desc} |" not in DOC] == []
         assert [p.shape for p in G.PATTERNS if f"`{p.shape}`" not in DOC] == []
-        listed = set(re.findall(r"^\| `([A-Z][A-Z0-9_$]+)` \|", DOC, re.M)) - {"RETAIL_DEMO_PROFILE", "RULE_OWN_PROFILE"}
+        listed = set(re.findall(r"^\| `([A-Z][A-Z0-9_$]+)` \|", DOC, re.M)) - {"NLQ_RETAIL_PROFILE", "RULE_OWN_PROFILE"}
         assert listed <= set(G.TABLES)                                                    # 문서에만 있는 테이블이 없다
 
     @pytest.mark.parametrize("name, want", [("DEMO_RDF#RDF_LINK$", "RDF"), ("DM$P5MULTILINGUAL_E5_BASE", "ONNX"), ("DR$DOC_CHUNKS_HVI$I", "하이브리드"), ("OCI_SH_PROFILE_FEEDBACK_VECINDEX$VECTAB", "Few-shot"),

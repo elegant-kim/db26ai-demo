@@ -343,7 +343,7 @@ WHERE  credential_name = 'OCI$RESOURCE_PRINCIPAL';
 
 -- 6-4. AI 프로필
 SELECT profile_name, status FROM user_cloud_ai_profiles ORDER BY profile_name;
--- 기대: OCI_SH_PROFILE 1행 (앱으로 더 만들었다면 RETAIL_DEMO_PROFILE · OCI_SH_GPTOSS · OCI_CHAT_PROFILE 등 추가)
+-- 기대: OCI_SH_PROFILE 1행 (앱으로 더 만들었다면 NLQ_RETAIL_PROFILE · OCI_SH_GPTOSS · OCI_CHAT_PROFILE 등 추가)
 
 SELECT profile_name, attribute_name, attribute_value
 FROM   user_cloud_ai_profile_attributes

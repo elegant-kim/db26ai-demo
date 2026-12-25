@@ -35,7 +35,7 @@
 
 -- ── ① 문서 세트와 사전 ─────────────────────────────────────────────────────────────
 CREATE TABLE di_space (
-  space_key      VARCHAR2(30) PRIMARY KEY,                -- LIVE_DEMO.space_key 가 가리킨다. 영문 소문자 · 숫자 · 밑줄
+  space_key      VARCHAR2(30) PRIMARY KEY,                -- APP_DEMO.space_key 가 가리킨다. 영문 소문자 · 숫자 · 밑줄
   label          VARCHAR2(100 CHAR) NOT NULL,
   graph_prefix   VARCHAR2(20) NOT NULL UNIQUE,            -- 그래프 이름의 머리 DI_<코드> (app/di_graph.Space.prefix)
   company_key    VARCHAR2(30),                            -- 회사(그래프의 이름)

@@ -417,7 +417,7 @@ async def execute_sql_endpoint(req: ExecuteSqlRequest):
 @router.get("/nl2sql/history")
 async def nl2sql_history(q: str = "", date_from: str = "", date_to: str = "", profile: str = "", action: str = "",
                          status: str = "", feedback: str = "", page: int = 1, size: int = 20):
-    """Select AI 호출 이력(AI_QUERY_LOG) 한 쪽 — 최신순, 필터: 질문 LIKE(대소문자 무시)·기간·프로필·액션·상태·피드백(any/none/positive/negative). 최근 피드백 한 건을 조인."""
+    """Select AI 호출 이력(APP_AI_LOG) 한 쪽 — 최신순, 필터: 질문 LIKE(대소문자 무시)·기간·프로필·액션·상태·피드백(any/none/positive/negative). 최근 피드백 한 건을 조인."""
     if action and action not in VALID_ACTIONS:
         return JSONResponse(status_code=400, content={"success": False, "error": f"유효하지 않은 action입니다: {action}"})
     if status not in VALID_STATUS or feedback not in VALID_FEEDBACK:
@@ -553,7 +553,7 @@ async def feedback_list_endpoint(profile: str = "", limit: int = 200):
 
 @router.post("/nl2sql/feedback")
 async def feedback_submit_endpoint(req: FeedbackRequest):
-    """👍/👎 저장 — DBMS_CLOUD_AI.FEEDBACK(sql_text 오버로드) + AI_FEEDBACK_LOG 를 한 트랜잭션으로. 같은 이력에 다시 저장하면 delete 후 add.
+    """👍/👎 저장 — DBMS_CLOUD_AI.FEEDBACK(sql_text 오버로드) + APP_AI_FEEDBACK 를 한 트랜잭션으로. 같은 이력에 다시 저장하면 delete 후 add.
     피드백이 붙을 `SELECT AI showsql <질문>` 문장이 아직 실행된 적 없으면 이 자리에서 한 번 실행한다(LLM 1회, 수 초)."""
     if req.feedback_type not in FEEDBACK_TYPES:
         return JSONResponse(status_code=400, content={"success": False, "error": "feedback_type 은 positive/negative 만 됩니다."})
@@ -633,7 +633,7 @@ async def fewshot_validate(req: FewshotRows):
 
 @router.post("/nl2sql/fewshot/register")
 async def fewshot_register(req: FewshotRows):
-    """일괄 등록 — SSE(event: row · done · error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK negative + response(넣은 SQL 이 저장된다) + AI_FEEDBACK_LOG(FEWSHOT)."""
+    """일괄 등록 — SSE(event: row · done · error). 행마다 SELECT AI showsql 1회(LLM) + FEEDBACK negative + response(넣은 SQL 이 저장된다) + APP_AI_FEEDBACK(FEWSHOT)."""
     pool = await get_pool()
     if pool is None:
         return _db_or_503()
@@ -645,7 +645,7 @@ async def fewshot_register(req: FewshotRows):
 
 @router.post("/nl2sql/feedback/purge")
 async def feedback_purge(req: PurgeRequest):
-    """프로필의 피드백 전체 삭제 — 벡터 인덱스의 질문마다 FEEDBACK(delete) + AI_FEEDBACK_LOG. 되돌릴 수 없다(화면은 확인 모달)."""
+    """프로필의 피드백 전체 삭제 — 벡터 인덱스의 질문마다 FEEDBACK(delete) + APP_AI_FEEDBACK. 되돌릴 수 없다(화면은 확인 모달)."""
     pool = await get_pool()
     if pool is None:
         return _db_or_503()

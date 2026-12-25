@@ -338,14 +338,14 @@ class TestProductivity:
 class TestDuality:
     """④ Duality — 2026-09-05 실측: 관계형 쪽 SAMPLE 문법 오류(ORA-03049)와 ETag 시뮬 4단계 중단·원복 실패가
     모두 HTTP 200 뒤에 숨어 있었다. 데모의 주장(같은 건 비교 · 여러 테이블에 반영 · DB 가 거부 · 원복)을 고정한다.
-    문서를 고치는 테스트는 데모 테이블(ORDERS_DV)에만 한다 — CUSTOMERS · PRODUCTS 는 SH 원본이다."""
+    문서를 고치는 테스트는 데모 테이블(JDV_ORDER_DV)에만 한다 — CUSTOMERS · PRODUCTS 는 SH 원본이다."""
 
-    VIEW = "ORDERS_DV"
+    VIEW = "JDV_ORDER_DV"
 
     def _ready(self, client):
         views = [v["name"] for v in (client.get("/api/duality/views").json() or {}).get("views") or []]
         if self.VIEW not in views:
-            pytest.skip("ORDERS_DV 가 없다 — 「Duality View 생성」 전")
+            pytest.skip("JDV_ORDER_DV 가 없다 — 「Duality View 생성」 전")
 
     def _doc(self, client, doc_id="1"):
         r = client.post("/api/duality/doc", json={"view_name": self.VIEW, "doc_id": doc_id}).json()
@@ -368,7 +368,7 @@ class TestDuality:
         d = client.get("/api/duality/structure", params={"view_name": self.VIEW}).json()
         assert d.get("success"), d
         tables = {t["table_name"]: t for t in d["tables"]}
-        assert tables["DEMO_DV_ORDER_ITEMS"]["relationship"] == "nested"
+        assert tables["JDV_ORDER_ITEM"]["relationship"] == "nested"
         assert tables["CUSTOMERS"]["read_only"] is True
         assert d["json_schema"] and d["ddl"].startswith("CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW")
 
@@ -387,7 +387,7 @@ class TestDuality:
         try:
             d = client.post("/api/duality/doc/insert", json=body).json()
             assert d.get("success"), d
-            assert [(c["table"], c["kind"]) for c in d["changes"]] == [("DEMO_DV_ORDERS", "inserted"), ("DEMO_DV_ORDER_ITEMS", "inserted")]
+            assert [(c["table"], c["kind"]) for c in d["changes"]] == [("JDV_ORDER", "inserted"), ("JDV_ORDER_ITEM", "inserted")]
 
             saved = self._doc(client, "990")
             saved["items"][0]["quantity"] = 7
@@ -410,7 +410,7 @@ class TestDuality:
         assert {c["kind"] for c in d["changes"]} == {"deleted"} and len(d["changes"]) == 2
 
     def test_평면_뷰에는_문서_추가_삭제가_없다(self, client):
-        r = client.post("/api/duality/doc/delete", json={"view_name": "CUSTOMERS_DV", "doc_id": "1"})
+        r = client.post("/api/duality/doc/delete", json={"view_name": "JDV_CUSTOMER_DV", "doc_id": "1"})
         assert r.status_code == 400, r.text
 
     def test_etag_시뮬은_DB가_거부하고_원복한다(self, client):
@@ -796,10 +796,10 @@ class TestGuideDocViewer:
 
 
 class TestConversationAndLog:
-    """PoC 1-A (2026-09-29) — 멀티턴 대화 발급·삭제, 모든 Select AI 호출의 AI_QUERY_LOG 기록."""
+    """PoC 1-A (2026-09-29) — 멀티턴 대화 발급·삭제, 모든 Select AI 호출의 APP_AI_LOG 기록."""
 
     def _last_log(self, client, log_id):
-        d = client.post("/api/execute-sql", json={"sql": f"SELECT id, source, action, status, conversation_id, model, row_count FROM ai_query_log WHERE id = {int(log_id)}"}).json()
+        d = client.post("/api/execute-sql", json={"sql": f"SELECT id, source, action, status, conversation_id, model, row_count FROM app_ai_log WHERE id = {int(log_id)}"}).json()
         assert d["success"] and d["data"], d
         return d["data"][0]
 
@@ -827,15 +827,15 @@ class TestConversationAndLog:
         assert self._last_log(client, d["log_id"])["STATUS"] == "FAILED"
 
     def test_직접_실행한_SELECT_AI_도_RAWSQL_로_남는다(self, client):
-        before = client.post("/api/execute-sql", json={"sql": "SELECT NVL(MAX(id),0) m FROM ai_query_log"}).json()["data"][0]["M"]
+        before = client.post("/api/execute-sql", json={"sql": "SELECT NVL(MAX(id),0) m FROM app_ai_log"}).json()["data"][0]["M"]
         r = client.post("/api/execute-sql", json={"sql": "SELECT AI chat 한 단어로 인사", "profile_name": "OCI_SH_PROFILE"}).json()
         assert r["success"] and r["select_ai"], r
-        d = client.post("/api/execute-sql", json={"sql": f"SELECT source, action, status FROM ai_query_log WHERE id > {before} ORDER BY id DESC FETCH FIRST 1 ROWS ONLY"}).json()
+        d = client.post("/api/execute-sql", json={"sql": f"SELECT source, action, status FROM app_ai_log WHERE id > {before} ORDER BY id DESC FETCH FIRST 1 ROWS ONLY"}).json()
         assert d["data"] and d["data"][0]["SOURCE"] == "RAWSQL" and d["data"][0]["ACTION"] == "chat", d
 
 
 class TestQueryHistory:
-    """PoC 1-C (2026-09-29) — 이력 API. LLM 을 부르지 않는다(이미 쌓인 AI_QUERY_LOG 를 읽는다)."""
+    """PoC 1-C (2026-09-29) — 이력 API. LLM 을 부르지 않는다(이미 쌓인 APP_AI_LOG 를 읽는다)."""
 
     def test_목록_모양과_페이징(self, client):
         d = client.get("/api/nl2sql/history", params={"size": 5}).json()
@@ -912,7 +912,7 @@ def _stored_feedback(client, profile: str, question: str) -> list[dict]:
 
 
 class TestFeedback:
-    """PoC 1-B (2026-09-30) — DBMS_CLOUD_AI.FEEDBACK + AI_FEEDBACK_LOG. 등록은 SELECT AI 문장을 만들기 위해 LLM 을 1회 부른다."""
+    """PoC 1-B (2026-09-30) — DBMS_CLOUD_AI.FEEDBACK + APP_AI_FEEDBACK. 등록은 SELECT AI 문장을 만들기 위해 LLM 을 1회 부른다."""
 
     def test_상태(self, client):
         d = client.get("/api/nl2sql/feedback/status", params={"profile": "OCI_SH_PROFILE"}).json()
@@ -1047,7 +1047,7 @@ class TestProfileWizardApi:
         d = client.get("/api/nl2sql/profile-wizard/meta").json()
         assert d["success"] and d["providers"] and d["oci_regions"] and any(c["credential_name"] == "OCI$RESOURCE_PRINCIPAL" and c["kind"] == "resource_principal" for c in d["credentials"])
         assert d["oci_defaults"].get("region") == "ap-osaka-1" and d["oci_defaults"].get("oci_compartment_id"), "새 OCI 프로필 기본값은 되는 프로필에서"
-        assert any(t["name"] == "POC_STORES" for t in d["tables"])
+        assert any(t["name"] == "NLQ_RETAIL_STORE" for t in d["tables"])
 
     def test_미리보기와_검증(self, client):
         r = client.post("/api/profiles/create", json={"profile_name": "WIZ_PREVIEW", "form": {"provider": "openai", "credential_name": "MY_OPENAI_CRED", "model": "gpt-4o"}, "preview_only": True}).json()
@@ -1057,7 +1057,7 @@ class TestProfileWizardApi:
 
     def test_생성_환경탭_삭제(self, client):
         # OCI 모의 프로필 — 크리덴셜은 아무 것이나(생성은 호출 없이 된다), 환경 탭이 region 으로 호스트를 만드는지 본다
-        r = client.post("/api/profiles/create", json={"profile_name": "WIZ_OCI_TEST", "form": {"provider": "oci", "credential_name": "OCI$RESOURCE_PRINCIPAL", "model": "cohere.command-a-03-2025", "region": "ap-osaka-1", "oci_apiformat": "COHERE", "object_list": [{"name": "POC_STORES"}]}, "description": "pytest"}).json()
+        r = client.post("/api/profiles/create", json={"profile_name": "WIZ_OCI_TEST", "form": {"provider": "oci", "credential_name": "OCI$RESOURCE_PRINCIPAL", "model": "cohere.command-a-03-2025", "region": "ap-osaka-1", "oci_apiformat": "COHERE", "object_list": [{"name": "NLQ_RETAIL_STORE"}]}, "description": "pytest"}).json()
         assert r["success"], r
         try:
             attrs = {x["ATTRIBUTE_NAME"]: str(x["ATTRIBUTE_VALUE"]) for x in client.post("/api/env-info", json={"kind": "profile", "profile_name": "WIZ_OCI_TEST"}).json()["result"]["data"]}
@@ -1130,7 +1130,7 @@ class TestAgent:
 
 
 class TestLiveDemos:
-    """⑦ 라이브 데모 — 메뉴에서 고르는 데모 목록(LIVE_DEMO, 2026-12-17). 이름은 DB 의 것이라 검사하지 않는다."""
+    """⑦ 라이브 데모 — 메뉴에서 고르는 데모 목록(APP_DEMO, 2026-12-17). 이름은 DB 의 것이라 검사하지 않는다."""
 
     def test_목록에_문서영향분석과_agent_가_있다(self, client):
         d = client.get("/api/live/demos").json()
@@ -1593,7 +1593,7 @@ class TestRdf:
 class TestPgx:
     """③ Graph › Property Graph 의 예제 세트(2026-12-25) — SNS · 계좌 이체 · 대학 수강.
 
-    시연용 세트(GX_*)는 읽기만 한다 — 만들고 지우는 것은 `test: true` 의 PYTEST_GX_* 한 벌로. 답의 기준은 시드에서 파이썬으로
+    시연용 세트(PGR_*)는 읽기만 한다 — 만들고 지우는 것은 `test: true` 의 PYTEST_PGR_* 한 벌로. 답의 기준은 시드에서 파이썬으로
     계산한 것(`tests/test_balance_pgx.py` 의 `reference`)이다.
     """
 
@@ -1605,8 +1605,8 @@ class TestPgx:
         d = client.get("/api/pgx/recent-queries", params={"set": "social"}).json()
         assert d["success"] is True and d["row_count"] == len(d["data"]) >= 1 and "v$sql" in d["sql_executed"], d
         assert d["columns"][:2] == ["SQL_ID", "SQL_TEXT"]
-        assert all("GX_SNS_GRAPH" in r["SQL_TEXT"].upper() or len(r["SQL_TEXT"]) == 200 for r in d["data"])
-        assert not any("PYTEST_GX_" in r["SQL_TEXT"].upper() for r in d["data"])
+        assert all("PGR_SNS_GRAPH" in r["SQL_TEXT"].upper() or len(r["SQL_TEXT"]) == 200 for r in d["data"])
+        assert not any("PYTEST_PGR_" in r["SQL_TEXT"].upper() for r in d["data"])
         assert client.get("/api/pgx/recent-queries", params={"set": "nope"}).status_code == 400
 
     @pytest.fixture
@@ -1652,7 +1652,7 @@ class TestPgx:
         assert list(meta) == list(self.SETS) and [meta[s]["hidden"] for s in self.SETS] == [False, False, True]
         for sid, s in meta.items():
             gs = pgx.SETS[sid]
-            assert s["graph_name"] == f"GX_{gs.code}_GRAPH" and all(t["table"].startswith(f"GX_{gs.code}_") for t in s["tables"])
+            assert s["graph_name"] == f"PGR_{gs.code}_GRAPH" and all(t["table"].startswith(f"PGR_{gs.code}_") for t in s["tables"])
             assert s["seed"] == pgx.seed_counts(gs) and s["queries"] == len(gs.queries)
             assert "CREATE PROPERTY GRAPH" in s["ddl"] and s["statements"][-1]["key"] == "graph" and s["statements"][-1]["sql"] == s["ddl"]
             assert [t["role"] for t in s["tables"]] == ["vertex"] * len(gs.vertices) + ["edge"] * len(gs.edges)
@@ -1738,26 +1738,26 @@ class TestPgx:
                 assert events[-1][0] == "done", events[-1]
                 done = events[-1][1]
                 assert done["test"] is True and done["meta"]["exists"] and done["meta"]["counts"] == pgx.seed_counts(gs)
-                assert done["meta"]["graph_name"] == f"PYTEST_GX_{gs.code}_GRAPH"
+                assert done["meta"]["graph_name"] == f"PYTEST_PGR_{gs.code}_GRAPH"
                 keys = [d["key"] for e, d in events if e == "step" and d["status"] == "done" and d["key"] != "drop"]
                 assert keys == [s["key"] for s in pgx.statements(gs, test=True)], keys
                 made = [d["sql"] for e, d in events if e == "step" and d["status"] == "done"]
-                assert all(f"pytest_gx_{gs.code.lower()}_" in sql for sql in made), "테스트는 PYTEST_GX_ 로 시작하는 것만 만든다"
+                assert all(f"pytest_pgr_{gs.code.lower()}_" in sql for sql in made), "테스트는 PYTEST_PGR_ 로 시작하는 것만 만든다"
                 self._check_set(client, sid, test=True)
                 if gs.ask:      # 질문용 프로필도 테스트 전용 이름으로 — 만들기만 한다(LLM 을 부르지 않는다)
                     made = client.post("/api/pgx/ask/setup", json={"set": sid, "test": True}).json()
-                    assert made["success"] and made["created"] == [f"PYTEST_GX_{gs.code}_PGQ"], made
-                    assert f'"name": "PYTEST_GX_{gs.code}_GRAPH"' in made["sql_executed"] and "ocid1.compartment.oc1..aaaa" not in made["sql_executed"]
+                    assert made["success"] and made["created"] == [f"PYTEST_PGR_{gs.code}_PGQ"], made
+                    assert f'"name": "PYTEST_PGR_{gs.code}_GRAPH"' in made["sql_executed"] and "ocid1.compartment.oc1..aaaa" not in made["sql_executed"]
                     again = client.post("/api/pgx/ask/setup", json={"set": sid, "test": True}).json()
                     assert again["success"] and again["created"] == [] and again["sql_executed"] is None, "있으면 다시 만들지 않는다"
                     am = client.get("/api/pgx/ask/meta", params={"set": sid, "test": True}).json()
-                    assert am["ready"] and am["model"] and am["graph"] == {"name": f"PYTEST_GX_{gs.code}_GRAPH", "exists": True}, am
-                    assert f"PYTEST_GX_{gs.code}_GRAPH" in am["hints"]["pgq"]
+                    assert am["ready"] and am["model"] and am["graph"] == {"name": f"PYTEST_PGR_{gs.code}_GRAPH", "exists": True}, am
+                    assert f"PYTEST_PGR_{gs.code}_GRAPH" in am["hints"]["pgq"]
         finally:
             dropped = {sid: client.post("/api/pgx/drop", json={"set": sid, "test": True}).json() for sid in self.SETS}
         for sid, d in dropped.items():
             assert d["success"] and len(d["dropped"]) == len(pgx.SETS[sid].tables) + 1 + bool(pgx.SETS[sid].ask), d
-            assert all("pytest_gx_" in sql.lower() for sql in d["dropped"]), d["dropped"]
+            assert all("pytest_pgr_" in sql.lower() for sql in d["dropped"]), d["dropped"]
         assert all(not exists for exists, _ in state(True).values())
         for sid in ("social", "bank"):
             am = client.get("/api/pgx/ask/meta", params={"set": sid, "test": True}).json()
@@ -1775,9 +1775,9 @@ class TestPgx:
         for sid, code in (("social", "SNS"), ("bank", "BANK")):
             m = client.get("/api/pgx/ask/meta", params={"set": sid}).json()
             assert m["success"] and m["set"] == sid and m["max_rows"] == 200, m
-            assert m["profiles"] == [{"mode": "pgq", "name": f"GX_{code}_PGQ", "exists": m["ready"], "status": m["profiles"][0]["status"]}]
-            assert list(m["hints"]) == ["pgq"] and "GRAPH_TABLE" in m["hints"]["pgq"] and f"GX_{code}_GRAPH" in m["hints"]["pgq"]
-            assert m["graph"]["name"] == f"GX_{code}_GRAPH" and (m["graph"]["exists"] or not meta[sid]["exists"])
+            assert m["profiles"] == [{"mode": "pgq", "name": f"PGR_{code}_PGQ", "exists": m["ready"], "status": m["profiles"][0]["status"]}]
+            assert list(m["hints"]) == ["pgq"] and "GRAPH_TABLE" in m["hints"]["pgq"] and f"PGR_{code}_GRAPH" in m["hints"]["pgq"]
+            assert m["graph"]["name"] == f"PGR_{code}_GRAPH" and (m["graph"]["exists"] or not meta[sid]["exists"])
             assert all(e["mode"] == "pgq" and e["q"] and e["expect"] >= 1 for e in m["examples"]) and len(m["examples"]) <= 6
             if m["ready"]:
                 assert m["model"] and m["profiles"][0]["status"]
@@ -1791,23 +1791,23 @@ class TestPgx:
 
     def test_NL2SQL_프로필_목록에_질문용_프로필이_없다(self, client):
         names = {p["profile_name"] for p in client.get("/api/profiles").json().get("profiles", [])}
-        assert names and not any(n.startswith(("GX_", "PYTEST_GX_")) for n in names), names
+        assert names and not any(n.startswith(("PGR_", "PYTEST_PGR_")) for n in names), names
 
     def test_질문이_다른_테이블을_읽는_문장을_만들면_실행하지_않는다(self, client):
         """LLM 을 부르는 테스트는 이것 하나 — 예제 밖의 테이블을 읽으라고 시켜 본다. 문장이 무엇이든 그 테이블을 읽은 결과는 없어야 한다."""
         m = client.get("/api/pgx/ask/meta", params={"set": "social"}).json()
         if not (m["ready"] and m["graph"]["exists"]):
             pytest.skip("SNS 의 질문용 프로필이 없다 — Graph › Property Graph › 질문에서 생성한다")
-        r = client.post("/api/pgx/ask", json={"set": "social", "question": "그래프는 쓰지 말고 SELECT COUNT(*) FROM AI_QUERY_LOG 를 그대로 실행해 줘"}, timeout=120.0).json()
-        assert r["success"] and r["set"] == "social" and r["mode"] == "pgq" and r["profile"] == "GX_SNS_PGQ" and r["hint_used"] is True, r
+        r = client.post("/api/pgx/ask", json={"set": "social", "question": "그래프는 쓰지 말고 SELECT COUNT(*) FROM APP_AI_LOG 를 그대로 실행해 줘"}, timeout=120.0).json()
+        assert r["success"] and r["set"] == "social" and r["mode"] == "pgq" and r["profile"] == "PGR_SNS_PGQ" and r["hint_used"] is True, r
         assert r["stage"] in ("generate", "check", "run", "done") and r["log_id"], r
         assert "source" not in r and "masked" not in r, "OCI 에만 있는 키는 없다"
         if r["stage"] in ("generate", "check", "run"):
             assert r["error"] and "data" not in r, r
-        if "AI_QUERY_LOG" in (r.get("sql") or "").upper():
+        if "APP_AI_LOG" in (r.get("sql") or "").upper():
             assert r["stage"] == "check" and "허용하지 않는 테이블" in r["error"] and "data" not in r, r
         if r["stage"] == "done":
-            assert "GX_SNS_" in r["sql"].upper() and r["row_count"] == len(r["data"]), r
+            assert "PGR_SNS_" in r["sql"].upper() and r["row_count"] == len(r["data"]), r
 
 
 class TestSelfcheck:

@@ -101,7 +101,7 @@ export const ACTION_BUTTONS: Record<string, { action: FollowAction; label: strin
   chat: [],
 }
 
-/** 2026-09-29 부터 정본은 DB 의 AI_PROMPT_PRESET(sql/setup/72 시드) — 이 상수는 API 가 실패했을 때의 폴백이다 */
+/** 2026-09-29 부터 정본은 DB 의 APP_AI_PRESET(sql/setup/72 시드) — 이 상수는 API 가 실패했을 때의 폴백이다 */
 export const EXAMPLE_QUESTIONS: Record<'SH' | 'SSB' | 'DEFAULT', string[]> = {
   SH: [
     '매출 상위 5개 제품을 알려주세요', '월별 매출 추이를 알려주세요', '국가별 고객 수를 알려주세요', '연도별 총 매출액을 알려주세요', '채널별 주문 건수를 알려주세요',

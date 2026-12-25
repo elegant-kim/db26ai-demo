@@ -27,7 +27,7 @@ const r = computed(() => d.compareResult)
 const shownView = computed(() => {
   const first = r.value?.jsonDocs?.[0]
   if (!first) return d.compareView
-  return 'items' in first ? ORDER_VIEW : 'firstName' in first ? 'CUSTOMERS_DV' : 'PRODUCTS_DV'
+  return 'items' in first ? ORDER_VIEW : 'firstName' in first ? 'JDV_CUSTOMER_DV' : 'JDV_PRODUCT_DV'
 })
 const orders = computed(() => (shownView.value === ORDER_VIEW ? (r.value?.jsonDocs ?? []) as unknown as OrderDoc[] : []))
 /** 같은 건을 보고 있는가 — 관계형의 PK(중복 제거)와 문서 _id 의 순서, 주문이면 명세 건수까지 */
@@ -100,9 +100,9 @@ const sortedItems = (o: OrderDoc) => [...(o.items ?? [])].sort((a, b) => a.lineN
         </div>
         <div v-else class="mt-2 grid grid-cols-1 xl:grid-cols-2 gap-2">
           <div v-for="doc in flat" :key="String(doc._id)" class="rounded-md px-3 py-2.5 min-w-0" style="background: var(--bg-surface); border: 1px solid var(--border-default);">
-            <div class="text-sm font-semibold truncate" style="color: var(--text-primary);">{{ shownView === 'CUSTOMERS_DV' ? `${doc.firstName} ${doc.lastName}` : doc.prodName }}</div>
-            <div class="text-xs truncate" style="color: var(--text-secondary);">{{ shownView === 'CUSTOMERS_DV' ? [doc.city, doc.incomeLevel].filter(Boolean).join(' · ') : doc.prodCategory }}</div>
-            <div class="text-xs font-medium" style="color: var(--accent-primary);">{{ shownView === 'CUSTOMERS_DV' ? `Credit ${fmtNum(Number(doc.creditLimit))}` : `$ ${fmtNum(Number(doc.prodListPrice))}` }}</div>
+            <div class="text-sm font-semibold truncate" style="color: var(--text-primary);">{{ shownView === 'JDV_CUSTOMER_DV' ? `${doc.firstName} ${doc.lastName}` : doc.prodName }}</div>
+            <div class="text-xs truncate" style="color: var(--text-secondary);">{{ shownView === 'JDV_CUSTOMER_DV' ? [doc.city, doc.incomeLevel].filter(Boolean).join(' · ') : doc.prodCategory }}</div>
+            <div class="text-xs font-medium" style="color: var(--accent-primary);">{{ shownView === 'JDV_CUSTOMER_DV' ? `Credit ${fmtNum(Number(doc.creditLimit))}` : `$ ${fmtNum(Number(doc.prodListPrice))}` }}</div>
           </div>
         </div>
       </template>

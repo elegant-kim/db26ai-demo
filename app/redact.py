@@ -2,7 +2,7 @@
 
 provider=google(네이티브) 프로필은 DBMS_CLOUD_AI 가 `…/models/<모델>:generateContent?key=<API 키>` 를 부르고,
 실패하면 그 URL 을 오류문에 그대로 싣는다. 2026-11-28 실측: Gemini 선불 크레딧 소진(HTTP 402)으로 RUN_TEAM 이 실패하자
-키가 AI_QUERY_LOG.error_msg · Agent 태스크 히스토리 · /api/agent/run 응답에 평문으로 나왔다.
+키가 APP_AI_LOG.error_msg · Agent 태스크 히스토리 · /api/agent/run 응답에 평문으로 나왔다.
 `str(e)` 를 응답에 싣는 자리가 수십 곳이라 응답 단(미들웨어)에서 한 번에 막고, DB 이력은 `_insert_query_log` 에서 가린다.
 Oracle 이 직접 쓰는 Agent 히스토리는 앱이 못 고친다 — 화면에는 미들웨어가 가려 보내고, 지우려면 DROP_TEAM(force).
 """

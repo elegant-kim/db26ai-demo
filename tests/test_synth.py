@@ -13,7 +13,7 @@ SCHEMA = "APP"
 
 
 def test_table_names_use_prefix():
-    assert synth.table_names() == ("DEMO_SYN_STORE", "DEMO_SYN_VISIT")
+    assert synth.table_names() == ("NLQ_SYN_STORE", "NLQ_SYN_VISIT")
     assert synth.table_names(synth.TEST_PREFIX) == ("PYTEST_SYN_STORE", "PYTEST_SYN_VISIT")
 
 
@@ -23,13 +23,13 @@ def test_ddl_has_keys_check_and_comments():
     assert "REFERENCES PYTEST_SYN_STORE (store_id)" in ddl[1]
     assert "CHECK (amount > 0)" in ddl[1]
     assert sum(s.startswith("COMMENT ON") for s in ddl) == 10
-    assert "DEMO_SYN_" not in "\n".join(ddl)
+    assert "NLQ_SYN_" not in "\n".join(ddl)
 
 
 def test_object_list_carries_counts_and_prompt():
     objects = synth.object_list(SCHEMA, 3, 7, "  한국어  ")
     assert [(o["name"], o["record_count"], o["user_prompt"]) for o in objects] == [
-        ("DEMO_SYN_STORE", 3, "한국어"), ("DEMO_SYN_VISIT", 7, "한국어")]
+        ("NLQ_SYN_STORE", 3, "한국어"), ("NLQ_SYN_VISIT", 7, "한국어")]
     assert "user_prompt" not in synth.object_list(SCHEMA, 1, 1, "   ")[0]
 
 
@@ -56,9 +56,9 @@ def test_owned_operations_picks_only_this_run():
         _op(6, None, sid=7, kind="COPY"),             # 다른 종류
     ]
     targets = {
-        "SYNTHETIC_DATA$1_STATUS": ['"APP"."DEMO_SYN_STORE"'],
-        "SYNTHETIC_DATA$2_STATUS": ['"APP"."DEMO_SYN_STORE"', '"APP"."DEMO_SYN_VISIT"'],
-        "SYNTHETIC_DATA$3_STATUS": ['"APP"."DEMO_SYN_STORE"', '"APP"."ORDERS"'],
+        "SYNTHETIC_DATA$1_STATUS": ['"APP"."NLQ_SYN_STORE"'],
+        "SYNTHETIC_DATA$2_STATUS": ['"APP"."NLQ_SYN_STORE"', '"APP"."NLQ_SYN_VISIT"'],
+        "SYNTHETIC_DATA$3_STATUS": ['"APP"."NLQ_SYN_STORE"', '"APP"."ORDERS"'],
     }
     assert [o["ID"] for o in synth.owned_operations({1}, ops, targets, ours, sid=7)] == [2, 5]
 
@@ -79,7 +79,7 @@ class TestSynthApi:
     def test_meta(self, client):
         body = client.get("/api/nl2sql/synth/meta").json()
         assert body["success"] and body["limits"]["rows"] == {"parent": 20, "child": 50}
-        assert body["ddl"][0].startswith("CREATE TABLE DEMO_SYN_STORE")
+        assert body["ddl"][0].startswith("CREATE TABLE NLQ_SYN_STORE")
 
     @pytest.mark.parametrize("patch", [{"rows_parent": 0}, {"rows_parent": 21}, {"rows_child": 51}, {"user_prompt": "가" * 301}])
     def test_out_of_range_is_422(self, client, patch):

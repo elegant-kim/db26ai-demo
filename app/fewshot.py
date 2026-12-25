@@ -110,7 +110,7 @@ async def validate_rows(pool, rows: list[dict]) -> list[dict]:
 
 
 async def register_rows(pool, profile_name: str, rows: list[dict], on_progress) -> dict:
-    """행마다: SELECT AI 문장 확보(매핑 없으면 LLM 1회) → FEEDBACK negative(response=SQL) · 저장 확인 → AI_FEEDBACK_LOG(source FEWSHOT).
+    """행마다: SELECT AI 문장 확보(매핑 없으면 LLM 1회) → FEEDBACK negative(response=SQL) · 저장 확인 → APP_AI_FEEDBACK(source FEWSHOT).
     on_progress(event, data): 'row' 마다 결과, 끝에 'done'."""
     t_all = time.time()
     ok = failed = 0
@@ -132,10 +132,10 @@ async def register_rows(pool, profile_name: str, rows: list[dict], on_progress) 
                     sql_id = await _ensure_mapped(cur, statement)
                     gen_ms = int((time.time() - t0) * 1000)
                     # 같은 질문의 옛 앱 행은 정리(Oracle 쪽은 add 가 덮어쓴다)
-                    await cur.execute("DELETE FROM ai_feedback_log WHERE profile_name = :p AND source = 'FEWSHOT' AND DBMS_LOB.SUBSTR(question, 4000, 1) = :q", {"p": profile_name, "q": q})
+                    await cur.execute("DELETE FROM app_ai_feedback WHERE profile_name = :p AND source = 'FEWSHOT' AND DBMS_LOB.SUBSTR(question, 4000, 1) = :q", {"p": profile_name, "q": q})
                     await add_feedback(cur, profile_name, statement, "negative", sql, note)
                     out = cur.var(int)
-                    await cur.execute("""INSERT INTO ai_feedback_log (log_id, profile_name, question, generated_sql, sql_id, feedback_type, feedback_content, corrected_sql, source)
+                    await cur.execute("""INSERT INTO app_ai_feedback (log_id, profile_name, question, generated_sql, sql_id, feedback_type, feedback_content, corrected_sql, source)
                                          VALUES (NULL, :p, :q, :gs, :sid, 'negative', :fc, :cs, 'FEWSHOT') RETURNING id INTO :out""",
                                       {"p": profile_name, "q": q, "gs": sql, "sid": sql_id or None, "fc": note or None, "cs": sql, "out": out})
                     await conn.commit()
@@ -178,7 +178,7 @@ async def purge_profile_feedback(pool, profile_name: str) -> dict:
                     removed_oracle += 1
                 except Exception as e:
                     logger.warning("[fewshot] FEEDBACK delete 실패 (%s): %s", q[:40], e)
-            await cur.execute("DELETE FROM ai_feedback_log WHERE profile_name = :p", {"p": profile_name})
+            await cur.execute("DELETE FROM app_ai_feedback WHERE profile_name = :p", {"p": profile_name})
             removed_app = cur.rowcount
             await conn.commit()
     return {"profile_name": profile_name, "removed_oracle": removed_oracle, "removed_app": removed_app, "index_questions": len(questions)}
