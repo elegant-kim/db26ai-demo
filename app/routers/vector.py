@@ -14,7 +14,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app import sse, vector_cards
+from app import sse, vector_cards, vector_eval
 from app.database import get_pool
 from app.redact import redact
 from app.sqlsafe import ident
@@ -874,6 +874,58 @@ async def vector_onnx_detail(model_name: str):
         )
 
 
+# === 정확도 측정 — 정본 app/vector_eval.py ===
+
+class VectorEvalRequest(BaseModel):
+    items: list[dict]               # {question, doc, page?, expect?}
+    modes: list[str]                # vector · keyword · hybrid · hvi
+    rewrite: bool = False
+    rerank: bool = False
+    repeats: int = 1                # 질의 재작성 · 재정렬을 켰을 때만 2 이상
+
+
+@router.get("/eval/meta")
+async def vector_eval_meta():
+    """정확도 측정의 한도 · 표본 세트(지금 쓸 수 있는 시연 카드의 질문과 문서 이름)"""
+    pool = await get_pool()
+    if pool is None:
+        return _fail(503, "데이터베이스에 연결되지 않았습니다.")
+    return {"success": True, "limits": vector_eval.limits(), "sample": await vector_eval.sample_set(pool)}
+
+
+@router.post("/eval/parse")
+async def vector_eval_parse(file: UploadFile = File(...)):
+    """정확도 측정의 세트 파일(CSV · JSON · XLSX) → 행마다 question · doc · page · expect · error"""
+    content = await file.read()
+    if len(content) > vector_eval.MAX_FILE_BYTES:
+        return _fail(400, "파일 크기가 1MB를 초과합니다.")
+    try:
+        rows = await asyncio.to_thread(vector_eval.parse_file, file.filename, content)
+    except Exception as e:
+        logger.warning("[vector eval] 파일 읽기 실패: %s", (redact(str(e)).splitlines() or ["?"])[0][:200])
+        return _fail(400, f"파일을 읽지 못했습니다: {e}")
+    return {"success": True, "filename": file.filename, "rows": rows}
+
+
+@router.post("/eval/run")
+async def vector_eval_run(req: VectorEvalRequest):
+    """정확도 측정 — SSE(event: start · step · done · error). 검색만(답변 없음), 한 번에 하나(실행 중 409), 화면이 끊기면 새 호출을 하지 않는다"""
+    modes = list(dict.fromkeys(req.modes))
+    why = vector_eval.check_request(req.items, modes, req.rewrite, req.rerank, req.repeats)
+    if why:
+        return _fail(400, why)
+    pool = await get_pool()
+    if pool is None:
+        return _fail(503, "데이터베이스에 연결되지 않았습니다.")
+    if vector_eval.EVAL_LOCK.locked():
+        return _fail(409, vector_eval.BUSY_MESSAGE)
+
+    async def run(emit):
+        return await vector_eval.run_eval(pool, req.items, modes, req.rewrite, req.rerank, req.repeats, emit)
+
+    return sse.stream(run, label="vector-eval")
+
+
 # === 시연 카드 (2026-12-10) — 검색 · RAG 의 예시 질문을 문서에 딸린 카드로 ===
 
 def _cards_error(e: Exception, write: bool = False):
@@ -935,7 +987,7 @@ async def vector_cards_update(card_id: int, req: DemoCardRequest):
 
 @router.delete("/cards/{card_id}")
 async def vector_cards_delete(card_id: int):
-    """시연 카드 지우기 — 없는 카드는 404"""
+    """시연 카드 삭제 — 없는 카드는 404"""
     pool = await get_pool()
     if pool is None:
         return JSONResponse(status_code=503, content={"success": False, "error": "데이터베이스에 연결되지 않았습니다."})
