@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **183개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **181개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -45,8 +45,8 @@
 | `POST` | `/api/explain-plan` | ExecuteSqlRequest | SQL에 대한 실행계획을 조회한다. | `app/routers/nl2sql.py:370` |
 | `POST` | `/api/nl2sql/accuracy-scenario` | ScenarioRequest | 같은 질문을 ① annotations/comments 끔 → ② 켬 → ③ ②의 SQL 을 피드백으로 등록 후 다시 — SSE(event: start · step · done · error). | `app/routers/nl2sql.py:661` |
 | `POST` | `/api/nl2sql/compare-profiles` | CompareRequest | 같은 질문을 2~3개 프로필로 순차 실행(showsql + 생성 SQL 실행) — SSE(event: start · step · done · error). 이력에 source=COMPARE. | `app/routers/nl2sql.py:679` |
-| `GET` | `/api/nl2sql/eval/meta` | — | 정확도 측정의 한도 · 표본 세트 · 템플릿 주소. | `app/routers/nl2sql.py:750` |
-| `POST` | `/api/nl2sql/eval/run` | NlEvalRequest | 정확도 측정 — SSE(event: start · step · done · error). 한 번에 하나(실행 중 409), 화면이 끊기면 남은 호출을 하지 않는다. | `app/routers/nl2sql.py:756` |
+| `GET` | `/api/nl2sql/eval/meta` | — | 정확도 측정의 한도 · 표본 세트 · 템플릿 주소 · 프로필마다의 설정(측정용 EVAL_* 포함, DB 를 읽지 못하면 null). | `app/routers/nl2sql.py:750` |
+| `POST` | `/api/nl2sql/eval/run` | NlEvalRequest | 정확도 측정 — SSE(event: start · step · done · error). 한 번에 하나(실행 중 409), 화면이 끊기면 남은 호출을 하지 않는다. | `app/routers/nl2sql.py:764` |
 | `GET` | `/api/nl2sql/feedback` | — | 등록된 피드백 목록(앱 기록 기준). | `app/routers/nl2sql.py:543` |
 | `POST` | `/api/nl2sql/feedback` | FeedbackRequest | 👍/👎 저장 — DBMS_CLOUD_AI.FEEDBACK(sql_text 오버로드) + AI_FEEDBACK_LOG 를 한 트랜잭션으로. 같은 이력에 다시 저장하면 delete 후 add. | `app/routers/nl2sql.py:555` |
 | `POST` | `/api/nl2sql/feedback/purge` | PurgeRequest | 프로필의 피드백 전체 삭제 — 벡터 인덱스의 질문마다 FEEDBACK(delete) + AI_FEEDBACK_LOG. 되돌릴 수 없다(화면은 확인 모달). | `app/routers/nl2sql.py:647` |
@@ -65,8 +65,8 @@
 | `PUT` | `/api/nl2sql/presets/{preset_id}` | PresetRequest | 프리셋 수정. | `app/routers/nl2sql.py:496` |
 | `GET` | `/api/nl2sql/profile-wizard/meta` | — | 「새 프로필 만들기」 폼의 선택지 — 프로바이더·OCI GenAI 리전·엔드포인트 프리셋·크리덴셜(유형 추정)·현재 스키마 테이블. | `app/routers/nl2sql.py:694` |
 | `GET` | `/api/nl2sql/recent-queries` | — | V$SQL 에서 Select AI 호출(DBMS_CLOUD_AI · SELECT AI) 최근 10건. | `app/routers/nl2sql.py:262` |
-| `GET` | `/api/nl2sql/synth/meta` | — | 합성 데이터 — 행 수 한도 · 만들 테이블의 DDL 과 COMMENT · 기본 지시문 · 실행 중 여부. | `app/routers/nl2sql.py:785` |
-| `POST` | `/api/nl2sql/synth/run` | NlSynthRequest | 합성 데이터 생성 — SSE(step · done · error). 데모 테이블 둘을 만들어 GENERATE_SYNTHETIC_DATA 로 채우고 조회 · 확인한 뒤 삭제한다. 실행 중이면 409 | `app/routers/nl2sql.py:792` |
+| `GET` | `/api/nl2sql/synth/meta` | — | 합성 데이터 — 행 수 한도 · 만들 테이블의 DDL 과 COMMENT · 기본 지시문 · 실행 중 여부. | `app/routers/nl2sql.py:793` |
+| `POST` | `/api/nl2sql/synth/run` | NlSynthRequest | 합성 데이터 생성 — SSE(step · done · error). 데모 테이블 둘을 만들어 GENERATE_SYNTHETIC_DATA 로 채우고 조회 · 확인한 뒤 삭제한다. 실행 중이면 409 | `app/routers/nl2sql.py:800` |
 | `GET` | `/api/profiles` | — | 등록된 AI 프로필 목록을 조회한다. | `app/routers/nl2sql.py:274` |
 | `POST` | `/api/profiles/create` | ProfileCreateRequest | DBMS_CLOUD_AI.CREATE_PROFILE — 폼을 attributes JSON 으로 만들어 PL/SQL 미리보기(preview_only) 또는 실행. | `app/routers/nl2sql.py:706` |
 | `DELETE` | `/api/profiles/{profile_name}` | — | DBMS_CLOUD_AI.DROP_PROFILE(force) — 화면은 확인 모달. | `app/routers/nl2sql.py:735` |
@@ -137,20 +137,18 @@
 
 | Method | 경로 | 요청 | 설명 | 구현 |
 |---|---|---|---|---|
-| `POST` | `/api/pgx/ask` | PgxAskRequest | 자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 AI_QUERY_LOG(source=PGX) | `app/routers/pgx.py:181` |
-| `GET` | `/api/pgx/ask/meta` | — | 질문 — 질문용 프로필 유무 · 모델 · 덧붙이는 안내문 · 예시 질문(정답 건수와 함께). {set, profiles[{mode, name, exists, status}], ready, graph{name, exists}, base_profile, model, hints{pgq}, examples[{mode, key, q, expect}], max_rows} | `app/routers/pgx.py:169` |
-| `POST` | `/api/pgx/ask/setup` | PgxAskSetupRequest | 질문용 Select AI 프로필 GX_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400 | `app/routers/pgx.py:175` |
-| `POST` | `/api/pgx/compare` | PgxCompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 — 응답은 /api/env/pgq/compare 와 같은 평면 모양(sql_* · pgq_* + 양쪽 실행계획). 예제가 없으면 400 | `app/routers/pgx.py:163` |
-| `POST` | `/api/pgx/drop` | PgxSetRequest | 예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message} | `app/routers/pgx.py:112` |
-| `GET` | `/api/pgx/eval/meta` | — | 정확도 측정의 한도와 표본 세트 — {set, limits{questions, repeats, calls, rows}, sample[{key, question, sql, expect}], profile, ready}. 질문이 없는 세트는 400 | `app/routers/pgx.py:187` |
-| `POST` | `/api/pgx/eval/run` | PgxEvalRequest | 질문의 정확도 측정 — SSE(start · step · done · error). 안내문 설정(plain · hint)마다 반복. 한 번에 하나(409), 화면이 끊기면 새 호출을 하지 않는다 | `app/routers/pgx.py:193` |
-| `POST` | `/api/pgx/expand` | PgxNodeRequest | 노드 하나의 이웃 한 단계 — node · nodes[] · edges[] · neighbors[{direction, edge, edge_kind, edge_label, id, label, kind}] · sql_executed · binds · elapsed_ms | `app/routers/pgx.py:136` |
-| `GET` | `/api/pgx/graph` | — | 세트 전체 — nodes[{id, label, kind, props}] · edges[{id, s, t, kind, props}] · kinds · sql(읽는 데 쓴 SQL/PGQ) · elapsed_ms · truncated. 예제가 없으면 400 | `app/routers/pgx.py:130` |
-| `GET` | `/api/pgx/meta` | — | 예제 세트 전부의 상태 — sets[{id, label, desc, hidden, graph_name, exists, reason, counts{nodes, edges, by_label}, seed, tables[], kinds{nodes[], edges[]}, queries(수), ddl, statements[{key, label, note, sql}]}] · busy | `app/routers/pgx.py:97` |
-| `GET` | `/api/pgx/queries` | — | 대표 질의 목록 — queries[{index, key, title, question, what, expect, hops, pgq, sql}]. 예제가 없어도 문장은 준다 | `app/routers/pgx.py:142` |
-| `GET` | `/api/pgx/recent-queries` | — | V$SQL 최근 10건 — 그 세트의 그래프를 읽은 문장. {columns, data, row_count, sql_executed} | `app/routers/pgx.py:151` |
-| `POST` | `/api/pgx/run` | PgxRunRequest | 대표 질의 하나를 SQL/PGQ 로 실행 — columns · rows[{열: 값}] · row_count · expect · elapsed_ms · sql_executed · highlight{nodes[id], edges[id]}. 예제가 없으면 400 | `app/routers/pgx.py:157` |
-| `POST` | `/api/pgx/setup` | PgxSetRequest | 예제 세트 생성 — SSE(step · done · error). 있으면 삭제하고 테이블 → 데이터 → 그래프 정의. 화면이 끊겨도 끝까지 돈다. 실행 중이면 409, 모르는 세트는 400 | `app/routers/pgx.py:103` |
+| `POST` | `/api/pgx/ask` | PgxAskRequest | 자연어 질문 → Select AI showsql(SQL/PGQ) → 거름 → 앱이 실행(200건까지). stage: generate · check · run · done. 이력은 AI_QUERY_LOG(source=PGX) | `app/routers/pgx.py:173` |
+| `GET` | `/api/pgx/ask/meta` | — | 질문 — 질문용 프로필 유무 · 모델 · 덧붙이는 안내문 · 예시 질문(정답 건수와 함께). {set, profiles[{mode, name, exists, status}], ready, graph{name, exists}, base_profile, model, hints{pgq}, examples[{mode, key, q, expect}], max_rows} | `app/routers/pgx.py:161` |
+| `POST` | `/api/pgx/ask/setup` | PgxAskSetupRequest | 질문용 Select AI 프로필 GX_<세트>_PGQ 생성(recreate 면 삭제하고 다시) — {created[], message, base_profile, sql_executed}. 예제가 없으면 400 | `app/routers/pgx.py:167` |
+| `POST` | `/api/pgx/compare` | PgxCompareRequest | 같은 질문을 JOIN 과 SQL/PGQ 로 — 응답은 /api/env/pgq/compare 와 같은 평면 모양(sql_* · pgq_* + 양쪽 실행계획). 예제가 없으면 400 | `app/routers/pgx.py:155` |
+| `POST` | `/api/pgx/drop` | PgxSetRequest | 예제 세트 삭제 — 그 세트의 그래프와 테이블, 질문용 프로필만(GX_ 또는 PYTEST_GX_ 로 시작하는 것). 응답 {set, dropped[], message} | `app/routers/pgx.py:104` |
+| `POST` | `/api/pgx/expand` | PgxNodeRequest | 노드 하나의 이웃 한 단계 — node · nodes[] · edges[] · neighbors[{direction, edge, edge_kind, edge_label, id, label, kind}] · sql_executed · binds · elapsed_ms | `app/routers/pgx.py:128` |
+| `GET` | `/api/pgx/graph` | — | 세트 전체 — nodes[{id, label, kind, props}] · edges[{id, s, t, kind, props}] · kinds · sql(읽는 데 쓴 SQL/PGQ) · elapsed_ms · truncated. 예제가 없으면 400 | `app/routers/pgx.py:122` |
+| `GET` | `/api/pgx/meta` | — | 예제 세트 전부의 상태 — sets[{id, label, desc, hidden, graph_name, exists, reason, counts{nodes, edges, by_label}, seed, tables[], kinds{nodes[], edges[]}, queries(수), ddl, statements[{key, label, note, sql}]}] · busy | `app/routers/pgx.py:89` |
+| `GET` | `/api/pgx/queries` | — | 대표 질의 목록 — queries[{index, key, title, question, what, expect, hops, pgq, sql}]. 예제가 없어도 문장은 준다 | `app/routers/pgx.py:134` |
+| `GET` | `/api/pgx/recent-queries` | — | V$SQL 최근 10건 — 그 세트의 그래프를 읽은 문장. {columns, data, row_count, sql_executed} | `app/routers/pgx.py:143` |
+| `POST` | `/api/pgx/run` | PgxRunRequest | 대표 질의 하나를 SQL/PGQ 로 실행 — columns · rows[{열: 값}] · row_count · expect · elapsed_ms · sql_executed · highlight{nodes[id], edges[id]}. 예제가 없으면 400 | `app/routers/pgx.py:149` |
+| `POST` | `/api/pgx/setup` | PgxSetRequest | 예제 세트 생성 — SSE(step · done · error). 있으면 삭제하고 테이블 → 데이터 → 그래프 정의. 화면이 끊겨도 끝까지 돈다. 실행 중이면 409, 모르는 세트는 400 | `app/routers/pgx.py:95` |
 
 ## ③ Graph › RDF — 기본 예제 · 그래프 · 트리플 · 추론 · SPARQL
 
@@ -607,16 +605,6 @@
 ```python
     set: str = 'social'
     query_index: int = 0
-    test: bool = False
-```
-
-### `PgxEvalRequest`
-
-```python
-    set: str = 'social'
-    items: list[dict] = []
-    hints: str = 'both'
-    repeats: int = 1
     test: bool = False
 ```
 

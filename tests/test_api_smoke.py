@@ -719,7 +719,7 @@ class TestVectorSubtabLinks:
                 m = re.search(r"/vector\?sub=([a-z]+)", f.get("path", ""))
                 if m:
                     subs.add(m.group(1))
-        assert subs and subs <= {"env", "load", "search", "eval", "internals"}, subs      # eval = 정확도 측정(2026-12-25)
+        assert subs and subs <= {"env", "load", "search", "internals"}, subs
 
 
 class TestSlides:
@@ -1808,17 +1808,12 @@ class TestNl2sqlEval:
 
 
 class TestMeasureAndNewScreens:
-    """2026-12-25 의 새 화면(벡터 · 그래프 질문의 정확도 측정 · 합성 데이터 · 컨버지드 질의) — 읽기와 거부만. LLM 호출 · 객체 생성 요청은 넣지 않는다."""
+    """2026-12-25 의 새 화면(벡터 정확도 측정 · 합성 데이터 · 컨버지드 질의) — 읽기와 거부만. LLM 호출 · 객체 생성 요청은 넣지 않는다."""
 
     def test_벡터_측정_meta(self, client):
         d = client.get("/api/vector/eval/meta").json()
         assert d["success"] is True and d["limits"]["top_k"] == 10 and d["limits"]["searches"] == 400
         assert isinstance(d["sample"], list)
-
-    def test_그래프_질문_측정_meta(self, client):
-        d = client.get("/api/pgx/eval/meta", params={"set": "social"}).json()
-        assert d["set"] == "social" and d["limits"]["calls"] == 150 and len(d["sample"]) == 6
-        assert {"profile", "ready"} <= set(d)
 
     def test_합성_데이터_meta(self, client):
         d = client.get("/api/nl2sql/synth/meta").json()
@@ -1835,12 +1830,7 @@ class TestMeasureAndNewScreens:
 
     def test_빈_세트는_400(self, client):
         assert client.post("/api/vector/eval/run", json={"items": [], "modes": ["vector"]}).status_code == 400
-        assert client.post("/api/pgx/eval/run", json={"set": "social", "items": []}).status_code == 400
 
     def test_범위_밖은_422(self, client):
         body = {"profile_name": "PYTEST_NO_SUCH", "rows_parent": 999}
         assert client.post("/api/nl2sql/synth/run", json=body).status_code == 422
-
-    def test_모르는_세트는_400(self, client):
-        assert client.get("/api/pgx/eval/meta", params={"set": "nope"}).status_code == 400
-        assert client.post("/api/pgx/eval/run", json={"set": "nope", "items": []}).status_code == 400
