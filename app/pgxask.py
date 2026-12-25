@@ -9,7 +9,7 @@ OCI 환경의 질문(`app/envask.py`)과 같은 방식이고 응답의 모양도
           줄(`Ask.notes` — 여러 단계와 고리의 예)과 공통 줄(`_RULES`)을 붙인다. 이 DB 에서 실행해 확인한 꼴만 가르친다
   거름     `check_sql` — envask 의 토큰 검사 클래스에 허용 목록만 바꿔 준다: 그 세트의 테이블과 그래프
   실행     읽기 전용 트랜잭션 · 풀 밖 접속 · 60초 · 200건(envask 의 `_execute`)
-  이력     AI_QUERY_LOG 의 source = 'PGX'(질문만 — 안내문은 빼고). 프로필은 NL2SQL 의 프로필 목록에 뜨지 않는다(`select_ai.list_profiles`)
+  이력     AI_QUERY_LOG 의 source = 'PGX'(정확도 측정 `app/pgx_eval.py` 의 호출은 'EVAL') — 질문만, 안내문은 빼고. 프로필은 NL2SQL 의 프로필 목록에 뜨지 않는다(`select_ai.list_profiles`)
 
 예시 질문(`Ask.examples`)은 안내문을 붙여 재서 5회 중 4회 이상 맞은 것만 둔다 — 정답의 건수는 시드에서 계산한 값이다.
 2026-12-25 측정(gpt-oss-120b): 지금 안내문으로 SNS 115회 중 107회 · 금융 110회 중 102회 정답, 안내문 없이는 50회 중 36회 · 55회 중 28회.
@@ -217,6 +217,27 @@ async def drop_profile(pool, set_id: str, test: bool = False) -> str | None:
     return name
 
 
+async def generate(pool, gs: pgx.GraphSet, name: str, question: str, use_hint: bool = True, test: bool = False,
+                   source: str = SOURCE, again=lambda: True) -> dict:
+    """showsql 로 문장 생성 — 화면의 질문과 정확도 측정(`app/pgx_eval.py`)이 같이 쓴다. {sql(없으면 None), text, result, gen_ms, attempts}.
+
+    문장을 만들지 못하면 한 번 더 묻는다 — 2026-12-25 측정: 채택한 예시도 열 번에 한 번쯤 생성에서 끝났다(같은 질문을 다시 물으면 된다).
+    거름에 걸린 문장 · 실행 오류는 다시 묻지 않는다(틀린 문장을 숨기지 않는다). again() 이 False 면(측정 중지) 다시 묻지 않는다.
+    """
+    gen_ms, sql, r, text = 0, None, {}, ""
+    for attempt in (1, 2):
+        r = await select_ai.run_select_ai(pool, prompt(gs, question, use_hint, test), "showsql", name, source=source, log_question=question)
+        gen_ms += r.get("elapsed_ms") or 0
+        text = "" if r.get("error") else (r.get("result") or "").strip()
+        sql = ea.extract_sql(text) if text else None
+        if sql:
+            break
+        logger.warning("pgx ask 생성 실패(%s, %d번째): %s", name, attempt, redact(str(r.get("error") or text or "빈 답"))[:200])
+        if not again():
+            break
+    return {"sql": sql, "text": text, "result": r, "gen_ms": gen_ms, "attempts": attempt}
+
+
 # ── 묻기 ────────────────────────────────────────────────────────────────────
 async def ask(pool, set_id: str, question: str, use_hint: bool = True, test: bool = False) -> dict:
     """질문 → showsql → 거름 → 실행. 단계(stage)는 generate · check · run · done — 앞의 셋은 거기서 멈춘 것이고 error 가 있다."""
@@ -229,17 +250,8 @@ async def ask(pool, set_id: str, question: str, use_hint: bool = True, test: boo
     name = profile_name(gs, test)
     if await _existing(pool, name) is None:
         raise pgx.PgxError(f"질문용 프로필이 없습니다 — 먼저 생성하세요: {name}")
-    # 문장을 만들지 못하면 한 번 더 묻는다 — 2026-12-25 측정: 채택한 예시도 열 번에 한 번쯤 생성에서 끝났다(같은 질문을 다시 물으면 된다).
-    # 거름에 걸린 문장 · 실행 오류는 다시 묻지 않는다(틀린 문장을 숨기지 않는다).
-    gen_ms, sql, r, text = 0, None, {}, ""
-    for attempt in (1, 2):
-        r = await select_ai.run_select_ai(pool, prompt(gs, q, use_hint, test), "showsql", name, source=SOURCE, log_question=q)
-        gen_ms += r.get("elapsed_ms") or 0
-        text = "" if r.get("error") else (r.get("result") or "").strip()
-        sql = ea.extract_sql(text) if text else None
-        if sql:
-            break
-        logger.warning("pgx ask 생성 실패(%s, %d번째): %s", name, attempt, redact(str(r.get("error") or text or "빈 답"))[:200])
+    g = await generate(pool, gs, name, q, use_hint, test)
+    r, text, sql, gen_ms, attempt = g["result"], g["text"], g["sql"], g["gen_ms"], g["attempts"]
     out = {"set": gs.id, "mode": "pgq", "question": q, "profile": name, "model": r.get("model"), "hint_used": bool(use_hint),
            "gen_ms": gen_ms, "attempts": attempt, "log_id": r.get("log_id")}
     if not sql:
