@@ -9,6 +9,8 @@
   --votes 3        같은 질문을 몇 번 물을지 — 절반이 넘게 나온 답만 쓴다
   --parallel 16    동시에 보낼 질문의 수(그 수만큼 DB 접속을 연다). 답은 DB 의 Select AI chat 프로필(OCI Generative AI)이 한다
   --keep 파일       읽은 것을 JSON 으로 남긴다 · --from 파일 남겨 둔 것을 쓴다
+  --cache 파일      받은 답을 하나씩 적어 두고, 같은 질문은 다시 묻지 않는다 — 끊겨도 이어서 돌고, 문서 하나나 질문 하나를 고친 뒤에는 달라진 질문만 묻는다.
+                   답에는 문서의 글이 들어 있다 — 저장소 밖(또는 gitignore 된 폴더)에 둔다
   --partly         답을 받지 못한 질문이 있어도 저장한다(그 질문의 답은 「없음」 이 아니라 「모름」 이다)
   -v 항목 …         --check 에서 빠진 것과 더 나온 것을 줄줄이 적는다: implements implements_at topics topics_new roles scopes reqs defers copied duties covered terms
 
@@ -17,9 +19,11 @@
 """
 import argparse
 import asyncio
+import hashlib
 import json
 import sys
 import time
+from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -35,13 +39,44 @@ from app.di_cite import Library  # noqa: E402
 from app.llm_client import ChatPool  # noqa: E402
 
 
+class Kept:
+    """받은 답을 파일에 남기는 통로. 같은 질문을 n 번째로 물으면 전에 받은 n 번째 답을 준다(오류는 남기지 않는다 — 다음에 다시 묻는다)."""
+
+    def __init__(self, ask: L.Ask, path: str):
+        self.ask_llm, self.path = ask, Path(path)
+        self.old, self.used, self.hits = defaultdict(list), Counter(), 0
+        if self.path.exists():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                key, answer = json.loads(line)
+                self.old[key].append(answer)
+
+    async def ask(self, prompts: list[str], effort: str) -> list[str | Exception]:
+        return list(await asyncio.gather(*(self._one(p, effort) for p in prompts)))
+
+    async def _one(self, prompt: str, effort: str) -> str | Exception:
+        key = hashlib.sha256(f"{effort}\n{prompt}".encode()).hexdigest()
+        n = self.used[key]
+        self.used[key] += 1
+        if n < len(self.old[key]):
+            self.hits += 1
+            return self.old[key][n]
+        got = (await self.ask_llm([prompt], effort))[0]
+        if not isinstance(got, Exception):
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps([key, got], ensure_ascii=False) + "\n")
+        return got
+
+
 async def read(cfg: dict, got: dict, lib: Library, diffs: dict, args) -> L.Reading:
     if args.kept:
         return L.Reading.load(json.loads(Path(args.kept).read_text(encoding="utf-8")))
     started = time.time()
     async with ChatPool(args.parallel, {"temperature": 0, "max_tokens": 12000}) as chat:
-        reading = await L.read_space(cfg, got, lib, diffs, chat.ask, votes=args.votes, on_step=lambda text: print(f"  {time.time() - started:6.1f}초  {text}", flush=True))
+        kept = Kept(chat.ask, args.cache) if args.cache else None
+        reading = await L.read_space(cfg, got, lib, diffs, kept.ask if kept else chat.ask, votes=args.votes, on_step=lambda text: print(f"  {time.time() - started:6.1f}초  {text}", flush=True))
     print(f"  {time.time() - started:6.1f}초  끝 — 질문 {sum(reading.asked.values()):,}개")
+    if kept:
+        print(f"           그 가운데 전에 받아 둔 답 {kept.hits:,}개")
     if args.keep:
         Path(args.keep).write_text(json.dumps(reading.dump(), ensure_ascii=False, indent=1), encoding="utf-8")
     return reading
@@ -135,6 +170,7 @@ async def main() -> int:
     ap.add_argument("--parallel", type=int, default=16)
     ap.add_argument("--keep", metavar="파일")
     ap.add_argument("--from", dest="kept", metavar="파일")
+    ap.add_argument("--cache", metavar="파일")
     ap.add_argument("--partly", action="store_true")
     ap.add_argument("-v", nargs="*", default=[], metavar="항목")
     args = ap.parse_args()

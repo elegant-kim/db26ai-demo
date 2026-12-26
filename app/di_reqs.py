@@ -11,6 +11,7 @@ DB · LLM 을 쓰지 않는다.
   n개월 이내 · n년 이내                   Deadline      AtMost    Month · Year
   n년간 · n년 이상 (보존 · 보관)          Retention     AtLeast   Year
   연 n회 · 반기마다 n회 · 분기마다 n회    Frequency     AtLeast   PerYear · PerQuarter (반기 n회 = 연 2n회, 월 n회 = 분기 3n회)
+  1년에 한 번 · 분기마다 두 번     Frequency     AtLeast   (한글로 적은 횟수)
   분기마다 · 반기마다 · 해마다 · 달마다   Frequency     AtLeast   (숫자 없이 — `implicit`)
   100분의 n · n% · n분의 m                Limit         (뒤의 말) Percent
   n원 · n억원                             Threshold     (뒤의 말) KRW
@@ -30,6 +31,8 @@ from app.di_cite import DOC_RANK, Cite, Library
 from app.di_split import XDoc
 
 _N = r"(\d+(?:\.\d+)?)"
+_COUNT = {"한": 1, "두": 2, "세": 3, "네": 4}
+_KN = r"(한|두|세|네|\d+)"          # 「1년에 한 번 이상」
 _AT_MOST = r"(?:이내|이하|미만|안에|내에|까지)"
 _AT_LEAST = r"(?:이상|초과)"
 _KEEP = r"(?:보존|보관|보유|유지|비치)"
@@ -88,6 +91,9 @@ def _rules():
         scale = {"조": 10 ** 12, "억": 10 ** 8, "천만": 10 ** 7, "백만": 10 ** 6, "만": 10 ** 4, "천": 10 ** 3, None: 1}[m.group(2)]
         return ("Threshold", _dir(t[m.end():m.end() + 8]), _num(m.group(1)) * scale, "KRW", False)
 
+    def counted(unit, scale=1):
+        return lambda m, t: ("Frequency", "AtLeast", (_COUNT.get(m.group(1)) or _num(m.group(1))) * scale, unit, False)
+
     def implied(value, unit):
         return lambda m, t: ("Frequency", "AtLeast", value, unit, True)
 
@@ -99,9 +105,13 @@ def _rules():
         (re.compile(rf"(?<![\d.월]\s)(?<![\d.월]){_N}\s?일\s?(?:전까지|전에|이상)"), fixed("LeadTime", "AtLeast", "Day")),
         (re.compile(rf"{_N}\s?개월\s?(?:이내|안에|내에)"), fixed("Deadline", "AtMost", "Month")),
         (re.compile(rf"{_N}\s?개월\s?(?:이상|간|동안)"), fixed("Retention", "AtLeast", "Month")),
-        (re.compile(rf"임기[는은]\s?{_N}\s?년"), fixed("Tenure", "Exactly", "Year")),
+        (re.compile(rf"임기[는은]\s?{_N}\s?년"), lambda m, t: ("Tenure", _dir(t[m.end():m.end() + 8]) or "Exactly", _num(m.group(1)), "Year", False)),
         (re.compile(rf"(?<!\d){_N}\s?년\s?(간|이상|동안|이내)"), year),
-        (re.compile(rf"(?:연|매년|해마다|연간)\s?{_N}\s?회(?:\s?이상)?"), fixed("Frequency", "AtLeast", "PerYear")),
+        (re.compile(rf"(?:1년에|한\s?해에|연|매년|해마다)\s?{_KN}\s?(?:번|차례)(?:\s?이상)?"), counted("PerYear")),
+        (re.compile(rf"반기(?:마다|에)\s?{_KN}\s?(?:번|차례)(?:\s?이상)?"), counted("PerYear", 2)),
+        (re.compile(rf"(?:매\s?분기|분기(?:마다|에))\s?{_KN}\s?(?:번|차례)(?:\s?이상)?"), counted("PerQuarter")),
+        (re.compile(rf"(?:매월|매달|달마다|한\s?달에)\s?{_KN}\s?(?:번|차례)(?:\s?이상)?"), counted("PerQuarter", 3)),
+        (re.compile(rf"(?:1년에|연|매년|해마다|연간)\s?{_N}\s?회(?:\s?이상)?"), fixed("Frequency", "AtLeast", "PerYear")),
         (re.compile(rf"반기(?:마다|별로|별)?\s?{_N}\s?회(?:\s?이상)?"), fixed("Frequency", "AtLeast", "PerYear", 2)),
         (re.compile(rf"(?:매\s?분기|분기(?:마다|별로|별)?)\s?{_N}\s?회(?:\s?이상)?"), fixed("Frequency", "AtLeast", "PerQuarter")),
         (re.compile(rf"(?:매월|매달|달마다|월)\s?{_N}\s?회(?:\s?이상)?"), fixed("Frequency", "AtLeast", "PerQuarter", 3)),

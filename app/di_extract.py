@@ -194,7 +194,7 @@ def score(truth: dict[tuple[str, str], dict], got: dict[tuple[str, str], Extract
         g_reqs = {(q.unit, q.value, q.unit_of): q for q in ex.reqs}
         same = sum(1 for k, q in t_reqs.items() if k in g_reqs and g_reqs[k].kind == q["kind"]
                    and (g_reqs[k].direction == q["direction"] or q["direction"] == "Exactly"))       # 옮겨 적은 값(Exactly)인지는 뜻이다
-        _add(out["reqs"], set(t_reqs), {k for k, q in g_reqs.items() if not q.implicit}, same, internal, tag)
+        _add(out["reqs"], set(t_reqs), {k for k, q in g_reqs.items() if not q.implicit or k in t_reqs}, same, internal, tag)       # 숫자 없이 읽은 것(「분기마다」)은 정답에 있을 때만 센다
         out["reqs"].differ += [(tag, k, (q["kind"], q["direction"]), (g_reqs[k].kind, g_reqs[k].direction)) for k, q in t_reqs.items()
                                if k in g_reqs and (g_reqs[k].kind != q["kind"] or g_reqs[k].direction not in (q["direction"], None)
                                                    and q["direction"] != "Exactly")]

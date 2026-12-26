@@ -220,6 +220,7 @@ def _reason(book: Book, r: dict) -> dict:
         "partial": f"동일 의무 일부 반영 — 미반영 사항: {r.get('missing', '')}",
         "restricted": f"예외가 신설된 조항을 참조 — {book.name(r['target'])}" if r.get("target") else "",
         "supplemented": f"보충 조항이 신설된 조항을 참조 — {book.name(r['target'])}" if r.get("target") else "",
+        "sibling": f"동일 외부 조항의 다른 의무를 반영한 조항 — {book.name(r['target'])}" if r.get("target") else "",
         "same_article": f"동일 조의 다른 조항을 근거로 참조 — {book.name(r['target'])}" if r.get("target") else "",
     }.get(code) or f"동일 주제 — {book.names.get(r.get('topic', ''), '')}"
     return {"code": code.split(":")[0], "unit": r["unit"], "unit_name": book.name(r["unit"]), "text": text}

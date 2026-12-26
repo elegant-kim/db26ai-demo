@@ -20,6 +20,7 @@ import pytest
 from app import di_book as B
 from app import di_impact as E
 from app import di_impact_score as SC
+from app import di_manuscript as M
 from app import di_onto as O
 from app import di_report as W
 from app.di_manuscript import Corpus
@@ -255,6 +256,57 @@ class TestRules:
         assert {n[2:]: v["hops"] for n, v in r.reach[moved.key].items()} == {"R01_a52_i2": 1, "M01_n20": 1}
         f = next(f for f in _items(r)["R01_a52"].findings if f.kind == "number")
         assert (f.facts["old"], f.facts["new"]) == ("제30조제4호", "제30조제5호") and f.facts["cited_as"]
+
+
+class TestNewProvisions:
+    """새로 생긴 조항이 내규에 닿는 두 길 — 이미 정해 둔 값이 모자란 조항과, 새 의무를 적을 조항. 둘 다 거기에 기대는 조항까지 함께 본다."""
+
+    HEAD = '+++\ncode = "{code}"\ntitle = "{title}"\nkind = "{kind}"\n{owner}version = "{version}"\npartial = true\n{revision}+++\n'
+
+    @classmethod
+    def material(cls) -> tuple[E.Answers, B.Book]:
+        def doc(name: str, code: str, title: str, kind: str, version: str, body: str, revision: str = "") -> M.Manuscript:
+            rev = f'[revision]\nkey = "{revision}"\nlabel = "{revision}"\neffective = "{version}"\n' if revision else ""
+            owner = 'owner = "U_gen"\n' if kind.startswith("Internal") else ""
+            return M.parse(cls.HEAD.format(code=code, title=title, kind=kind, owner=owner, version=version, revision=rev) + body, name)
+
+        first = "제3조(기록) 회사는 다음 각 호의 사항을 지켜야 한다.\n1. {{req er_book Duty label \"장부의 작성\"|장부를 작성할 것}}\n"
+        second = (first + "2. {{req er_copy Duty label \"사본의 작성\"|사본을 따로 둘 것}}\n@aspect DutyAdded\n"
+                  "제4조(보존) 회사는 {{req er_keep Retention AtLeast 5 Year covered ir_keep label \"기록의 보존 기간\"|기록을 5년 이상 보존}}하여야 한다.\n@aspect DutyAdded\n")
+        tail = "제5조(통지) 회사는 {{req er_tell Deadline AtMost %d BusinessDay label \"통지 기한\"|%d영업일 이내}}에 알려야 한다.\n%s"
+        docs = [doc("x1", "X", "협회 기록기준(예시)", "SROStandard", "2026-01-01", first + tail % (5, 5, "")),
+                doc("x2", "X", "협회 기록기준(예시)", "SROStandard", "2027-01-01", second + tail % (5, 5, ""), "rev_x_1"),
+                doc("x3", "X", "협회 기록기준(예시)", "SROStandard", "2028-01-01", second.replace("@aspect DutyAdded\n", "") + tail % (3, 3, "@aspect ValueChanged\n"), "rev_x_2"),
+                doc("g", "G", "기록 관리 지침", "InternalGuideline", "2026-02-01",
+                    "제2조(보존) 총무팀은 기록을 {{req ir_keep Retention AtLeast 3 Year label \"기록의 보존 기간(지침)\"|3년 이상 보존}}한다.\n"
+                    "제4조(장부) {{req ir_book Duty implements er_book label \"장부의 작성(지침)\"|총무팀은 장부를 적는다}}.\n"
+                    "제6조(통지) 총무팀은 {{req ir_tell Deadline AtMost 5 BusinessDay implements er_tell label \"통지 기한(지침)\"|5영업일 이내}}에 알린다.\n"),
+                doc("m", "M", "총무 매뉴얼", "InternalManual", "2026-03-01",
+                    "제1조(보존) 담당자는 「기록 관리 지침」 {{cite G.a2 → basedOn}}에 따라 문서함을 정리한다.\n"
+                    "제2조(장부) 담당자는 「기록 관리 지침」 {{cite G.a4 → basedOn}}에 따라 장부를 적는다.\n")]
+        c = M.Corpus({**di_trip.SPACE}, docs)
+        return I.Graph(c.facts("rec", at={"X": "2026-01-01"})).answers(E.NEEDS), I.book(c)
+
+    def test_who_leans_on_a_provision_that_falls_short_or_takes_the_new_duty(self):
+        a, b = self.material()
+        r = E.analyze(a, b, ["d:rev_x_1"])
+        assert {n: (i.action, i.findings[0].kind) for n, i in _items(r).items()} == {
+            "G_a2": (E.REVISE, "value"), "M_a1": (E.FOLLOW, "chain"),        # 새 조항은 5년, 지침은 3년 — 지침을 따르는 매뉴얼도 함께 본다
+            "G_a4": (E.ADD, "gap"), "M_a2": (E.FOLLOW, "chain")}             # 새 의무를 적을 조와, 그 조에 기대는 매뉴얼
+        assert _items(r)["M_a2"].findings[0].upstream == "d:G_a4"
+
+    def test_a_provision_already_holding_a_sister_duty_is_where_the_new_one_goes(self):
+        a, b = self.material()
+        (g,) = E.analyze(a, b, ["d:rev_x_1"]).gaps
+        assert g.requirement[2:] == "er_copy" and [(p.node[2:], [x["code"] for x in p.reasons]) for p in g.places] == [("G_a4", ["same_article", "sibling"])]
+        assert g.places[0].score == E.SIBLING                                # 같은 조라는 까닭과 겹쳐 세지 않는다
+
+    def test_a_revision_not_asked_for_is_not_an_old_disagreement(self):
+        """다음 개정이 줄일 기한과의 차이를 「전부터 어긋나 있던 것」 이라고 하지 않는다 — 두 개정을 함께 보면 고칠 값이다."""
+        a, b = self.material()
+        assert [(c.lower["unit"], c.upper["unit"]) for c in E.analyze(a, b, ["d:rev_x_1"]).conflicts] == [("d:G_a2", "d:X_a4")]
+        both = _items(E.analyze(a, b))
+        assert (both["G_a6"].action, both["G_a6"].findings[0].kind) == (E.REVISE, "value")
 
 
 class TestValues:

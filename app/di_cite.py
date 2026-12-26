@@ -66,6 +66,10 @@ _DECL = re.compile(r"\(\s?이하\s?(?:이\s?(?P<scope>편|장|절|관|조|항|�
 _QUOTED_SECTION = re.compile(r"^(\d+)\.\s+\S")
 _DECIMAL = re.compile(r"(?<![\d.])(\d+(?:\.\d+){1,3})(?![\d.])(?!\s?(?:%|퍼센트|배|회|원|억|만|천|년|월|일|시간|영업일|개|명|건|점))")
 
+_SECTION_NO = re.compile(r"(?<![\d.])(\d{1,2})\.\s?(?:항목)?(?=\s?(?:의\s|에\s|에서|을\s|를\s|과\s|와\s|[).,]))")       # 「○○ 매뉴얼」 8. 항목에 따라 — 문서 이름 바로 뒤에서만
+_POINTS_AWAY = re.compile(r"\s?(?:에서\s?정한\s?(?:바에\s?)?|의\s[^.。]{0,16}?절차에\s?|에\s?)?(?:[을를]\s)?(?:따른다|따르[며고]|정한다|정하[며고])")
+_PURPOSE = re.compile(r"목적으로\s?한다|목적으로\s?함")
+
 CITE_RELS = ("basedOn", "delegatedBy", "appliesMutatis", "exceptionTo", "formFor", "cites")
 
 
@@ -201,6 +205,12 @@ def aliases_at(decls: list[Alias], u: XUnit) -> dict[str, tuple[str | None, str]
         if in_scope(u, d.home, d.scope) and (d.alias not in best or _SCOPE_RANK[d.scope] < _SCOPE_RANK[best[d.alias].scope]):
             best[d.alias] = d
     return {a: (d.code, d.name) for a, d in best.items()}
+
+
+def _usual_aliases(doc: XDoc, lib: Library) -> dict[str, tuple[str | None, str]]:
+    """감독규정이 「영 제80조」 라고만 적은 시행령 — 약칭을 정한 조가 실리지 않은 발췌본에서도 읽는다. 묶음에 시행령이 하나일 때만."""
+    found = [vs[0] for vs in lib.series.values() if vs[0].kind == "EnforcementDecree" and vs[0].code != doc.code]
+    return {"영": (found[0].code, found[0].title)} if doc.kind == "SupervisoryRegulation" and len(found) == 1 else {}
 
 
 def _mentions(text: str, doc: XDoc, lib: Library, aliases: dict[str, tuple[str | None, str]]) -> list[_Mention]:
@@ -339,6 +349,9 @@ def _relation(ctx: _Ctx, start: int, end: int, target: XDoc | None, boxed: bool)
     m = re.match(r"\s?(?:에서|에\s?따라|에\s?의하여)\s?위임|\s?의\s?위임|\s?에\s?따라\s[가-힣]{2,12}[이가]\s정하는", tail)
     if m:
         return "delegatedBy", m.group(0).strip()
+    rank = DOC_RANK.get(target.kind, 0) - DOC_RANK.get(ctx.doc.kind, 0) if target is not None and target.code != ctx.doc.code else 0
+    if ctx.doc.internal and rank >= 0 and target is not None and target.code != ctx.doc.code and target.internal and ctx.unit.top.addr == "a1" and _PURPOSE.search(text[end:]):
+        return "delegatedBy", "목적 조항"                          # 「이 지침은 ○○규정 제n조에 따라 … 정함을 목적으로 한다」
     sentence_start = max(text.rfind(". ", 0, start), text.rfind("다. ", 0, start)) + 1
     if ctx.unit.kind == "Annex" and re.match(r"\s*(?:이|본)\s?(?:서식|양식|별지|별표)[은는]", text[sentence_start:start]):
         return "formFor", "이 서식은"
@@ -349,7 +362,11 @@ def _relation(ctx: _Ctx, start: int, end: int, target: XDoc | None, boxed: bool)
         return "cites", ""
     if not ctx.doc.internal:                                       # 외부 규범끼리 — 회사가 고칠 글이 아니다. 등급을 올리지 않는다
         return "cites", ""
-    if DOC_RANK.get(target.kind, 0) > DOC_RANK.get(ctx.doc.kind, 0):
+    if rank < 0:
+        return "cites", ""                                         # 규정이 지침이나 서식을 가리킨다 — 맡긴 것이지 근거가 아니다
+    if rank == 0 and _POINTS_AWAY.match(tail):
+        return "cites", ""                                         # 「민원의 처리는 ○○기준 제n조에 따른다」 — 같은 단계의 문서에 있다고 알려 준다
+    if rank > 0:
         return "basedOn", "윗문서의 조문" + (" " + basis.group(0).strip() if basis else "")
     if basis:
         return "basedOn", basis.group(0).strip()
@@ -561,6 +578,17 @@ def _decimal_cites(ctx: _Ctx, taken: list[tuple[int, int]]) -> list[Cite]:
         rel, why = _relation(ctx, m.start(), m.end(), target, False)
         out.append(Cite(u.addr, code, name, hit.addr if hit else None, rel, m.group(0), m.start(), m.end(), "ok" if hit else "missing", why, target.version))
         taken.append((m.start(), m.end()))
+    for m in _SECTION_NO.finditer(text):
+        before = text[:m.start()].rstrip()
+        if any(a < m.end() and m.start() < b for a, b in taken) or not (before.endswith("이 매뉴얼") or any(x.end == len(before) for x in ctx.mentions)):
+            continue
+        target, code, name = target_for(m.start())
+        hit = target.by_addr.get(f"n{int(m.group(1))}") if target is not None and target.numbering == "decimal" else None
+        if hit is None or (hit is u and code == ctx.doc.code):
+            continue
+        rel, why = _relation(ctx, m.start(), m.end(), target, False)
+        out.append(Cite(u.addr, code, name, hit.addr, rel, m.group(0).strip(), m.start(), m.end(), "ok", why, target.version))
+        taken.append((m.start(), m.end()))
     for m in _DECIMAL.finditer(text):
         if any(a < m.end() and m.start() < b for a, b in taken):
             continue
@@ -578,12 +606,13 @@ def _decimal_cites(ctx: _Ctx, taken: list[tuple[int, int]]) -> list[Cite]:
 def extract_cites(doc: XDoc, lib: Library) -> list[Cite]:
     """문서 한 판의 인용 전부 — 조문을 가리킨 것과 문서만 가리킨 것(`citesDocument`)."""
     decls = declared_aliases(doc, lib)
+    usual = {} if doc.internal else _usual_aliases(doc, lib)
     out: list[Cite] = []
     prev: _Ctx | None = None
     for u in doc.units:
         if not u.text:
             continue
-        al = aliases_at(decls, u)
+        al = {**usual, **aliases_at(decls, u)}
         ctx = _Ctx(doc, u, lib, u.text, _mentions(u.text, doc, lib, al), al)
         if prev is not None and prev.unit.top is u.top:          # 「같은 기준」 은 같은 조의 앞 항이 가리킨 문서일 수 있다
             ctx.last_doc = prev.last_doc

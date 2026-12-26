@@ -90,6 +90,7 @@ def read_pdf(source: str | Path | bytes) -> tuple[list[Line], int]:
     edges = sorted(r["x1"] for rows in raw for r in rows)
     right = edges[int(len(edges) * 0.98)] if edges else 0.0            # 본문의 오른쪽 끝(튀는 줄 하나에 끌려가지 않게)
     left, step = _indents([r["x0"] for rows in raw for r in rows])
+    aligned = _aligned(raw, widths)
     gaps = sorted(b["top"] - a["top"] for rows in raw for a, b in zip(rows, rows[1:], strict=False) if b["top"] > a["top"])
     pitch = gaps[len(gaps) // 2] if gaps else 0.0                       # 줄 사이의 보통 간격
     out: list[Line] = []
@@ -100,7 +101,7 @@ def read_pdf(source: str | Path | bytes) -> tuple[list[Line], int]:
             wrapped = None if prev is None else prev["x1"] + _SPACE_EM * prev["size"] + r["first"] > right - _EDGE_SLACK
             if wrapped and n and pitch and r["top"] - prev["top"] > _PARA_GAP * pitch:
                 wrapped = False                                        # 줄 사이가 벌어졌다 — 새 문단이다
-            centered = abs((r["x0"] + r["x1"]) / 2 - mid) < 3.0 and r["x0"] > left + 12.0 and not _is_indent(r["x0"], left, step)
+            centered = abs((r["x0"] + r["x1"]) / 2 - mid) < 3.0 and r["x0"] > left + 12.0 and not _is_indent(r["x0"], left, step) and round(r["x0"]) not in aligned
             if centered or (prev is not None and prev.get("centered")):
                 wrapped = False                                        # 가운데 줄과 그 다음 줄은 새 문단이다
             r["centered"] = centered
@@ -117,6 +118,16 @@ def _indents(xs: list[float]) -> tuple[float, float]:
     left = min(common)
     step = abs(common[0] - common[-1]) if len(common) == 2 else 0.0
     return left, (step if 5.0 <= step <= 40.0 else 0.0)
+
+
+def _aligned(raw: list[list[dict]], widths: list[float]) -> set[int]:
+    """들여 쓴 줄이 시작하는 자리 — 같은 자리에서 시작하는데 쪽의 가운데에 걸리지 않은 줄이 둘 이상이면 가운데 맞춤이 아니라 들여쓰기다.
+
+    가운데 맞춘 줄은 너비가 같을 때만 같은 자리에서 시작하고, 그때는 모두 가운데에 걸린다. 단이 셋 넘는 문서(제목 · 본문 · 항목 · 넘어온 줄)는
+    흔한 자리 둘만으로 한 단의 너비를 알 수 없어, 우연히 가운데에 걸린 「2.1.1 …」 의 줄을 장의 머리로 읽었다.
+    """
+    seen = Counter(round(r["x0"]) for k, rows in enumerate(raw) for r in rows if abs((r["x0"] + r["x1"]) / 2 - widths[k] / 2) >= 3.0)
+    return {x for x, n in seen.items() if n >= 2}
 
 
 def _is_indent(x0: float, left: float, step: float) -> bool:

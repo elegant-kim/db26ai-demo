@@ -16,7 +16,7 @@ from app import di_extract as X
 from app import di_reqs as R
 from app import di_split as S
 from app import di_terms as T
-from app.di_pdftext import Line, clean, from_text
+from app.di_pdftext import Line, _aligned, clean, from_text
 
 SAMPLE = Path(__file__).resolve().parent.parent / "sql" / "seed" / "doc_impact_sample"
 
@@ -202,6 +202,12 @@ class TestSplit:
 
 
 # ── ③ 인용 ───────────────────────────────────────────────────────────────────
+    def test_an_indent_is_not_a_centred_line(self):
+        """단이 셋 넘는 문서에서 우연히 쪽의 가운데에 걸린 본문 줄 — 같은 자리에서 시작하는 다른 줄이 가운데에 걸리지 않으면 들여쓰기다."""
+        rows = [{"x0": 77.2, "x1": 518.0}, {"x0": 77.2, "x1": 430.0}, {"x0": 77.4, "x1": 500.0}, {"x0": 250.0, "x1": 345.2}, {"x0": 250.0, "x1": 345.2}]
+        assert _aligned([rows], [595.2]) == {77}
+
+
 class TestCites:
     def test_chain_range_and_list(self, space):
         got, _ = space
@@ -250,6 +256,35 @@ class TestCites:
     def test_quoted_manual_section(self, space):
         got, _ = space
         assert ("n4", "M1", "n3", "cites", "ok") in links(got["M1"])                    # 「3. 심의 신청」
+
+    def test_direction_between_company_documents(self):
+        """목적 조항이 윗문서를 받으면 위임, 아랫문서를 가리키면 인용, 같은 단계의 문서에 「따른다」 고만 적으면 인용이다."""
+        rule = xdoc("내부통제규정\n제1조(목적) 기준을 정한다.\n제5조(광고) ① 심의의 절차는 「광고 심의 지침」 제3조에서 정한다.\n② 회사의 정보는 「정보 관리 규정」 제2조에 따른다.\n"
+                    "③ 광고에 쓸 정보는 「정보 관리 규정」 제2조에 따라 분류한 뒤에 쓴다.\n", "R1", "InternalRegulation")
+        info = xdoc("정보 관리 규정\n제1조(목적) 기준을 정한다.\n제2조(분류) 정보를 나눈다.\n", "R2", "InternalRegulation")
+        guide = xdoc("광고 심의 지침\n제1조(목적) 이 지침은 「내부통제규정」 제5조에 따라 광고 심의에 필요한 사항을 정함을 목적으로 한다.\n"
+                     "제3조(신청) 담당 부서는 「내부통제규정」 제5조에 따라 신청한다.\n", "G1", "InternalGuideline")
+        got, _ = X.extract_space([rule, info, guide])
+        rel = {(c.doc, c.src, c.dst): c.rel for d in ("R1", "G1") for c in got[(d, "2026-01-01")].cites}
+        assert rel == {("G1", "a5_p1", "a3"): "cites", ("R2", "a5_p2", "a2"): "cites", ("R2", "a5_p3", "a2"): "basedOn",
+                       ("R1", "a1", "a5"): "delegatedBy", ("R1", "a3", "a5"): "basedOn"}
+
+    def test_manual_section_by_its_number(self):
+        """「○○ 매뉴얼」 3. 항목에 따라 — 문서 이름 바로 뒤에 적은 번호만. 목록의 번호나 날짜는 아니다."""
+        manual = xdoc("광고 업무 매뉴얼\n\n3. 심의 신청\n담당자가 신청한다.\n3.1 사흘 안에 한다.\n\n4. 보관\n이 매뉴얼 3. 항목의 절차가 끝나면 보관한다.\n", "M1", "InternalManual")
+        guide = xdoc("광고 심의 지침\n제1조(목적) 심의에 필요한 사항을 정한다.\n제3조(신청) ① 신청의 순서는 「광고 업무 매뉴얼」 3. 항목에 따른다.\n② 시행일은 2026. 3. 에 알린다.\n",
+                     "G1", "InternalGuideline")
+        got, _ = X.extract_space([manual, guide])
+        assert links(got[("G1", "2026-01-01")]) == {("a3_p1", "M1", "n3", "cites", "ok")}
+        assert links(got[("M1", "2026-01-01")]) == {("n4", "M1", "n3", "cites", "ok")}
+
+    def test_decree_named_by_one_letter_in_a_supervisory_rule(self):
+        """감독규정의 발췌본은 약칭을 정한 조가 빠져 있다 — 「영 제80조」 는 묶음에 하나뿐인 시행령이다. 「영업」 · 「영향」 은 아니고, 내규에서는 읽지 않는다."""
+        decree = xdoc("가나법 시행령\n제80조(한도) ① 한도를 정한다.\n", "DE", "EnforcementDecree")
+        body = "제4조(한도) 영 제80조제1항에서 정한 한도를 말하며, 영업의 영향은 제외한다.\n"
+        got, _ = X.extract_space([decree, xdoc("가나업규정\n" + body, "SR", "SupervisoryRegulation"), xdoc("위험관리규정\n" + body, "R1", "InternalRegulation")])
+        assert links(got[("SR", "2026-01-01")]) == {("a4", "DE", "a80_p1", "cites", "ok")}
+        assert all(c.doc != "DE" for c in got[("R1", "2026-01-01")].cites)
 
     def test_missing_number_is_reported_not_dropped(self):
         a = xdoc("가나 표준규정(예시)\n제1조(목적) 기준을 정한다.\n", "XA", "SROStandard")
@@ -369,6 +404,11 @@ class TestReqs:
         ("분기마다 1회 이상 점검한다.", ("Frequency", "AtLeast", 1, "PerQuarter")),
         ("자산총액의 100분의 10을 넘지 못한다.", ("Limit", "AtMost", 10, "Percent")),
         ("위원 3명 이상의 찬성으로 정한다.", ("Quorum", "AtLeast", 3, "Count")),
+        ("자산은 1년에 한 번 이상 평가한다.", ("Frequency", "AtLeast", 1, "PerYear")),                    # 한글로 적은 횟수
+        ("반기마다 두 번 점검한다.", ("Frequency", "AtLeast", 4, "PerYear")),
+        ("설정액을 매월 한 번 집계한다.", ("Frequency", "AtLeast", 3, "PerQuarter")),
+        ("위원의 임기는 2년 이상으로 한다.", ("Tenure", "AtLeast", 2, "Year")),
+        ("위원의 임기는 2년으로 한다.", ("Tenure", "Exactly", 2, "Year")),
         ("5천만원 이하의 거래는 뺀다.", ("Threshold", "AtMost", 50_000_000, "KRW")),
     ])
     def test_expressions(self, text, want):

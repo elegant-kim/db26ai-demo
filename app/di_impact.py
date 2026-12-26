@@ -42,6 +42,8 @@ REVISE, ADD, REVIEW, FOLLOW, REFER, KEEP = "revise", "add", "review", "follow", 
 ACTIONS = {REVISE: "개정 필요", ADD: "신설 필요", REVIEW: "개정 검토", FOLLOW: "연동 확인", REFER: "참고", KEEP: "유지"}       # 무거운 것부터
 WEIGHT = {a: i for i, a in enumerate(ACTIONS)}
 TO_DO = (REVISE, ADD, REVIEW)            # 담당자가 손을 대거나 정해야 하는 것
+SIBLING = 2                              # 반영 위치 — 같은 외부 조의 다른 의무를 이미 정해 둔 조의 점수
+_TIES = ("restricted", "supplemented", "sibling", "same_article")
 PLACES = 3                               # 새 의무마다 보일 반영 위치 후보의 수
 
 KINDS = {                                # 까닭의 종류
@@ -486,25 +488,13 @@ class _Engine:
                     best = _lighter(best, _Act(action, kind, (Step(e.rel, e.dst, e.via_llm), *self._down(e.dst, cause.target))))
             if best is not None:
                 known[n] = best
-        wave = sorted((n for n, k in known.items() if k.action in TO_DO), key=self.order)
-        while wave:
-            found: dict[str, _Act] = {}
-            for z in wave:
-                todo = known[z].action in TO_DO
-                for y in (*self.line(z), *sorted(self.under(z), key=self.order)):
-                    for e in self.into.get(y, ()):
-                        n, solid = e.src, e.rel in _CONTENT or e.rel == "dependsOnDefinition"
-                        if n in own_tree or n in given or n in known and WEIGHT[known[n].action] <= WEIGHT[FOLLOW] or z in self.line(n) or n in self.line(z):
-                            continue
-                        if solid or todo and z in self.internal:
-                            tail = known[z].path if y in self.line(z) else (imp[y].path if y in imp else known[z].path)
-                            steps = (Step(e.rel, y, e.via_llm), *(self._down(y, z) if y in self.line(z) else ()), *map(_step, tail))
-                            root = known[z].upstream or (z if z in self.internal else "")
-                            found[n] = _lighter(found.get(n), _Act(FOLLOW, CHAIN, steps, root))
-            known.update(found)
-            wave = sorted(found, key=self.order)
-        for n, i in imp.items():
-            if n not in self.internal or n in own_tree or n in given and value_only or i.container:
+        for n, f in given.items():                                    # 새 조항의 수치에 못 미치는 조항 — 추론 밖의 층이라 조항끼리의 관계로는 닿지 않는다
+            if f.action in TO_DO and n not in own_tree:
+                known.setdefault(n, _Act(f.action, f.kind, tuple(f.path)))
+        self._chain(known, own_tree | set(given), imp)
+        for n in {**imp, **known}:
+            i = imp.get(n)
+            if n not in self.internal or n in own_tree or n in given and (value_only or i is None) or i and i.container:
                 continue
             k = known.get(n)
             if k is None:
@@ -521,6 +511,26 @@ class _Engine:
             deps = [s.rel for s in steps if s.rel != P.DOWN]
             self.put(Finding(n, k.action, k.kind, list(cause.changes), cause.target, len(deps), "content" if all(r in P.CONTENT_RELS for r in deps) else "cited",
                              any(s.ai for s in steps), k.upstream, steps, {"by": cause.by, "by_rel": cause.by_rel} if cause.by else {}), spot)
+
+    def _chain(self, known: dict[str, _Act], skip: set[str], imp: dict[str, P.Impact]) -> None:
+        """고칠 조항에서 거슬러 올라가 연동할 조항을 known 에 더한다 — 고칠 조항에는 인용까지, 연동에는 내용으로 기대는 것만 잇는다."""
+        wave = sorted((n for n, k in known.items() if k.action in TO_DO), key=self.order)
+        while wave:
+            found: dict[str, _Act] = {}
+            for z in wave:
+                todo = known[z].action in TO_DO
+                for y in (*self.line(z), *sorted(self.under(z), key=self.order)):
+                    for e in self.into.get(y, ()):
+                        n, solid = e.src, e.rel in _CONTENT or e.rel == "dependsOnDefinition"
+                        if n in skip or n in known and WEIGHT[known[n].action] <= WEIGHT[FOLLOW] or z in self.line(n) or n in self.line(z):
+                            continue
+                        if solid or todo and z in self.internal:
+                            tail = known[z].path if y in self.line(z) else (imp[y].path if y in imp else known[z].path)
+                            steps = (Step(e.rel, y, e.via_llm), *(self._down(y, z) if y in self.line(z) else ()), *map(_step, tail))
+                            root = known[z].upstream or (z if z in self.internal else "")
+                            found[n] = _lighter(found.get(n), _Act(FOLLOW, CHAIN, steps, root))
+            known.update(found)
+            wave = sorted(found, key=self.order)
 
     def _down(self, top: str, bottom: str) -> tuple[Step, ...]:
         """윗단위에서 아랫단위로 내려가는 칸들. 바뀐 조항의 아랫단위에 바로 기댔으면 내려갈 것이 없다."""
@@ -626,9 +636,12 @@ class _Engine:
             def add(x: str, score: float, code: str, seen=seen, t=t, **more) -> None:
                 if x not in self.internal or self.scopes.excluded(x, t):
                     return
-                p = seen.setdefault(self.top(x), {"score": 0.0, "reasons": {}, "unit": x, "best": 0.0})
+                p = seen.setdefault(self.top(x), {"score": 0.0, "reasons": {}, "unit": x, "best": 0.0, "tie": 0.0})
                 if code not in p["reasons"]:                          # 같은 까닭은 조마다 한 번만 센다
-                    p["score"] += score
+                    if code in _TIES:                                 # 셋 다 「그 외부 조와 이미 이어져 있다」 는 말이다 — 가장 센 것 하나만
+                        p["score"], p["tie"] = p["score"] + max(score - p["tie"], 0), max(score, p["tie"])
+                    else:
+                        p["score"] += score
                     p["reasons"][code] = {"code": code, "unit": x, **more}
                 if score > p["best"]:
                     p["best"], p["unit"] = score, x
@@ -642,6 +655,10 @@ class _Engine:
                             add(x, 3, cause.how, target=cause.target)
             for _, _, x, u in P.same_article([(c, t)], self.parts, [(e.src, e.rel, e.dst) for e in self.edges]):
                 add(x, 1, "same_article", target=u)
+            for ir, q in self.book.req_links:                         # 같은 조의 다른 의무를 이미 정해 둔 조가 그 의무도 적을 자리다
+                mine, theirs = self.book.reqs.get(ir), self.book.reqs.get(q)
+                if mine and theirs and q != er and self.top(theirs.unit) == self.top(t):
+                    add(mine.unit, SIBLING, "sibling", target=theirs.unit)
             for n in self.line(t):
                 for tp in sorted(self.on.get(n, ())):
                     here = {self.top(x) for x in self.about[tp]}
@@ -653,6 +670,16 @@ class _Engine:
             out.append(Gap(c, t, er, missing, places[:PLACES]))
             if places:
                 self.put(Finding(places[0].unit, ADD, "gap", [c], t, 0, "content", True, facts={"requirement": er, "rank": 1}), f"공백 {c}")
+        for g in out:                                                 # 새 의무를 적을 조를 고치면 그 조에 기대는 조항도 함께 본다
+            if g.places:
+                at = g.places[0].unit
+                known = {at: _Act(ADD, "gap", ())}
+                self._chain(known, set(), {})
+                for n, k in known.items():
+                    seen = any(u == n and g.change in f.changes and WEIGHT[f.action] <= WEIGHT[FOLLOW] for (u, _), f in self.found.items())
+                    if n != at and n in self.internal and not seen and not self.scopes.excluded(n, g.unit):
+                        self.put(Finding(n, FOLLOW, CHAIN, [g.change], at, len(k.path), "content" if all(s.rel in (*P.CONTENT_RELS, P.DOWN) for s in k.path) else "cited",
+                                         True, at, list(k.path)), f"신설 {at}")
         return sorted(out, key=lambda g: self.order(g.unit))
 
     def _kind(self, n: str) -> str:
@@ -733,11 +760,11 @@ class _Engine:
 
     def _conflicts(self, items: list[Item]) -> list[Conflict]:
         todo = {f.unit for i in items for f in i.findings if f.action == REVISE}
-        out = []
+        out, later = [], {t for c, t, _ in self.q["changes"] if c not in self.changes}      # 이번에 보지 않는 개정이 바꾼 조항 — 전부터 어긋나 있던 것이 아니다
         for ir, iv, iu, er, ev, eu, way, _, at in self.q["value_check"]:
             me = self.book.reqs.get(ir)
             x = me.unit if me else ir
-            if x not in self.internal:
+            if x not in self.internal or at in later:
                 continue
             verdict = compare(way.lstrip(":"), float(iv), iu.lstrip(":"), float(ev), eu.lstrip(":"))
             if verdict in ("short", "stale"):
