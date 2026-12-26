@@ -286,13 +286,13 @@ _DEPENDS = f"(:directlyDependsOn|{_LINKED})"
 
 
 def most_cited(changes: Iterable[E.Change], edges: Iterable[E.Edge]) -> str:
-    """추론 전후를 볼 개정 조항 — 있던 조항의 변경 가운데 직접 의존하는 조항이 가장 많은 것. 없으면 빈 글."""
-    changed = {c.unit for c in changes if c.type != "Added"}
-    by: dict[str, set[str]] = defaultdict(set)
+    """추론 전후를 볼 개정 조항 — 있던 조항의 변경 가운데 직접 의존하는 조항이 가장 많은 것. 기준 수치가 바뀐 것이 있으면 그 가운데서 고른다:
+    「목적」 조처럼 모두가 가리키는 조항은 많이 나와도 무엇이 달라지는지 보이지 않는다. 없으면 빈 글."""
+    changes = [c for c in changes if c.type != "Added"]
+    valued, by = {c.unit for c in changes if "ValueChanged" in c.aspects}, defaultdict(set)
     for e in edges:
-        if e.dst in changed:
-            by[e.dst].add(e.src)
-    return min(by, key=lambda n: (-len(by[n]), n), default="")
+        by[e.dst].add(e.src)
+    return min((c.unit for c in changes if c.unit in by), key=lambda n: (n not in valued, -len(by[n]), n), default="")
 
 
 def infer_examples(target: str, name: str) -> list[dict]:

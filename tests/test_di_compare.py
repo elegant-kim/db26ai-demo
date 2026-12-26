@@ -172,8 +172,9 @@ class TestNlp:
         assert "영업일" in got.found[0].terms and "긴급" in got.found[1].terms
         assert (got.calls, got.error, got.text) == (3, "", "「투자광고 심의 지침」 제7조의 신청 기한을 고친다.")
 
-    def test_many_articles_are_judged_in_groups(self):
-        """한꺼번에 물으면 빠뜨린다 — 조 12개씩 나눠 묻고 합친다. 일부 묶음의 답을 받지 못하면 받은 것은 남기고 알린다."""
+    def test_many_articles_are_judged_in_groups(self, monkeypatch):
+        """한꺼번에 물으면 빠뜨린다 — `CHUNK` 개 조씩 나눠 묻고 합친다. 일부 묶음의 답을 받지 못하면 받은 것은 남기고 알린다."""
+        monkeypatch.setattr(C, "CHUNK", 12)
         nodes = [u.node[2:] for u in Z.tops_of(book())][:20]
 
         def choose(p):
@@ -558,6 +559,12 @@ class TestScore:
                             near=("M01_n20", "G03_a9")), SC.groups(TRUTH)["d:XB_a2-10"])
         assert (g.fix, g.right, g.check) == ({"d:G03_a7", "d:M02_n12"}, {"d:G03_a7"}, {"d:G03_a11"})      # 구분을 바꿔 적어도 찾은 것이다. 내용은 정답의 낱말로 본다
         assert (g.allowed, g.wrong, dict(g.near)) == ({"d:G03_a9"}, {"d:R01_a52"}, {"그 밖": 1, "허용": 1})
+
+    def test_an_answer_without_a_content_check_is_right_once_found(self):
+        """고칠 내용의 낱말을 적지 않은 정답(없어질 서식 …)은 찾으면 맞은 것이다 — 정답표를 DB 에 넣으면 빈 칸이 빠진다."""
+        group = {"node": "XB_a2-10", "fix": {"F04_xf1": {"how": "via"}, "G03_a7": {"how": "mean", "fact": ""}}}
+        g = SC.grade(answer(("F04_xf1", "fix", "", ""), ("G03_a7", "check", "", "")), group)
+        assert g.fix == g.right == {"d:F04_xf1", "d:G03_a7"} and not g.wrong
 
     def test_runs_are_counted_one_by_one(self):
         runs = [[answer(("G03_a7", "fix", "", "9영업일"), ("R01_a52", "fix", "", ""))], [answer(("G03_a7", "fix", "", ""), ("G03_a11", "check", "", ""))]]

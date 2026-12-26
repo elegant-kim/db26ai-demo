@@ -48,7 +48,7 @@ def grade(answer: Answer, group: dict) -> Grade:
     got = {p.node: p for p in answer.picks}
     said = lambda p: f"{p.change} {p.why}"      # noqa: E731 — 세 방식에 다 있는 칸만 본다(온톨로지의 개정안 `draft` 는 보지 않는다)
     near = Counter("정답" if p.node in fix | check else "허용" if p.node in allowed else "그 밖" for p in answer.near)
-    return Grade(set(got) & fix, {n for n in set(got) & fix if re.search(group["fix"][n[2:]]["fact"], said(got[n]), re.S)}, set(got) & check,
+    return Grade(set(got) & fix, {n for n in set(got) & fix if re.search(group["fix"][n[2:]].get("fact") or "", said(got[n]), re.S)}, set(got) & check,
                  set(got) & allowed, set(got) - fix - check - allowed, near, bool(answer.error))
 
 

@@ -577,10 +577,13 @@ class TestBeforeAndAfterInference:
     """Graph › RDF › 추론 — 같은 SPARQL 을 추론 그래프 없이, 추론 그래프와 함께."""
 
     def test_the_provision_is_the_changed_one_most_provisions_depend_on(self):
+        """기준 수치가 바뀐 조항이 있으면 그 가운데서, 없으면 바뀐 조항 전부에서."""
         r, a, _, _, _ = material()
-        got = X.most_cited(r.changes, a.edges)
         by = {c.unit: len({e.src for e in a.edges if e.dst == c.unit}) for c in r.changes if c.type != "Added"}
-        assert by[got] == max(by.values()) > 0
+        valued = {c.unit for c in r.changes if "ValueChanged" in c.aspects}
+        assert by[X.most_cited(r.changes, a.edges)] == max(by[u] for u in valued) > 0
+        others = [c for c in r.changes if c.unit not in valued]
+        assert by[X.most_cited(others, a.edges)] == max(by[c.unit] for c in others if c.unit in by) > max(by[u] for u in valued)
         assert X.most_cited([c for c in r.changes if c.type == "Added"], a.edges) == "" == X.most_cited([], a.edges)
 
     def test_sparql_passes_the_depth_on(self, monkeypatch):
