@@ -20,6 +20,7 @@ GUIDES = ROOT / "docs" / "guides"
 IMG = GUIDES / "img"
 PERF_TS = ROOT / "web" / "src" / "lib" / "perf.ts"
 MENU_TS = ROOT / "web" / "src" / "lib" / "menu.ts"
+LIVE_TS = ROOT / "web" / "src" / "lib" / "live.ts"
 
 LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)")
 
@@ -163,3 +164,18 @@ def test_사용_설명서_단추가_가리키는_제목이_있다():
         assert dest, key
         if anchor:
             assert anchor in headings(dest), f"{where} → {dest.name} 에 「{anchor}」 제목이 없다"
+
+
+def test_라이브_데모의_사용_설명서_단추가_가리키는_제목이_있다():
+    """⑦ 의 「사용 설명서」 단추(lib/live.ts 의 LIVE_HELP) — 서브탭마다 문서 key 와 제목 앵커."""
+    src = LIVE_TS.read_text(encoding="utf-8")
+    block = re.search(r"export const LIVE_HELP[^{]*\{(.*?)\n\}", src, re.S)
+    assert block, "LIVE_HELP 를 찾지 못했다"
+    pairs = re.findall(r"'?([a-z/]+)'?: '([a-z-]+)(?:#([^']*))?'", block.group(1))
+    tabs = set(re.findall(r"id: '([a-z]+)', label:", re.search(r"DOCIMPACT_TABS = \[(.*?)\]", src, re.S).group(1)))
+    assert tabs <= {w for w, _, _ in pairs}, "설명서가 없는 서브탭이 있다"
+    for where, key, anchor in pairs:
+        spec = _GUIDE_WHITELIST.get(key)
+        assert spec, f"{where} → 화이트리스트에 없는 문서 {key}"
+        dest = _by_prefix(spec[0])
+        assert dest and anchor in headings(dest), f"{where} → {key} 에 「{anchor}」 제목이 없다"

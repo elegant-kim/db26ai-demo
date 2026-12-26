@@ -18,6 +18,7 @@ import { fmtDateTime } from '@/lib/format'
 import { DOCIMPACT_TABS, type DocImpactTabId, type LiveDemo } from '@/lib/live'
 import { useDocImpact } from '@/stores/docimpact'
 import LiveDemoPicker from './LiveDemoPicker.vue'
+import LiveHelp from './LiveHelp.vue'
 import CompareTab from './docimpact/CompareTab.vue'
 import ImpactTab from './docimpact/ImpactTab.vue'
 import DocsTab from './docimpact/DocsTab.vue'
@@ -40,7 +41,7 @@ const GRAPH_STATUS: Record<string, string> = { STALE: '동기화 필요', BUILDI
 <template>
   <div class="flex flex-col gap-5">
     <PageHeader menu="live" :title="props.demo.label" subtitle="문서 변경 영향도 분석">
-      <template #actions><LiveDemoPicker /></template>
+      <template #actions><LiveDemoPicker /><LiveHelp :sub="sub" /></template>
     </PageHeader>
     <div class="flex flex-wrap items-center gap-3">
       <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as DocImpactTabId)" />

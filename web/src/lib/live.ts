@@ -30,3 +30,18 @@ export const DOCIMPACT_SUMMARY = {
   compare: ['개정 내용에 대한 자연어 질문 하나를 Oracle AI Database 26ai의 세 가지 기능으로 각각 처리해, 찾은 내규 조항과 처리 과정을 비교합니다.',
     'Select AI는 질문을 SQL로 변환해, AI Vector Search는 의미가 가까운 조항을 검색해, RDF Graph는 조항 간 관계를 추론해 관련 조항을 찾습니다.'],
 } as const
+
+/**
+ * 페이지 머리의 「사용 설명서」 단추가 여는 곳(2026-12-26) — `문서 key#제목 앵커`. 문서 key 는 app/routes.py 의 _GUIDE_WHITELIST,
+ * 앵커는 그 문서의 제목(GitHub 규칙). 제목을 고치면 여기도 고친다 — tests/test_guide_docs.py 가 있는지 본다. `docs/model` = 서브탭/그 안쪽 나눔(`part`).
+ */
+export const LIVE_HELP: Record<string, string> = {
+  docs: 'live-start#1-어디에-무엇이-있나',
+  'docs/tables': 'live-onto#7-테이블-모델',
+  'docs/model': 'live-onto#3-온톨로지-모델',
+  impact: 'live-start#2-따라-하기-1--개정의-영향-분석하기',
+  compare: 'live-start#3-따라-하기-2--자연어로-묻기',
+  converged: 'live-start#4-컨버지드-질의',
+  agent: 'user-guide#ai-agent-select-ai-agent',
+}
+export const liveHelp = (sub: string, part?: unknown) => (typeof part === 'string' && LIVE_HELP[`${sub}/${part}`]) || LIVE_HELP[sub] || 'live-start'

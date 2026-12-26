@@ -7,6 +7,7 @@ import AgentDefine from './agent/AgentDefine.vue'
 import AgentRun from './agent/AgentRun.vue'
 import AgentHistory from './agent/AgentHistory.vue'
 import LiveDemoPicker from './live/LiveDemoPicker.vue'
+import LiveHelp from './live/LiveHelp.vue'
 
 /**
  * ⑦ 라이브 데모 › AI Agent = Select AI Agent (Phase 4, 2026-09-30) — 정의(객체 4종) → 실행(RUN_TEAM 대화) → Agent History.
@@ -24,7 +25,7 @@ const { sub, set } = useSubTab<TabId>(['define', 'run', 'history'], 'define', 's
 <template>
   <div class="flex flex-col gap-5">
     <PageHeader menu="live" title="Select AI Agent" subtitle="DBMS_CLOUD_AI_AGENT" :icon="Bot">
-      <template #actions><LiveDemoPicker /></template>
+      <template #actions><LiveDemoPicker /><LiveHelp sub="agent" /></template>
     </PageHeader>
     <SubTabs :tabs="TABS" :model-value="sub" @update:model-value="(v: string) => set(v as TabId)" />
     <KeepAlive>
