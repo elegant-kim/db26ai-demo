@@ -4,7 +4,7 @@
  * 코드의 기본(Oracle 문서 · 일반 지식)에 지식 라이브러리의 `판정기준.json` 을 덮어써 판정한다 — 받은 자료에서 온 선과 그 근거는 그 파일에만 있다.
  * 규칙마다 지금 쓰는 선(선마다 출처 · 어디서 온 기준 · 검증 상태) · 코드의 기본 · 기준 버전 · 메모 · 같이 볼 항목 · 권고(앱 · 보고서).
  * 아래 「적용하지 않은 기준」 = 받은 자료에 있지만 규칙이 없거나 잰 것이 달라 판정에 쓰지 않는 것과 그 까닭.
- * 주소: `&part=criteria` · `&crit=<규칙>`(그 규칙을 펼친다 — 2.진단결과의 「판정 기준 보기」). 고치기는 이 Mac 에서 연 화면에서만(서버가 다시 본다).
+ * 주소: `&part=criteria` · `&crit=<규칙>`(그 규칙을 펼친다 — 2.진단결과의 「판정 기준 보기」). 고치기는 Mac 에서 연 화면에서만(운영 웹은 복사본이라 읽기만 — 서버가 다시 본다).
  * 찾기는 참고-KMS 위의 찾기 칸이 넘겨 준다(`q` — 용어집처럼 이 자리에서 거른다). locked = 표본 라이브러리를 보는 중이라 고치지 않는다.
  */
 import ErrorBox from '@/components/demo/ErrorBox.vue'
@@ -129,7 +129,7 @@ function dropConflict() { void crit.load(); refEdit.value = null; refConflict.va
     <template v-else-if="v">
       <Card title="판정 기준" :icon="Scale" compact>
         <p class="m-0 text-sm" style="color: var(--text-secondary); line-height: 1.6;">
-          2.진단결과의 규칙이 쓰는 선입니다 — 코드의 기본에 <span class="font-mono">{{ v.file }}</span> 을 덮어써 판정합니다(이 Mac 에서 연 화면만).
+          2.진단결과의 규칙이 쓰는 선입니다 — 코드의 기본에 <span class="font-mono">{{ v.file }}</span> 을 덮어써 판정합니다.
         </p>
         <div v-if="!v.connected" class="note warm mt-3">{{ v.reason }}</div>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs" style="color: var(--text-muted);">

@@ -44,12 +44,15 @@ class Settings:
     ENV_SCHEMA: str = os.getenv("ENV_SCHEMA", "")
     ENV_MASK: str = os.getenv("ENV_MASK", "on")
 
-    # ⑥ DB성능관리 — 고객 자료(AWR 수집 결과 csv.zip) 올리기 (2026-12-03). 기본 꺼짐: 고객 자료는 로컬에서만 다룬다.
-    # 로컬 Mac 의 .env 에서만 on 으로 켠다. 꺼져 있으면 화면은 합성 표본만 보여 준다(설계서 07 §1).
+    # ⑥ DB성능관리 — 받은 자료(AWR · sar.sh · EXAchk · csv.zip) 올리기 (2026-12-03). 설정이 없으면 꺼짐 — 꺼진 서버는 합성 표본만 보여 준다.
+    # Mac 과 운영 VM 의 .env 에서 켠다(운영은 2026-12-26 부터 — 로그인 뒤에 있고, 서버는 올린 파일을 남기지 않는다. 설계서 07 §1).
     PERF_UPLOAD: str = os.getenv("PERF_UPLOAD", "off")
     # ⑥ 참고-KMS = 지식 라이브러리 폴더(저장소 밖 — 그 아래 library/). 비우면 "연결되지 않았다" 와 일반 지식 표본만 보인다(2026-12-04).
-    # 현장(네트워크 없음)에서 이 Mac 에 띄워 쓰는 것 — Mac 의 launchd 등록 파일이 넣는다. 운영 VM 에는 넣지 않는다.
+    # Mac 은 launchd 등록 파일이 넣고, 운영 VM 은 .env 에 넣는다(폴더는 scripts/kms_sync.sh 가 복사한다).
     KMS_DIR: str = os.getenv("KMS_DIR", "")
+    # 지식 라이브러리를 다른 컴퓨터의 브라우저에도 보여 주나 (2026-12-26). 설정이 없으면 이 컴퓨터에서 연 화면에만.
+    # on 은 로그인 뒤에 있는 운영 VM 에만 — 그 서버의 라이브러리는 복사본이라 읽기만 된다(고치는 곳은 Mac 하나).
+    KMS_SHARE: str = os.getenv("KMS_SHARE", "off")
 
 
 settings = Settings()

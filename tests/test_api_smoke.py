@@ -1438,8 +1438,12 @@ class TestPerfKms:
             assert d["reason"] and "entries" not in d
 
     def test_프록시를_거친_요청에는_실제_라이브러리를_주지_않는다(self, client):
+        """복사본을 두고 연 서버(KMS_SHARE=on, 운영 VM)만 예외 — 거기서도 읽기만 된다."""
         h = {"X-Forwarded-For": "203.0.113.9"}
         d = client.get("/api/perf/kms", headers=h).json()
+        if d["shared"]:
+            assert d["editable"] is False
+            pytest.skip("지식 라이브러리를 연 서버다(KMS_SHARE=on)")
         assert d["connected"] is False and "entries" not in d
         assert client.get("/api/perf/kms/search", params={"q": "read"}, headers=h).json()["entries"] == []
         assert client.get("/api/perf/kms/entry/AWRSQL-00-01", headers=h).status_code == 404

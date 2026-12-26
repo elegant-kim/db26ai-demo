@@ -315,6 +315,10 @@ def test_판정_기준_API(api, root, monkeypatch):
     assert far["criteria"] == {"rev": "", "kms": False, "changed": []} and rules_of({"findings": far})["host_cpu"]["verdict"] == "bad"
     d2 = c.get("/api/perf/criteria", headers={"X-Forwarded-For": "203.0.113.9"}).json()
     assert d2["connected"] is False and d2["editable"] is False and d2["counts"]["changed"] == 0 and d2["reason"]
+    monkeypatch.setattr(perf_kms.settings, "KMS_SHARE", "on")      # 복사본을 둔 서버(운영 VM) — 어디서 와도 바꾼 기준으로 판정한다
+    shared = c.get("/api/perf/bundle/sample?kind=hc", headers={"X-Forwarded-For": "203.0.113.9"}).json()["view"]["findings"]
+    assert shared["criteria"] == s["criteria"] and rules_of({"findings": shared})["host_cpu"]["verdict"] == "ok"
+    monkeypatch.setattr(perf_kms.settings, "KMS_SHARE", "off")
     # 두 구간 좁히기 · 보고서도 같은 기준
     r = c.put("/api/perf/criteria/rule/n_load", json={"entry": {"lines": [line("warn", 50), line("bad", 60)]}, "base": rev})
     rev = r.json()["rev"]

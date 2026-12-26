@@ -63,14 +63,17 @@ export type SampleKind = 'awr' | 'csv' | 'hc' | 'sar' | 'exachk' | 'urgent'
 
 export const getPerfMeta = () => api.get<PerfMeta>('/api/perf/meta').then((r) => r.data)
 export const loadSampleBundle = (kind: SampleKind) => api.get<BundleResult>('/api/perf/bundle/sample', { params: { kind } }).then((r) => r.data)
-/** 파일 하나(zip) 또는 여러 개. 종류는 서버가 알아본다. 리포트 수백 장 · 로그 며칠치는 수백 MB 라 기다리는 시간을 넉넉히.
+/** 파일 하나(zip) 또는 여러 개. 종류는 서버가 알아본다. 리포트 수백 장 · 로그 며칠치는 수백 MB 이고 운영 웹에는 인터넷으로 올라가므로 기다리는 시간을 넉넉히(30분).
+ *  `onSent` = 올린 몫(0~1) — 다 올라간 뒤가 서버의 분석이다.
  *  `ignored` = 읽는 종류가 아니라 보내지 않은 파일 이름 — 서버가 「걸러 낸 것」 에 같이 적는다 */
-export async function uploadBundle(files: File[], ignored: string[] = []): Promise<BundleResult> {
+export async function uploadBundle(files: File[], ignored: string[] = [], onSent?: (ratio: number) => void): Promise<BundleResult> {
   const form = new FormData()
   if (files.length === 1) form.append('file', files[0], relPath(files[0]))
   else for (const f of files) form.append('files', f, relPath(f))
   for (const n of ignored.slice(0, 1000)) form.append('ignored', n)
-  const { data } = await api.post<BundleResult>('/api/perf/bundle', form, { timeout: 600_000 })
+  const { data } = await api.post<BundleResult>('/api/perf/bundle', form, {
+    timeout: 1_800_000, onUploadProgress: (e) => { if (e.total) onSent?.(e.loaded / e.total) },
+  })
   return data
 }
 

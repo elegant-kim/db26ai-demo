@@ -6,9 +6,9 @@ EXAchk 결과는 app/perf_exachk.py 가 읽는다. 정기 점검의 세 자료(A
 서버는 올린 파일을 남기지 않는다 — 응답 한 번에 화면 전체가 실리고, 브라우저가 들고 있다. AWR 리포트의 「두 구간 비교」 는 구간을 바꿀 때
 브라우저가 비교 재료(화면 정의의 `compare_input`)를 되돌려 보내 다시 계산한다(`POST /compare`, 2026-12-05 — app/perf_awrcmp.py).
 
-고객 자료 올리기는 `PERF_UPLOAD=on` 인 서버(로컬)에서만 된다. 꺼진 서버는 합성 표본만 보여 준다.
+자료 올리기는 `PERF_UPLOAD=on` 인 서버에서만 된다(Mac · 운영 VM). 꺼진 서버는 합성 표본만 보여 준다.
 
-2.진단결과의 판정 기준(2026-12-06, 5단계): 이 Mac 의 화면에서 온 요청이면 참고-KMS 의 판정 기준(`library/판정기준.json`)을 코드의 기준에
+2.진단결과의 판정 기준(2026-12-06, 5단계): 지식 라이브러리를 볼 수 있는 요청(`_can_read_kms`)이면 참고-KMS 의 판정 기준(`library/판정기준.json`)을 코드의 기준에
 덮어써 판정한다(app/perf_criteria.py) — 표본 · 자료 넣기 · 두 구간 비교 · 보고서가 모두 같은 `_criteria(request)` 를 탄다. 그 밖의 요청은 코드의 기준.
 """
 import asyncio
@@ -123,10 +123,10 @@ def _sample(kind: str, cur: Criteria = CODE) -> tuple[str, dict, int]:
 
 
 async def _criteria(request: Request) -> Criteria:
-    """이 요청의 판정에 쓸 기준 한 벌 — 이 컴퓨터에서 온 요청이고 지식 라이브러리가 있으면 참고-KMS 의 판정 기준을 덮어쓴 것, 아니면 코드의 기준.
+    """이 요청의 판정에 쓸 기준 한 벌 — 지식 라이브러리를 볼 수 있는 요청이면 참고-KMS 의 판정 기준을 덮어쓴 것, 아니면 코드의 기준.
     판정 기준 파일이 깨졌어도 판정은 멈추지 않는다(그 규칙만 코드의 기준 — 참고-KMS › 판정 기준이 까닭을 보여 준다)."""
     root = kms_dir()
-    if root is None or not _local(request):
+    if root is None or not _can_read_kms(request):
         return CODE
     try:
         cur, _ = await asyncio.to_thread(load_criteria, root)
@@ -163,7 +163,7 @@ async def perf_bundle(request: Request, file: UploadFile | None = File(None), fi
     서버는 파일을 남기지 않는다.
     """
     if not upload_enabled():
-        return JSONResponse(status_code=403, content={"success": False, "error": "이 서버에서는 자료 올리기가 꺼져 있습니다. 고객 자료는 로컬에서만 다룹니다."})
+        return JSONResponse(status_code=403, content={"success": False, "error": "이 서버에서는 자료 올리기가 꺼져 있습니다. 표본만 볼 수 있습니다."})
     uploads = ([file] if file else []) + list(files or [])
     if not uploads:
         return JSONResponse(status_code=400, content={"success": False, "error": "파일이 없습니다."})
@@ -207,7 +207,7 @@ async def _read_capped(request: Request, limit: int) -> bytes | None:
 async def perf_compare(request: Request):
     """「두 구간 비교」 다시 계산 — 본문 {sample: 표본 종류} 또는 {input: 비교 재료}, a · b = [첫 자리, 끝 자리](정상 구간 · 문제 구간). 응답 `{success, screen, narrow}` — narrow = 같은 구간의 2.진단결과 두 구간 좁히기.
     서버는 올린 자료를 남기지 않는다 — 재료(화면 정의의 `compare_input`)는 브라우저가 들고 있다가 보낸다. 그래서 재료를 받는 것은
-    자료 올리기가 켜진 서버(로컬)에서만이고, 꺼진 서버는 표본만 비교한다(서버가 만들어 둔 것).
+    자료 올리기가 켜진 서버에서만이고, 꺼진 서버는 표본만 비교한다(서버가 만들어 둔 것).
     응답 {success, screen, narrow} — narrow = 같은 두 구간을 2.진단결과의 「두 구간 좁히기」 로(app/perf_rules.py)."""
     raw = await _read_capped(request, MAX_COMPARE_BYTES)
     if raw is None:
@@ -307,12 +307,25 @@ async def perf_report(request: Request, format: str = ""):
             "charts": [{"file": c["file"], "title": c["title"]} for c in rep["charts"]], "elapsed_ms": round((time.perf_counter() - t0) * 1000)}
 
 
-# ── 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있고 이 컴퓨터의 브라우저에만 준다 ──────────
+# ── 참고-KMS — 지식 라이브러리. 콘텐츠는 저장소 밖 폴더(KMS_DIR)에 있다. 이 컴퓨터의 브라우저에만 주고, KMS_SHARE=on 인 서버(로그인 뒤의 운영 VM)는 누구에게나 읽기만 ──
 
 def _local(request: Request) -> bool:
     """이 컴퓨터에서 온 요청인가. 프록시를 거쳐 온 요청(X-Forwarded-For)은 주소가 loopback 이어도 아니다."""
     host = request.client.host if request.client else ""
     return host in ("127.0.0.1", "::1", "localhost") and not request.headers.get("x-forwarded-for")
+
+
+def _kms_shared() -> bool:
+    """이 서버의 지식 라이브러리가 다른 컴퓨터에도 보이는 복사본인가 — 그러면 읽기만 된다(고치는 곳은 Mac 하나)."""
+    return settings.KMS_SHARE.strip().lower() == "on"
+
+
+def _can_read_kms(request: Request) -> bool:
+    return _kms_shared() or _local(request)
+
+
+def _can_edit_kms(request: Request) -> bool:
+    return not _kms_shared() and _local(request) and _local_page(request)
 
 
 async def _kms_lib(request: Request, sample: bool):
@@ -322,22 +335,22 @@ async def _kms_lib(request: Request, sample: bool):
     root = kms_dir()
     if root is None:
         return None, "이 서버에는 지식 라이브러리 폴더가 연결되어 있지 않습니다. 라이브러리는 Mac 에서 띄운 앱에서 열립니다."
-    if not _local(request):
+    if not _can_read_kms(request):
         return None, "지식 라이브러리는 이 앱이 떠 있는 컴퓨터의 브라우저에서만 열립니다."
     return await asyncio.to_thread(load_library, root), ""
 
 
 @router.get("/kms")
 async def perf_kms(request: Request, sample: bool = False):
-    """지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본."""
+    """지식 라이브러리 색인 — 주제 트리(건수) · 종류별 건수 · 항목 머리말 · 용어. `sample=1` 이면 표본, `shared` = 다른 컴퓨터에도 보이는 복사본인 서버(읽기만)."""
     try:
         lib, reason = await _kms_lib(request, sample)
     except ValueError as e:
         return JSONResponse(status_code=500, content={"success": False, "connected": True, "error": str(e)})
     if lib is None:
-        return {"success": True, "connected": False, "sample": False, "reason": reason}
+        return {"success": True, "connected": False, "sample": False, "shared": _kms_shared(), "reason": reason}
     # 고치기는 실제 라이브러리를 이 컴퓨터의 주소로 열었을 때만 — 쓰기 API 가 같은 것을 다시 본다(_write_guard)
-    return {"success": True, **kms_index(lib), "editable": not lib["sample"] and _local_page(request)}
+    return {"success": True, **kms_index(lib), "shared": _kms_shared(), "editable": not lib["sample"] and _can_edit_kms(request)}
 
 
 @router.get("/kms/search")
@@ -383,6 +396,8 @@ def _write_guard(request: Request) -> JSONResponse | None:
         return JSONResponse(status_code=403, content={"success": False, "error": msg})
     if kms_dir() is None:
         return deny("이 서버에는 지식 라이브러리 폴더가 연결되어 있지 않습니다 — 고치기는 Mac 에서 띄운 앱에서 합니다.")
+    if _kms_shared():
+        return deny("이 서버의 지식 라이브러리는 복사본이라 읽기만 됩니다 — 고치기는 Mac 에서 띄운 앱에서 합니다.")
     if not _local(request):
         return deny("지식 라이브러리는 이 앱이 떠 있는 컴퓨터의 브라우저에서만 고칠 수 있습니다.")
     if not _local_page(request):
@@ -518,14 +533,14 @@ async def perf_kms_check_sql(request: Request, data: KmsSqlBody):
 
 @router.get("/criteria")
 async def perf_criteria(request: Request):
-    """판정 기준 — 규칙마다 코드의 기본 · 참고-KMS 에서 바꾼 것 · 지금 쓰는 기준 · 같이 볼 항목 · 권고(앱 · 보고서)와 적용하지 않은 기준, 판(rev). 라이브러리가 없거나 이 컴퓨터 밖에서 온 요청이면 코드의 기준만(connected=false)."""
+    """판정 기준 — 규칙마다 코드의 기본 · 참고-KMS 에서 바꾼 것 · 지금 쓰는 기준 · 같이 볼 항목 · 권고(앱 · 보고서)와 적용하지 않은 기준, 판(rev). 라이브러리가 없거나 볼 수 없는 요청이면 코드의 기준만(connected=false)."""
     root, reason = kms_dir(), ""
     if root is None:
         reason = "이 서버에는 지식 라이브러리 폴더가 연결되어 있지 않습니다 — 코드의 기본 기준만 보입니다. 기준을 고치는 것은 Mac 에서 띄운 앱에서 합니다."
-    elif not _local(request):
+    elif not _can_read_kms(request):
         root, reason = None, "참고-KMS 의 판정 기준은 이 앱이 떠 있는 컴퓨터의 브라우저에서만 열립니다 — 코드의 기본 기준만 보입니다."
     try:
-        return await asyncio.to_thread(criteria_view, root, editable=_local_page(request), reason=reason)
+        return await asyncio.to_thread(criteria_view, root, editable=_can_edit_kms(request), reason=reason)
     except (OSError, ValueError) as e:      # 깨진 library.json 은 load_criteria 가 받아 둔다 — 여기는 디스크 · 권한
         logger.warning("판정 기준을 읽지 못했다: %s", e)
         return JSONResponse(status_code=500, content={"success": False, "error": f"판정 기준을 읽지 못했습니다 — {e}"})

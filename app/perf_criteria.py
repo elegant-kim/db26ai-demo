@@ -8,7 +8,7 @@
 - 검사는 한 번에 전부 — 단계 · 값 · 출처 · 어디서 온 기준 · 검증 상태, 같은 자리에 선 하나, 주의 ≤ 문제, 값을 바꾸면 출처도, EXAchk 는 바꾸지 못한다,
   같이 볼 항목은 라이브러리에 있는 것만. 파일에서 읽을 때 틀린 규칙은 버리지 않고 `problems` 로 남기고 그 규칙은 코드의 기본으로 판정한다.
 - 쓰기는 라이브러리 항목과 같다(app/perf_kms.py) — 판(rev) 대조 · `_지난판/_판정기준/` · 임시 파일 → os.replace · 한 번에 하나.
-- 이 기준 한 벌은 이 Mac 에서 온 요청에만 쓴다(라우터가 고른다) — 운영 VM 은 폴더가 없어 늘 코드의 기준이다.
+- 이 기준 한 벌은 지식 라이브러리를 볼 수 있는 요청에만 쓴다(라우터가 고른다) — 이 Mac 에서 연 화면, 그리고 KMS_SHARE=on 인 운영 VM(복사본, 읽기만).
 DB · LLM · 네트워크를 쓰지 않는다. 검사: `python -m app.perf_criteria <KMS_DIR>`.
 """
 from __future__ import annotations
@@ -383,7 +383,7 @@ def _updated(data: dict | None) -> str:
 
 def criteria_view(root: Path | None, *, editable: bool = False, reason: str = "") -> dict:
     """참고-KMS › 판정 기준 — 규칙마다 코드의 기본 · 덮어쓴 것 · 지금 쓰는 기준 · 같이 볼 항목 · 권고(앱 · 보고서), 적용하지 않은 기준, 모아 보기.
-    root 가 None 이면(라이브러리가 없는 서버 · 이 Mac 밖에서 온 요청) 코드의 기준만 — 읽기만."""
+    root 가 None 이면(라이브러리가 없는 서버 · 볼 수 없는 요청) 코드의 기준만 — 읽기만."""
     from app.perf_report import REPORT_ADVICE  # 보고서는 규칙을 읽는다 — 거꾸로 가져오지 않게 여기서
 
     if root is None:

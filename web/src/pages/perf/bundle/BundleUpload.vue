@@ -1,15 +1,15 @@
 <script setup lang="ts">
 /**
  * 자료 넣기 — 입구가 셋이고, 어느 입구로 들어와도 아래 화면은 같다(2026-12-04).
- *  ① 이 Mac에서 분석: 정기 점검 한 벌(AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과 — 파일 · 폴더 · zip 그대로, 섞어서) 또는
- *     AWR 수집 결과(csv.zip). 종류는 서버가 알아본다. 자료 올리기가 꺼진 서버(운영)에서는 잠겨 있다 — 고객 자료는 로컬에서만 다룬다.
+ *  ① 받은 자료 분석: 정기 점검 한 벌(AWR 리포트 여러 장 · sar.sh 로그 · EXAchk 결과 — 파일 · 폴더 · zip 그대로, 섞어서) 또는
+ *     AWR 수집 결과(csv.zip). 종류는 서버가 알아본다. 자료 올리기가 꺼진 서버(PERF_UPLOAD)에서는 잠겨 있다. Mac 과 운영 웹은 켜져 있다(2026-12-26).
  *  ② 외부 프로그램 결과 가져오기: 사내 PC 의 분석 프로그램이 만든 결과 — 프로그램을 확보한 뒤 만든다(자리만).
  *  ③ 표본으로 보기: 지어낸 숫자의 묶음 — 정기 점검 한 벌 · AWR 리포트만 · 급한 AWR 분석(정상 · 문제 구간) · csv.zip.
  * 자료가 들어오면 한 줄로 접는다(2026-12-07, 사용자 요청 — 넣은 뒤에도 카드가 화면 위를 차지했다). 「다른 자료 넣기」 로 펼치고,
  * 새 자료가 들어오면 다시 접는다. 접힌 줄에도 끌어다 놓을 수 있다(자료 올리기가 켜진 곳에서만 — 새 탭으로 연다).
  */
 import { computed, ref, watch } from 'vue'
-import { UploadCloud, FolderInput, FlaskConical, Lock, HardDriveDownload, Laptop, ChevronUp, Plus } from 'lucide-vue-next'
+import { UploadCloud, FolderInput, FlaskConical, Lock, HardDriveDownload, FileSearch, ChevronUp, Plus } from 'lucide-vue-next'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -38,7 +38,7 @@ async function drop(e: DragEvent) {
 const open = ref(false)
 const folded = computed(() => store.sessions.length > 0 && !open.value)
 watch(() => store.sessions.length, (n, old) => { if (n > (old ?? 0)) open.value = false })   // 새 자료가 들어왔다 — 다시 접는다
-/** 접힌 줄에 놓은 것 — 자료 올리기가 꺼진 곳(운영)에서는 받지 않는다(놓아도 브라우저가 그 파일을 열지 않게 막기만 한다) */
+/** 접힌 줄에 놓은 것 — 자료 올리기가 꺼진 곳에서는 받지 않는다(놓아도 브라우저가 그 파일을 열지 않게 막기만 한다) */
 function dropFolded(e: DragEvent) {
   if (store.uploadEnabled) void drop(e)
   else over.value = false
@@ -69,8 +69,8 @@ function dropFolded(e: DragEvent) {
       <!-- ① 직접 분석 -->
       <section class="entry lg:col-span-1 flex flex-col gap-2">
         <header class="flex items-center gap-2">
-          <Laptop :size="16" :stroke-width="1.75" style="color: var(--accent-primary);" />
-          <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">이 Mac에서 분석</h4>
+          <FileSearch :size="16" :stroke-width="1.75" style="color: var(--accent-primary);" />
+          <h4 class="text-sm font-semibold m-0" style="color: var(--text-primary);">받은 자료 분석</h4>
         </header>
         <template v-if="store.uploadEnabled">
           <div class="drop rounded-lg flex flex-col items-center justify-center gap-1.5 px-3 py-6 cursor-pointer text-center grow" :class="{ over, busy: store.loading }"
@@ -93,7 +93,7 @@ function dropFolded(e: DragEvent) {
         <div v-else class="rounded-lg flex items-start gap-2.5 px-3 py-3 grow" style="background: var(--bg-surface); border: 1px dashed var(--border-strong);">
           <Lock :size="16" :stroke-width="1.75" class="shrink-0 mt-0.5" style="color: var(--text-muted);" />
           <div class="text-sm" style="color: var(--text-secondary); line-height: 1.55;">
-            <b>이 서버에서는 자료 넣기가 꺼져 있습니다.</b> 고객 자료는 Mac 에서 띄운 앱(<span class="font-mono">localhost:8247</span>)에만 넣습니다 — 여기서는 표본만 봅니다.
+            <b>이 서버에서는 자료 넣기가 꺼져 있습니다.</b> 표본만 볼 수 있습니다.
           </div>
         </div>
       </section>

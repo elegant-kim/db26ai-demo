@@ -278,6 +278,25 @@ def test_쓰기_API_는_이_컴퓨터의_페이지에서만(api, root, monkeypat
     assert c.post("/api/perf/kms/check-sql", json={"body": "```sql\nSELECT 1 FROM dual\n```"}).status_code == 403
 
 
+def test_복사본을_둔_서버는_누구에게나_읽기만(api, monkeypatch):
+    """KMS_SHARE=on(운영 VM) — 프록시를 거쳐 온 요청도 읽고, 고치기는 그 서버 안에서 와도 거부한다(고치는 곳은 Mac 하나)."""
+    from app.routers import perf
+    c, far = api(), {"X-Forwarded-For": "203.0.113.9"}
+    assert c.post("/api/perf/kms/entry", json=FULL).status_code == 200
+    assert c.get("/api/perf/kms", headers=far).json()["connected"] is False          # 설정이 없으면 닫혀 있다
+    monkeypatch.setattr(perf.settings, "KMS_SHARE", "on")
+    for client, headers in ((c, far), (api(host="203.0.113.9", base="https://demo.example"), {}), (c, {})):
+        ix = client.get("/api/perf/kms", headers=headers).json()
+        assert ix["connected"] is True and ix["editable"] is False and ix["summary"]["entries"] == 1
+        assert client.get("/api/perf/kms/entry/WAIT-IO-01", headers=headers).json()["body"]
+        assert client.get("/api/perf/kms/search?q=ITL", headers=headers).json()["connected"] is True
+        cr = client.get("/api/perf/criteria", headers=headers).json()
+        assert cr["connected"] is True and cr["editable"] is False
+        for r in (client.post("/api/perf/kms/entry", json=FULL, headers=headers), client.delete("/api/perf/kms/entry/WAIT-IO-01", headers=headers),
+                  client.put("/api/perf/criteria/refs", json={"refs": []}, headers=headers), client.post("/api/perf/kms/check-sql", json={"body": "x"}, headers=headers)):
+            assert r.status_code == 403 and "복사본" in r.json()["error"]
+
+
 def test_SQL_검사는_DB_가_없으면_하지_않았다고_답한다(api, monkeypatch):
     from app import database
     monkeypatch.setattr(database, "pool", None)

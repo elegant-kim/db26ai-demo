@@ -18,6 +18,8 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
   const sessions = ref<BundleSession[]>([])
   const active = ref(0)
   const loading = ref(false)
+  /** 올리는 중이면 올라간 몫(0~1). null = 올리는 중이 아니다(다 올라가 서버가 분석하는 중 · 표본) */
+  const sent = ref<number | null>(null)
   const error = ref<string | null>(null)
   let seq = 0
   /** 넣은 파일 — 판정 기준을 고친 뒤 「같은 자료로 다시 판정」 할 때 다시 보낸다. 화면 정의처럼 이 브라우저의 메모리에만(새로 고치면 사라진다).
@@ -50,8 +52,9 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
       if (!r.success) { error.value = r.error || fallback; return }
       const id = push(r, sampleKind)
       if (keep) kept.set(id, keep)
-    } catch (e) { error.value = errorMessage(e, fallback) } finally { loading.value = false }
+    } catch (e) { error.value = errorMessage(e, fallback) } finally { loading.value = false; sent.value = null }
   }
+  const onSent = (ratio: number) => { sent.value = ratio < 1 ? ratio : null }
 
   /** 읽을 만한 파일만 보낸다 — 폴더째 넣으면 문서 · 스크립트 · .DS_Store 가 섞여 온다. 보내지 않은 것(숨김 파일 말고)은 이름만 보내 서버가 개요에 적는다 */
   const READABLE = /\.(zip|html?|log|txt|json|csv)$/i
@@ -66,7 +69,7 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     const maxMb = m?.max_upload_mb ?? m?.max_mb ?? 4096      // csv.zip 의 한도(max_mb)는 서버가 본다 — zip 이 무엇인지는 열어 봐야 안다
     const big = files.find((f) => /\.zip$/i.test(f.name) && f.size > maxMb * 1024 * 1024)
     if (big) { error.value = `zip 이 너무 큽니다(${big.name}, 최대 ${maxMb}MB). zip 대신 폴더째 넣어 주세요.`; return Promise.resolve() }
-    return run(() => uploadBundle(files, ignored), '자료를 읽지 못했습니다.', undefined, { files, ignored })
+    return run(() => { sent.value = 0; return uploadBundle(files, ignored, onSent) }, '자료를 읽지 못했습니다.', undefined, { files, ignored })
   }
   const loadSample = (kind: SampleKind = 'awr') => run(() => loadSampleBundle(kind), '표본을 불러오지 못했습니다.', kind)
 
@@ -115,5 +118,5 @@ export const usePerfBundleStore = defineStore('perfBundle', () => {
     if (active.value >= sessions.value.length) active.value = Math.max(0, sessions.value.length - 1)
   }
 
-  return { meta, sessions, active, current, loading, error, uploadEnabled, loadMeta, upload, loadSample, recompare, rejudge, rejudging, select, remove, focus, show }
+  return { meta, sessions, active, current, loading, sent, error, uploadEnabled, loadMeta, upload, loadSample, recompare, rejudge, rejudging, select, remove, focus, show }
 })

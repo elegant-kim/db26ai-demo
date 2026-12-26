@@ -57,7 +57,7 @@ const bundleTabs = computed(() => bundle.sessions.map((s) => ({ id: s.id, label:
 
     <template v-if="input === 'bundle'">
       <BundleUpload />
-      <Card v-if="bundle.loading"><LoadingBlock label="자료 분석 중…" hint="소요 시간은 파일 크기에 비례" /></Card>
+      <Card v-if="bundle.loading"><LoadingBlock :label="bundle.sent !== null ? `파일 올리는 중… ${Math.floor(bundle.sent * 100)}%` : '자료 분석 중…'" :slow-after="bundle.sent !== null ? 1800 : 60" hint="소요 시간은 파일 크기에 비례" /></Card>
       <ErrorBox :message="bundle.error" />
       <template v-if="bundle.sessions.length">
         <SessionTabs :tabs="bundleTabs" :model-value="bundle.active" closable @update:model-value="bundle.select" @close="bundle.remove" />

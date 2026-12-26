@@ -29,7 +29,7 @@ export interface Finding {
   why?: string
   /** 두 구간 좁히기의 단계(1 부하와 시간 구성 · 2 대기 이벤트 · 3 SQL · 4 바뀐 설정) */
   step?: number; step_label?: string
-  /** 같이 볼 참고-KMS 항목 — 판정 기준에서 고른 것 다음에 대상과 이름이 같은 항목(이 Mac 의 화면에서 온 판정에만) */
+  /** 같이 볼 참고-KMS 항목 — 판정 기준에서 고른 것 다음에 대상과 이름이 같은 항목(지식 라이브러리가 연결된 서버에서만) */
   kms?: { code: string; title: string }[]
   /** 참고-KMS 의 판정 기준이 정한 보고서 권고 — 3.보고서가 앱 권고 대신 싣는다 */
   report_advice?: string
