@@ -47,9 +47,9 @@ watch(() => [item.value?.node, props.target?.findings.length], () => { more.valu
 
       <template v-if="draft || todo">
         <div class="bar">
-          <h4>신·구조문대비표</h4>
+          <h4>{{ draft && !draft.table.length ? '검토 결과' : '신·구조문대비표' }}</h4>
           <Badge v-if="draft" :tone="draft.by_label.includes('LLM') ? 'warm' : 'info'">{{ draft.by_label }}</Badge>
-          <Badge v-if="draft?.ripple">연동 개정</Badge>
+          <Badge v-if="draft?.ripple">{{ draft.rows.length ? '연동 개정' : '현행 유지 가능' }}</Badge>
           <Badge v-if="draft && s.impact?.advice_run?.outdated" tone="warm">재생성 필요</Badge>
           <span class="flex-1"></span>
           <span class="text-xs" style="color: var(--text-muted);">{{ s.impactBusy === 'advice' && making ? making : draft?.made_at ? `생성 ${fmtDateTime(draft.made_at)}` : '' }}</span>

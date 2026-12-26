@@ -410,7 +410,7 @@ async def _drafts(pool, key: str, answers: E.Answers, book: Book, built_at: str,
                 made[scope] = E.analyze(answers, book, scope)
             if (got := V.without(V.usable(_load(run), made[scope], result, book), kept.by_node, book)).by_node:
                 source = source or run
-                kept = V.Advices(kept.by_node | got.by_node, kept.ripples + got.ripples, source.elapsed_ms)
+                kept = V.Advices(kept.by_node | got.by_node, kept.ripples + got.ripples, source.elapsed_ms, kept.linked | got.linked)
             if todo <= set(kept.by_node):
                 break
     return kept, source

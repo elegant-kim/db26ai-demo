@@ -164,7 +164,7 @@ export interface Draft {
   parts: { what: string; label: string; new: boolean }[]; check: { text: string }[]; issues: { code: string; text: string; label: string }[]
   fixed: { code: string; text: string; label: string }[]; rounds: number; failed: string; made_at: string
 }
-export interface DraftSet { items: Record<string, Draft>; ripples: { lower_unit: string; lower_name: string; upper_unit: string; upper_name: string; mine_amount: string; theirs_amount: string }[]; elapsed_ms: number }
+export interface DraftSet { items: Record<string, Draft>; ripples: { lower_unit: string; lower_name: string; upper_unit: string; upper_name: string; mine_amount: string; theirs_amount: string }[]; linked?: { node: string; name: string; revised: boolean; uppers: { node: string; name: string }[] }[]; elapsed_ms: number }
 export interface ImpactResponse { run: RunHead | null; view: ImpactView | null; outdated?: boolean; advice: DraftSet | null; advice_run: (RunHead & { outdated: boolean }) | null }
 
 // ── 문서 · 온톨로지 · 그래프 ─────────────────────────────────────────────────
@@ -254,6 +254,10 @@ export const TO_DO: Action[] = ['revise', 'add', 'review']
 const WEIGHT: Record<Action, number> = { revise: 0, add: 1, review: 2, follow: 3, refer: 4, keep: 5 }
 /** 내규의 조 하나와, 고른 개정 조항 때문에 걸린 사유(무거운 것부터) — 조치도 그 사유 가운데 가장 무거운 것이다 */
 export interface Target { item: Item; action: Action; action_label: string; findings: Finding[] }
+/** 상위 내규의 개정안과 대조한 연동 조항 — 함께 고치게 된 것(개정안이 있다) */
+export const isLinkedRevision = (d?: Draft | null) => !!d?.ripple && d.rows.length > 0
+/** 고칠 조인가 — 정비 대상이거나, 상위 내규를 고치면서 함께 고치게 된 연동 조항 */
+export const needsWork = (t: Target, drafts?: Record<string, Draft>) => TO_DO.includes(t.action) || t.action === 'follow' && isLinkedRevision(drafts?.[t.item.node])
 /** 변경들(없으면 전부)이 닿은 내규의 조 */
 export function targetsOf(view: ImpactView, changes?: string[]): Target[] {
   const out: Target[] = []

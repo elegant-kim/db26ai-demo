@@ -13,7 +13,8 @@
 LLM 의 답은 온도 0 에서도 부를 때마다 다르다. 한 번에 세 벌을 받아 검사에 가장 덜 걸린 것 가운데 가장 전형적인 것을 고르고(`pick`), 걸린 것이 있으면 무엇이 걸렸는지 적어
 다시 쓰게 한다. 끝까지 남은 것은 숨기지 않고 함께 싣는다.
 화면과 보고서에 나가는 글(사유, 제목, 확인 사항)은 짧은 명사형으로 적는다. LLM 에게 주는 글(사실, 할 일, 걸린 것)은 그와 따로 두고 풀어 쓴다 — 하나를 고칠 때 다른 하나가 바뀌지 않게.
-조마다 따로 나아가되 상위 내규를 기다린다 — 지침의 개정안이 나와야 그것을 따르는 매뉴얼과 서식의 값이 정해진다. 다 쓰면 **개정안대로 고쳤을 때 새로 어긋나는 내규**를 찾아(`ripple`) 그것까지 고친다.
+조마다 따로 나아가되 상위 내규를 기다린다 — 지침의 개정안이 나와야 그것을 따르는 매뉴얼과 서식의 값이 정해진다. 다 쓰면 **개정안대로 고쳤을 때 새로 어긋나는 내규**를 찾아 그것까지 고친다:
+값은 셈으로 비교하고(`_ripple`), 글은 고친 조에 기대는 연동 확인 조항마다 그 개정안과 나란히 놓고 묻는다(`_linked` — 규정에서 지침, 매뉴얼, 서식의 차례로. 어긋나지 않으면 현행 유지라고 적는다).
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ from app import di_impact as E
 from app import di_prompts as W
 from app.di_book import Book, Unit
 from app.di_cite import Cite, Library, aliases_at, declared_aliases, extract_cites
-from app.di_diff import _opcodes, plain, sentences
+from app.di_diff import _opcodes, plain, sentences, text_diff
 from app.di_llm import has_quote
 from app.di_reqs import Req, extract_reqs
 from app.di_split import XDoc, XUnit, cite_label
@@ -44,6 +45,7 @@ Ask = Callable[[list[str], str | None], Awaitable[list]]
 ROUNDS = 3                      # 처음 쓰기와 다시 쓰기 두 번
 SAMPLES = 3                     # 한 번에 받는 답의 수
 LOOKS = 5                       # 그대로 두면 어긋나는지를 묻는 횟수
+LONG = 120                      # 이보다 긴 외부 조항은 달라진 말을 따로 적어 준다(글자 수)
 _LATEST = "9999-12-31"          # 외부 규정은 개정된 버전으로 읽는다
 _GANADA = "가나다라마바사아자차카타파하"
 
@@ -76,7 +78,7 @@ class Advice:
     sources: dict[str, dict] = field(default_factory=dict)    # 사유의 근거가 된 조항 → {name, text}
     rounds: int = 0                                           # LLM 에게 쓰게 한 횟수
     failed: str = ""                                          # LLM 의 답을 받지 못한 까닭
-    ripple: bool = False                                      # 외부 기준에는 맞지만 상위 내규의 개정안 때문에 고치게 된 조
+    ripple: bool = False                                      # 연동 개정 — 상위 내규의 개정안 때문에 고치거나, 그래도 그대로 둘 수 있는지 본 조(그대로 두면 rows 가 비었다)
     elapsed_ms: int = 0
     made_at: str = ""                                         # 쓴 때 — 저장하는 쪽이 적는다
 
@@ -86,13 +88,14 @@ class Advices:
     by_node: dict[str, Advice] = field(default_factory=dict)
     ripples: list[dict] = field(default_factory=list)         # 개정안대로 고치면 새로 어긋나는 요건의 짝
     elapsed_ms: int = 0
+    linked: dict[str, list[str]] = field(default_factory=dict)      # 연동 확인 조항 → 그것이 기대는, 고치게 된 조들. 그 개정안과 견줘 본 조다
 
     def dump(self) -> dict:
-        return {"by_node": {k: asdict(a) for k, a in self.by_node.items()}, "ripples": self.ripples, "elapsed_ms": self.elapsed_ms}
+        return {"by_node": {k: asdict(a) for k, a in self.by_node.items()}, "ripples": self.ripples, "elapsed_ms": self.elapsed_ms, "linked": self.linked}
 
 
 def load(data: dict) -> Advices:
-    return Advices({k: Advice(**{**a, "rows": [Row(**r) for r in a["rows"]]}) for k, a in data["by_node"].items()}, data.get("ripples", []), data.get("elapsed_ms", 0))
+    return Advices({k: Advice(**{**a, "rows": [Row(**r) for r in a["rows"]]}) for k, a in data["by_node"].items()}, data.get("ripples", []), data.get("elapsed_ms", 0), data.get("linked", {}))
 
 
 # ── 앞서 쓴 것 이어 쓰기 ─────────────────────────────────────────────────────
@@ -139,6 +142,10 @@ def usable(advices: Advices, made: E.Result, now: E.Result, book: Book) -> Advic
         if book.line(r["upper_unit"])[-1] in out.by_node and (r["node"] in out.by_node or not here.get(r["node"]) and r["node"] in advices.by_node):
             out.ripples.append(r)
             out.by_node.setdefault(r["node"], advices.by_node[r["node"]])
+    follow = {i.node for i in now.items if i.action == E.FOLLOW}
+    for n, ups in advices.linked.items():                              # 위에서부터 적혀 있다 — 매뉴얼은 지침의 것이 남을 때만
+        if n in follow and n in advices.by_node and n not in out.by_node and set(ups) <= set(out.by_node):
+            out.by_node[n], out.linked[n] = advices.by_node[n], ups
     return out
 
 
@@ -146,8 +153,13 @@ def without(advices: Advices, nodes: Iterable[str], book: Book) -> Advices:
     """다시 쓸 조를 뺀 것 — 그 조의 개정안 때문에 생긴 연동 개정도 뺀다(다시 쓴 값으로 새로 찾는다)."""
     gone = set(nodes)
     ripples = [r for r in advices.ripples if r["node"] not in gone and book.line(r["upper_unit"])[-1] not in gone]
-    left = {r["node"] for r in ripples}
-    return Advices({n: a for n, a in advices.by_node.items() if n not in gone and (not a.ripple or n in left)}, ripples, advices.elapsed_ms)
+    left, linked = {r["node"] for r in ripples}, {}
+    for n, ups in advices.linked.items():
+        if n in gone or gone & set(ups):
+            gone.add(n)                                                # 그 조에 기대는 조도 다시 본다
+        else:
+            linked[n] = ups
+    return Advices({n: a for n, a in advices.by_node.items() if n not in gone and (not a.ripple or n in left or n in linked)}, ripples, advices.elapsed_ms, linked)
 
 
 # ── 글 바꾸기 ────────────────────────────────────────────────────────────────
@@ -314,9 +326,13 @@ class Brief:
         merged_gap = {id(f) for f in self.todo if f.kind == "gap" and any(g.kind == "restricted" and set(g.changes) & set(f.changes) for g in self.todo)}
         self.todo = [f for f in self.todo if id(f) not in merged_gap]   # 예외를 적으면 새 의무도 정해진다 — 같은 일을 두 번 시키지 않는다
         self.unmet = bool(merged_gap)
+        self.settled: list[str] = []                                   # 이 조에 걸렸지만 같은 단계의 다른 조가 정할 의무 — 그 조의 이름
+        self.todo = self._shared_out(self.todo)
+        self.linked = bool(self.todo) and all(f.kind == "linked" for f in self.todo)      # 상위 내규의 개정안과 견주는 조 — 외부 조항은 보이지 않는다
+        self.cause = "고친 상위 조항" if self.linked else "바뀐 외부 조항"
         stars = {u for f in self.todo if f.kind != "gap" for u in self.spots(f)}
         self.lines = [Line(f"N{i}", u, plain(u.text), u.node in stars) for i, u in enumerate([u for u in book.body(item.node) if u.text], 1)]
-        self.whole = any(not book.unit(u).text for u in stars) or any(f.kind == "gap" for f in self.todo)          # 조 전체에 닿은 까닭이 있다
+        self.whole = self.linked or any(not book.unit(u).text for u in stars) or any(f.kind == "gap" for f in self.todo)          # 조 전체에 닿은 까닭이 있다
         self.by_node = {ln.unit.node: ln for ln in self.lines}
         self.reasons: list[dict] = []                                  # 사유 {text, units}
         self.heads: list[tuple[int, str]] = []                         # 규칙이 고친 것 — (글의 차례, 화면의 제목)
@@ -325,9 +341,9 @@ class Brief:
         self.outer: list[dict] = []
         self.sources: dict[str, dict] = {ln.tag: {"name": book.name(ln.unit.node), "node": ln.unit.node} for ln in self.lines}      # 프롬프트의 번호 → 조항
         self.notes: list[str] = []                                     # 코드가 덧붙이는 확인할 사항
-        self.as_is = False                                             # 물어 보니 글을 고치지 않아도 된다
+        self.as_is = bool(self.settled) and not self.todo              # 물어 보니(또는 다른 조가 정하니) 글을 고치지 않아도 된다
         self.clashes = False                                           # 물어 보니 어긋난다 — 고친 글이 있어야 한다
-        self.looked = ""                                               # 그렇게 본(또는 어긋난다고 본) 까닭 — LLM 의 말
+        self.looked = f"신설 의무는 {', '.join(self.settled)}에 반영." if self.settled else ""      # 그렇게 본(또는 어긋난다고 본) 까닭
         self.wrong: dict[str, str] = {}                                # 조항 → 바뀐 외부 조항과 어긋나는 말
         self.short = desk.aliases(self.doc.code, self.lines[0].unit) if self.lines else {}
         self.rest = self._rules()
@@ -335,10 +351,25 @@ class Brief:
             self._outer()
             self._facts()
             fresh = " ".join(o["new"] for o in self.outer if o.get("new") != o.get("old") and "바뀌지 않은 조항" not in o["name"])
-            for m in dict.fromkeys(m.group() for m in _LEFT_OPEN.finditer(fresh)):
+            for m in dict.fromkeys(m.group() for m in _LEFT_OPEN.finditer(fresh)) if not self.linked else ():
                 self.notes.append(f"외부 규정의 위임 사항 확인 필요 — 「{re.sub(r'(?<=..)(?:에서|에게|에|을|를|은|는|의)$', '', m)}」.")
             self.terms = self._terms()
-            self.uppers = self._uppers()
+            self.uppers = self._uppers() if not self.linked else []
+
+    def _shared_out(self, todo: list[E.Finding]) -> list[E.Finding]:
+        """외부 조항 하나를 여러 조가 이행하면 새 의무가 그 조마다 걸린다. 같은 단계의 다른 조가 그 의무를 바로 받는 자리면(반영 위치, 예외를 적을 조, 이미 정한 조) 여기에는 적지 않는다
+        — 해제일을 근거 조와 지정 조와 해제 조에 세 번 적게 된다. 하위 내규가 받는 것은 그대로 둔다(규정에는 원칙을 적는다)."""
+        out, level = [], self._level(self.item.node)
+        for f in todo:
+            if f.kind == "duty":
+                at = {c: i.node for i in self.result.items if i.node != self.item.node and self._level(i.node) == level for g in i.findings
+                      if g.kind in ("gap", "restricted", "covered") and g.action != E.FOLLOW for c in g.changes if c in f.changes}
+                self.settled += [n for n in dict.fromkeys(self.book.name(x) for x in at.values()) if n not in self.settled]
+                if not (left := [c for c in f.changes if c not in at]):
+                    continue
+                f = replace(f, changes=left)
+            out.append(f)
+        return out
 
     # ── 규칙이 고치는 것 ──
     def _rules(self) -> list[E.Finding]:
@@ -372,7 +403,7 @@ class Brief:
             self._because(f, text)
 
     def _because(self, f: E.Finding, text: str) -> None:
-        units = list(dict.fromkeys([*(self.changes[c].unit for c in f.changes), *([f.facts["by"]] if f.facts.get("by") else []), *self.spots(f)]))
+        units = list(dict.fromkeys([*(f.facts["rows"] if f.kind == "linked" else [self.changes[c].unit for c in f.changes]), *([f.facts["by"]] if f.facts.get("by") else []), *self.spots(f)]))
         if text not in [r["text"] for r in self.reasons]:
             self.reasons.append({"text": text, "units": units})
 
@@ -483,7 +514,13 @@ class Brief:
 
     # ── LLM 에게 보일 것 ──
     def _outer(self) -> None:
-        """[E] 바뀐 외부 조항(글의 차례)과, 새 조항이 제한 · 보충한 조항."""
+        """[E] 바뀐 외부 조항(글의 차례)과, 새 조항이 제한 · 보충한 조항. 연동 확인이면 상위 내규의 개정안."""
+        if self.linked:
+            for node in dict.fromkeys(n for f in self.rest for n in f.facts["tops"]):
+                doc = self.book.doc_of(node)
+                for r in self.done[node].rows:
+                    self._add("E", self.outer, r.unit, f"「{doc.title}」 {r.label} — {'삭제' if r.gone else '신설' if r.added else '개정'}", old=r.old, new=r.new or "삭제")
+            return
         keys = list(dict.fromkeys(c for f in (*self.rest, *self.kept) for g in (f, *f.also) for c in g.changes))
         if self.doc.kind == "InternalRegulation":                      # 규정에는 원칙만 — 하위 내규가 정하는 세부(새 항 아래 호까지만)는 보이지 않는다
             depth = {c: len(self.book.line(self.changes[c].unit)) for f in self.rest if f.kind == "duty" and self._lower(f) for c in f.changes}
@@ -513,6 +550,8 @@ class Brief:
 
     def tags(self, f: E.Finding) -> str:
         """그 까닭의 외부 조항 번호들 — `E1, E2`."""
+        if f.kind == "linked":
+            return ", ".join(o["tag"] for o in self.outer if o["node"] in f.facts["rows"])
         units = {self.changes[c].unit for c in f.changes}
         return ", ".join(o["tag"] for o in self.outer if o["node"] in units)
 
@@ -608,7 +647,7 @@ class Brief:
         if f.kind == "supplemented":
             return [f"{me} — {name}에 기대어 정한 것이다. 그 조항을 보충하는 조항이 새로 생겼다({them})."], [], [f"{here}의 근거 조항({name})에 대한 보충 조항 신설 — {ext}."]
         if self.by_name(f):
-            return [f"{me} — 회사의 용어 「{x['own']}」 의 뜻을 외부 용어 「{x['term']}」 의 이름으로 정해 두었다. 외부 용어의 뜻이 바뀌면 저절로 따라간다."], [], \
+            return [f"{me} — 회사의 용어 「{x['own']}」 의 뜻을 외부 용어 「{x['term']}」 의 이름이나 조항 번호로 정해 두었다. 외부 용어의 뜻이 바뀌면 저절로 따라간다."], [], \
                 [f"내규 용어 「{x['own']}」 — 외부 용어 「{x['term']}」의 정의를 인용하므로 정의 변경({ext})이 자동 반영됨."]
         if f.kind == "term":
             return [f"같은 대상을 가리키는 용어다 — {them} 의 「{x['term']}」, {me} 의 「{x['own']}」."], \
@@ -627,6 +666,10 @@ class Brief:
                 [f"{here}의 근거 조항 삭제 — {ext}."]
         if f.kind == "term_name":
             return [f"{me} — 외부 규정이 용어의 이름을 바꾸었다({them}): 「{x['old']}」 → 「{x['new']}」."], ["글의 용어를 새 이름에 맞춘다."], [f"외부 규정의 용어 명칭 변경 — {ext} 「{x['old']}」 → 「{x['new']}」."]
+        if f.kind == "linked":
+            tops = ", ".join(b.name(n) for n in x["tops"])
+            return [f"{me} — 회사의 {tops}에 기대어 정한 것이다. 그 조항을 고친다({them})."], \
+                [f"이 조의 글이 고친 상위 조항과 **어긋나는지** 본다. 어긋나는 말만 고친다. {_KEEP_AS_IS}"], [f"상위 내규 개정안에 따른 연동 — {tops}."]
         if f.kind == "number":
             return [f"{me} — 인용한 조항의 번호가 바뀌었다: {x['old']} → {x['new']}."], [f"{me} 에 적힌 번호를 고친다."], [self._moved(f, x["old"], x["new"])]
         return [f"{me} — 근거로 삼은 조항의 내용이 바뀌었다({them})."], \
@@ -635,20 +678,41 @@ class Brief:
 
     def by_name(self, f: E.Finding) -> bool:
         """회사의 용어를 외부 용어의 이름으로 정해 두었는가(「지분증권등(이하 "대상 증권"이라 한다)」) — 뜻이 바뀌면 저절로 따라간다."""
-        return f.kind == "term" and any(f.facts["term"] in self.by_node[u].text for u in self.spots(f) if u in self.by_node)
+        return f.kind == "term" and any(f.facts["term"] in self.by_node[u].text or self.by_number(u, f.target) for u in self.spots(f) if u in self.by_node)
+
+    def by_number(self, unit: str, target: str) -> bool:
+        """그 용어를 정한 외부 조항의 번호로 뜻을 정해 두었는가(「표준기준 제75조제1항에서 정한 금융투자상품」)."""
+        return any(a == unit and (b == target or b in self.book.line(target) or target in self.book.line(b)) for a, _, b in self.book.links if b in self.book.units)
 
     def to_look(self) -> bool:
         """근거가 바뀌었을 뿐이라, 쓰기 전에 그대로 두면 어긋나는지부터 볼 조인가."""
-        return all(f.kind in _LOOK or self.by_name(f) for f in self.rest)
+        return all(f.kind in _LOOK or self.by_name(f) for f in self.rest) or self.only_exception()
+
+    def only_exception(self) -> bool:
+        """새 예외만 걸린 조인가 — 예외가 이 조가 정한 일에 해당하는지부터 본다(회사의 거래에 생긴 예외는 임직원의 거래를 정한 조와 상관없다). 새 의무를 둘 자리로 뽑힌 조는 묻지 않는다."""
+        return bool(self.rest) and not self.unmet and all(f.kind == "restricted" for f in self.rest)
+
+    def about_change(self, data: dict) -> bool:
+        """어긋난다고 짚은 말이 숫자라면, 그 숫자가 이번에 달라진 것인가 — 「2영업일 이내」 가 그대로인데 내규의 「1영업일」 을 짚은 답은 받지 않는다."""
+        said = " ".join([str(data.get("words") or ""), *(str(p.get("words") or "") for p in data.get("spots") or [] if isinstance(p, dict))])
+        if not _AMOUNT.search(said):
+            return True
+        old, new = (Counter(_flat(m.group()) for o in self.outer for m in _AMOUNT.finditer(o.get(k) or "")) for k in ("old", "new"))
+        return old != new
 
     def clash(self, words: Iterable[str]) -> None:
         """그대로 두면 어긋난다고 본 조 — 할 일을 그 말을 고치는 것으로 좁힌다."""
         self.clashes = True
         for ln in self.lines:
-            if ln.star and (w := next((w for w in words if len(w) >= 4 and has_quote(ln.text, w)), "")):
+            if (ln.star or self.linked) and (w := next((w for w in words if len(w) >= 4 and has_quote(ln.text, w)), "")):
                 self.wrong[ln.unit.node] = w
-        self.todos = [f"{self.by_node[u].tag} 의 「{w}」 — 바뀐 외부 조항과 어긋난다. 이 말을 고치고 나머지는 글자 그대로 둔다(누가 하는 일인지도 바꾸지 않는다)." for u, w in self.wrong.items()] or [
-            f"{', '.join(ln.tag for ln in self.lines if ln.star) or '이 조'} 의 글을 바뀐 외부 조항에 맞게 고친다 — {self.looked}"]
+        if self.linked and self.wrong:
+            for ln in self.lines:
+                ln.star = ln.unit.node in self.wrong
+        self.todos = [f"{self.by_node[u].tag} 의 「{w}」 — {self.cause}과 어긋난다. 이 말을 고치고 나머지는 글자 그대로 둔다(누가 하는 일인지도 바꾸지 않는다)." for u, w in self.wrong.items()] or [
+            f"{', '.join(ln.tag for ln in self.lines if ln.star) or '이 조'} 의 글을 {self.cause}에 맞게 고친다 — {self.looked}"]
+        if self.linked:
+            self.todos.append("한 항목이 정한 일 **전부**가 상위 조항에서 없앤 것이면(없어진 예외를 신청하거나 알리는 절차) 말을 뒤집어 남기지 말고 new 에 「삭제」 라고만 적는다. 일부만 그러면 그 말만 뺀다.")
 
     def _from_to(self, f: E.Finding) -> str:
         """근거 조항에서 바뀐 문장 — 「개정 전 → 개정 후」."""
@@ -691,6 +755,20 @@ class Brief:
             tag = f"T{len(out) + 1}"
             out.append({"tag": tag, "text": text, "own": own.label, "theirs": theirs.label, "same": same})
             self.sources[tag] = {"name": self.book.name(own.unit), "node": own.unit}
+        for theirs, own, unit in self._offices(" ".join(o["new"] for o in self.outer)):
+            tag = f"T{len(out) + 1}"
+            out.append({"tag": tag, "text": f"외부 규정의 「{theirs}」 = 이 회사에서는 「{own}」({self.book.name(unit)}). 회사의 이름으로 쓴다.", "own": own, "theirs": theirs, "same": True})
+            self.sources[tag] = {"name": self.book.name(unit), "node": unit}
+        return out
+
+    def _offices(self, text: str) -> list[tuple[str, str, str]]:
+        """외부 규정이 부르는 직책이 회사의 누구인가 — 내규에 「준법감시인은 정보교류통제 담당 임원으로서 …」 처럼 정해 둔 것 → [(외부의 이름, 회사의 이름, 정한 조항)]."""
+        out = []
+        for name in dict.fromkeys(m.group(1) for m in _OFFICE.finditer(text)):
+            here = re.compile(rf"(?:^|[.] )([가-힣]{{2,14}}?)(?:은|는|을|를) {re.escape(name)}(?:으로서|으로 한다|을 맡|를 맡|을 겸|를 겸|로서|로 한다)")
+            hit = next(((m.group(1), u.node) for u in self.book.units.values() if (d := self.book.doc_of(u.node)) and d.internal and (m := here.search(plain(u.text)))), None)
+            if hit and hit[0] != name:
+                out.append((name, *hit))
         return out
 
     def _uppers(self) -> list[dict]:
@@ -709,19 +787,20 @@ class Brief:
     def prompt(self) -> str:
         docs = sorted({self.book.unit(o["node"]).doc for o in self.outer if (d := self.book.doc_of(o["node"])) and not d.internal})
         me = self.book.unit(self.item.node)
-        parts = [W.ADVICE, f"[고칠 조] 「{self.doc.title}」 {me.label}({me.title})\n" + "\n".join(f"{'★' if ln.star else ''}[{ln.tag}] {ln.unit.label}: {ln.text}" for ln in self.lines)]
+        parts = [W.ADVICE_LINKED if self.linked else W.ADVICE, f"[고칠 조] 「{self.doc.title}」 {me.label}({me.title})\n" + "\n".join(f"{'★' if ln.star else ''}[{ln.tag}] {ln.unit.label}: {ln.text}" for ln in self.lines)]
         if not any(u.parent == self.item.node for u in self.book.body(self.item.node)):
             parts[-1] += "\n(이 조에는 아래 항목이 없다. 새 항목을 더하지 말고 N1 의 글을 고친다.)"
         if self.ready:
             parts[-1] += "\n(이미 고쳐 둔 것이다: " + ", ".join(dict.fromkeys(self.ready)) + ")"
-        parts.append("[외부 조항]\n" + "\n".join(_outer_text(o) for o in self.outer))
+        parts.append(("[고치는 상위 조항]\n" if self.linked else "[외부 조항]\n") + "\n".join(_outer_text(o) for o in self.outer))
         parts.append("[사실]\n" + "\n".join(f"- {x}" for x in self.facts))
         parts.append("[할 일]\n" + "\n".join(f"- {x}" for x in self.todos))
         if self.terms:
             parts.append("[용어]\n" + "\n".join(f"[{x['tag']}] {x['text']}" for x in self.terms))
         if self.uppers:
             parts.append("[상위 내규의 개정안] 이 조의 글은 이것과 어긋나지 않게 쓴다.\n" + "\n".join(f"[{x['tag']}] {x['name']}: {x['new']}" for x in self.uppers))
-        parts.append("[외부 규정을 적는 법]\n" + "\n".join(f"- {self._how(d)}" for d in docs))
+        if docs:
+            parts.append("[외부 규정을 적는 법]\n" + "\n".join(f"- {self._how(d)}" for d in docs))
         return "\n\n".join([*parts, W.ADVICE_RULES, W.ADVICE_FORM])
 
     def _how(self, code: str) -> str:
@@ -740,8 +819,31 @@ class Brief:
             or any(a in self.by_node and b in self.book.units and self.book.unit(b).doc == code for a, _, b in self.book.links))
 
 
+def changed_words(old: str, new: str, most: int = 6) -> str:
+    """긴 조항에서 달라진 말만 — 「A」 → 「B」, 「C」 추가, 「D」 삭제. 전후 글을 통째로만 보이면 LLM 이 달라지지 않은 숫자를 바뀐 것으로 읽는다."""
+    parts: list[list[str]] = []                                        # [지운 말, 더한 말]
+    near = False
+    tight = lambda t: re.sub(r"(?<=[조항호]) (?=제\d)", "", t)            # 띄어쓰기만 다른 번호는 달라진 말이 아니다    # noqa: E731
+    for kind, text in text_diff(tight(old), tight(new)):
+        if kind == "same":
+            if near and len(text.strip()) <= 14:                       # 사이의 짧은 말은 한 덩어리로 본다 — 잘게 끊기면 읽을 수 없다
+                parts[-1] = [x + text for x in parts[-1]]
+            else:
+                near = False
+            continue
+        if not near:
+            parts.append(["", ""])
+        parts[-1][kind == "ins"] += text
+        near = True
+    said = [(a.strip(" ,"), b.strip(" ,")) for a, b in parts]
+    out = [f"「{_cut(a, 140)}」 → 「{_cut(b, 140)}」" if a and b else f"「{_cut(b, 140)}」 추가" if b else f"「{_cut(a, 140)}」 삭제" for a, b in said if re.search(r"[가-힣A-Za-z0-9]", a + b)]
+    return ", ".join(out) if len(out) <= most else ""
+
+
 def _outer_text(o: dict) -> str:
     body = [f"  개정 전: {o['old']}", f"  개정 후: {o['new'] or '삭제'}"] if o.get("old") and o["old"] != o["new"] else [f"  글: {o['new']}"]
+    if len(body) == 2 and o["new"] and max(len(o["old"]), len(o["new"])) > LONG and (said := changed_words(o["old"], o["new"])):
+        body.append(f"  달라진 말: {said}. 나머지는 그대로다.")
     return "\n".join([f"[{o['tag']}] {o['name']}", *(f"  윗글 {a}" for a in o.get("above", [])), *body])
 
 
@@ -767,6 +869,7 @@ _POLITE = re.compile(r"(?:습니다|합니다|됩니다|하세요|주세요|십�
 _TAG = re.compile(r"(?<![A-Za-z0-9])[NETU]\d+(?!\d)")          # 한글이 바로 붙어도(「E1에」) 번호다 — \\b 는 한글 앞에서 끊기지 않는다
 _UNTAG = re.compile(r"\s*[(\[]\s*[NETU]\d+(?:\s*[,·]?\s*[NETU]\d+)*\s*[)\]]")
 _PROVISO = re.compile(r"(?:^|(?<=[.\s]))다만[\s,].*?다\.(?=\s|$)")
+_OFFICE = re.compile(r"((?:[가-힣]{2,10} ){0,2}(?:담당 임원|담당자|책임자|책임임원|담당 부서|담당 조직))(?=\s?등?[은는이가의을를에])")      # 외부 규정이 부르는 직책
 _LISTED = re.compile(r"(?:으로서|로서)?\s*다음 각 [호목]의 (?:사항|어느 하나)\s*$")
 _LEFT_OPEN = re.compile(r"(?<![가-힣])([가-힣]{2,12}(?:장|회|원|처|청))[이가]\s?(?:별도로\s?|따로\s?)?정하는\s?([가-힣]{2,12})")
 _HEAD_AT = re.compile(r"^(?:제\s?\d+(?:-\d+)?조(?:의\d+)?(?:\([^)]*\))?\s?)?(?:제\d+항\s?)?(?:제\d+호\s?)?(?:\d+\.\d+\s)?(?:의|에|를|을|은|는|에서)?\s*")      # 어디인지는 화면에 따로 보인다
@@ -914,7 +1017,7 @@ def restored(b: Brief, ln: Line, new: str) -> str:
         new = keep_sentences(ln.text, new)
     for word in re.findall(r'"([^"]{2,30})"', ln.text):               # 뜻을 정하는 용어의 따옴표를 빼고 적어 온다
         if f'"{word}"' not in new:
-            new = new.replace(word, f'"{word}"', 1)
+            new = new.replace(f"「{word}」" if f"「{word}」" in new else word, f'"{word}"', 1)
     return new
 
 
@@ -980,7 +1083,7 @@ def strange_words(b: Brief, d: Draft) -> list[str]:
 
 # ── 검사하기 ─────────────────────────────────────────────────────────────────
 _EXACT = {"value", "number", "term_name", "gap", "duty", "restricted", "supplemented", "term", "covered"}      # 무엇을 고칠지 정해진 까닭 — 나머지 말은 그대로여야 한다
-_LOOK = {"content", "term_use", "supplemented"}                          # 근거가 바뀌었을 뿐인 까닭 — 그대로 두면 어긋나는지를 먼저 묻는다
+_LOOK = {"content", "term_use", "supplemented", "linked"}                          # 근거가 바뀌었을 뿐인 까닭 — 그대로 두면 어긋나는지를 먼저 묻는다
 _KEEP_AS_IS = "그대로 두어도 되면 rows 를 빈 목록으로 둔다."
 
 
@@ -1001,7 +1104,7 @@ def _spot(b: Brief, r: Row) -> str:
 
 
 def _removed(b: Brief, r: Row) -> Iterable[dict]:
-    if not any(f.kind == "basis" and r.unit in b.book.line(u) for f in b.rest for u in f.units):
+    if not any(f.kind == "basis" and r.unit in b.book.line(u) for f in b.rest for u in f.units) and not (b.linked and (not b.wrong or r.unit in b.wrong)):
         yield _bad("lost", f"지운 항목({_spot(b, r)})은 근거가 삭제된 항목이 아니다 — 지우지 않는다")
 
 
@@ -1041,7 +1144,8 @@ def _kept(b: Brief, r: Row) -> Iterable[dict]:
     wide = {u for f in b.rest if f.kind != "restricted" for u in b.spots(f)}
     if not (b.whole or me.star or any(r.unit in b.book.line(s) or s in b.book.line(r.unit) for s in wide)):
         yield _bad("extra", f"{at} — 사실과 상관없는 항목이다. 고치지 않는다")
-    cut = lost(me.text, r.new)
+    wrong = _squeezed(b.wrong.get(r.unit, ""))
+    cut = [(old, gone) for old, gone in lost(me.text, r.new) if not wrong or wrong not in _squeezed(old)]      # 어긋나는 말을 빼는 것이 일이다
     for old, gone in cut:
         yield _bad("lost", f"{at} 의 현행 문장(「{_cut(old, 60)}」)에서 빠졌거나 다른 말로 바뀐 것이 있다: 「{'」, 「'.join(gone)}」 — 사실과 상관없는 말은 글자 그대로 둔다")
     if not cut and {f.kind for f in b.rest} <= _EXACT and (gone := reworded(me.text, r.new, " ".join(f.facts.get("mine_text", "") for f in b.rest))):
@@ -1080,6 +1184,8 @@ def _cites(b: Brief, d: Draft, before: dict[str, list[Cite]], cites: dict[str, l
                 yield _bad("cite", f"{at} 의 「{c.doc_name}」 — 적어 준 적이 없는 문서다")
             elif label and (c.doc, c.dst) not in had and not any(doc == c.doc and (k.startswith(label) or label.startswith(k)) for doc, k in known):
                 yield _bad("cite", f"{at} 의 「{c.cited_as}」 — 적어 준 적이 없는 조항을 인용했다")
+            if label and c.doc == b.doc.code and (c.doc, c.dst) not in had and any(c.cited_as in o["new"] for o in b.outer if not b.linked):
+                yield _bad("cite", f"{at} 의 「{c.cited_as}」 — 외부 조항 안에서 쓰는 번호를 그대로 옮겼다. 이 내규의 {c.cited_as} 이 아니다. 번호를 빼고 무엇인지를 적는다")
             if r.added and label and c.doc == b.doc.code and re.match(r"\s*(?:에|의 규정에)\s*(?:따라|따른|의하여|의한)", r.new.split(c.cited_as, 1)[-1]):
                 yield _bad("cite", f"{at} 의 「{c.cited_as}」 — 이 항목의 근거가 아니다. 빼고 내용만 적는다")
             if c.doc and c.dst and c.status != "outside" and (c.doc, c.dst) not in had and not b.book.docs[c.doc].internal and not b.desk.cites_doc(b.doc.code, c.doc):
@@ -1109,9 +1215,9 @@ def _job(b: Brief, d: Draft, reqs: dict[str, list[Req]]) -> Iterable[dict]:
             yield _bad("value", f"{at} 의 값이 모자란다({E.amount(mine[0].value, need.unit_of)}) — {need.why}")
     for unit, words in b.wrong.items():
         if unit in b.by_node and _squeezed(words) in _squeezed(changed[unit].new if unit in changed else b.by_node[unit].text):
-            yield _bad("untouched", f"{b.by_node[unit].tag} 의 글에 바뀐 외부 조항과 어긋나는 말이 그대로 있다: 「{_cut(words, 60)}」")
+            yield _bad("untouched", f"{b.by_node[unit].tag} 의 글에 {b.cause}과 어긋나는 말이 그대로 있다: 「{_cut(words, 60)}」")
     for f in b.rest:
-        if f.kind == "restricted" and not set(b.spots(f)) & set(changed):
+        if f.kind == "restricted" and not any(s in b.book.line(u) for u in changed for s in b.spots(f)):
             yield _bad("untouched", f"{b.at(f)} 의 글을 고치지 않았다 — 「다만 …」 으로 그 글에 예외를 적는다. 아래 목록에 넣으면 뜻이 거꾸로 된다")
         if f.kind == "basis" and not set(b.spots(f)) & set(changed):
             yield _bad("untouched", f"{b.at(f)} 의 글을 고치지 않았다 — 삭제된 조항에 기댄 글이다")
@@ -1265,6 +1371,12 @@ _ASKED = re.compile(r"^제\s?\d[\d\-조항호목의가-하]*(?:에서|이|가)?\
 
 
 def clash_prompt(b: Brief) -> str:
+    if b.only_exception():
+        body = "\n".join(f"{ln.unit.label}: {ln.text}" for ln in b.lines if ln.star or b.whole)
+        return f"{W.EXCEPTION}\n\n[내규] 「{b.doc.title}」 {b.book.unit(b.item.node).title}\n{body}\n\n[새 예외]\n" + "\n".join(_outer_text(o) for o in b.outer)
+    if b.linked:
+        body = "\n".join(f"[{ln.tag}] {ln.unit.label}: {ln.text}" for ln in b.lines)
+        return f"{W.CLASH_LINKED}\n\n[내규] 「{b.doc.title}」 {b.book.unit(b.item.node).title}\n{body}\n\n[고치는 조항]\n" + "\n".join(_outer_text(o) for o in b.outer)
     body = "\n".join(f"{ln.unit.label}: {ln.text}" for ln in b.lines if ln.star or b.whole)
     return f"{W.CLASH}\n\n[내규] 「{b.doc.title}」\n{body}\n\n[외부 조항]\n" + "\n".join(_outer_text(o) for o in b.outer)
 
@@ -1304,7 +1416,8 @@ class Writer:
         self.out = Advices()
         self.values: dict[str, float] = {}                             # 개정안이 바꾼 내규 요건의 값
         self._read: dict[tuple[str, str], str | None] = {}             # (현행, 개정안) → 깨진 곳(없으면 빈칸, 묻지 못했으면 None)
-        self.out.ripples = list(prior.ripples) if prior else []
+        self._compared: set[str] = set()                               # 상위 내규의 개정안과 견줘 본 연동 확인 조항
+        self.out.ripples, self.out.linked = (list(prior.ripples), dict(prior.linked)) if prior else ([], {})
         for node, a in (prior.by_node if prior else {}).items():
             self.out.by_node[node] = a
             self._values(book.unit(node).doc, a.rows)
@@ -1324,7 +1437,7 @@ class Writer:
         async with asyncio.TaskGroup() as group:
             for n in on:
                 tasks[n] = group.create_task(one(n))
-        while more := self._ripple():
+        while more := self._ripple() or self._linked():
             async with asyncio.TaskGroup() as group:
                 for b in more:
                     group.create_task(self._safely(b.item.node, lambda b=b: b, ripple=True))
@@ -1344,8 +1457,10 @@ class Writer:
     async def _write(self, b: Brief, *, ripple: bool = False) -> None:
         t0, best, past, rounds, failed = time.time(), None, [], 0, ""      # past = 고른 답이 걸렸던 것
         if b.rest and self.ask is not None:
-            if b.to_look():
-                await self._look(b)
+            if b.to_look() and not await self._look(b) and b.linked:
+                self.out.linked.pop(b.item.node)                       # 견줘 보지 못했다 — 「연동 확인」 으로 남긴다
+                self.on_step(b.item.node, "완료")
+                return
             while not b.as_is and rounds < ROUNDS and (best is None or best.issues):
                 self.on_step(b.item.node, f"개정안 작성({rounds + 1}차)")
                 rounds += 1
@@ -1374,23 +1489,27 @@ class Writer:
         a.fixed = [x for x in {x["text"]: x for x in past}.values() if x["text"] not in left]
         self.on_step(b.item.node, "완료")
 
-    async def _look(self, b: Brief) -> None:
-        """근거가 된 조항이 바뀌었을 뿐인 조 — 그대로 두면 어긋나는지. 묻지 못했으면 쓰게 한다."""
-        self.on_step(b.item.node, "개정 필요 여부 검토")
+    async def _look(self, b: Brief) -> bool:
+        """근거가 된 조항이 바뀌었을 뿐인 조 — 그대로 두면 어긋나는지. 답을 하나도 받지 못했으면 False(그 조는 쓰게 한다)."""
+        self.on_step(b.item.node, "상위 내규 개정안 대조" if b.linked else "개정 필요 여부 검토")
         got = []
         for raw in await self.ask([clash_prompt(b)] * LOOKS, "medium"):
             data = {} if isinstance(raw, Exception) else extract_json_from_response(raw)
+            if b.only_exception():
+                data = {**data, "clash": data.get("applies")}
             if isinstance(data.get("clash"), bool):
-                got.append(data)
+                got.append(data if not data["clash"] or b.about_change(data) else {**data, "clash": False, "why": "이번 개정으로 달라지지 않은 기준의 차이다."})
         if not got:
             logger.warning("[di] 고칠 것이 있는지 묻지 못했다(%s)", b.item.node)
-            return
+            return False
         b.as_is = sum(x["clash"] for x in got) * 2 <= len(got)
         side = [x for x in got if x["clash"] != b.as_is]
         b.looked = _named(b, _typical([str(x.get("why") or "").strip() for x in side]))
-        if not b.as_is:
-            words = Counter(re.sub(r"^[^:：「]{1,24}[:：]\s*", "", str(x.get("words") or "").strip()).strip("\"'“”.… ") for x in side)
+        if not b.as_is and not b.only_exception():                     # 예외는 할 일이 정해져 있다 — 단서로 적는다
+            said = [str(p.get("words") or "") for x in side for p in x.get("spots") or [] if isinstance(p, dict)] if b.linked else [str(x.get("words") or "") for x in side]
+            words = Counter(re.sub(r"^[^:：「]{1,24}[:：]\s*", "", w.strip()).strip("\"'“”.… ") for w in said)
             b.clash(sorted(words, key=lambda w: (-words[w], len(w))))
+        return True
 
     async def _proof(self, b: Brief, drafts: list[Draft]) -> None:
         """고치면서 깨진 문장이 있는지 — 같은 글은 한 번만 묻는다. 목록의 항목(「…는지 여부」)은 문장이 아니라 묻지 않는다. 현행이나 외부 조항에 있는 말 그대로를 짚은 것은 버린다."""
@@ -1422,14 +1541,15 @@ class Writer:
         rows = merged(b, d)
         kinds = {r.by for r in rows}
         a = Advice(b.item.node, by="both" if len(kinds) > 1 else next(iter(kinds), "llm" if b.rest else "rule"), rows=rows, rounds=rounds, ripple=ripple, elapsed_ms=ms)
-        as_is = b.as_is or d is not None and not d.rows
+        as_is = b.as_is or d is not None and not d.rows and not b.clashes      # 어긋난다고 봤는데 고친 글이 없으면 유지가 아니다 — 걸린 것(empty)을 그대로 보인다
         a.head = self._head(b, d, rows, as_is)
         a.reasons = b.reasons
-        a.check = (d.check if d else []) + ([{"text": "근거 조항이 개정되었으나 현행 유지 가능으로 판단." + (f" {b.looked}" if b.looked else ""), "by": "llm"}] if as_is else []) + self._notes(b, rows)
+        a.check = (d.check if d else []) + ([{"text": ("상위 내규를 개정안대로 고쳐도" if b.linked else "근거 조항이 개정되었으나") + " 현행 유지 가능으로 판단." + (f" {b.looked}" if b.looked else ""), "by": "llm"}] if as_is else []) + self._notes(b, rows)
         a.parts, a.issues = (d.parts, d.issues) if d else ([], [])
         if b.rest and d is None and not b.as_is:
             a.failed = failed or "LLM 미호출"
         a.sources = {u: {"name": self.book.name(u, new=True), "text": self._now(u)} for r in a.reasons for u in r["units"]}
+        a.sources |= {o["node"]: {"name": f"{self.book.name(o['node'])} 개정안", "text": o["new"]} for o in b.outer} if b.linked else {}
         self.out.by_node[a.node] = a
         self._values(b.doc.code, rows)
         return a
@@ -1444,9 +1564,9 @@ class Writer:
         """무엇을 어떻게 고치나 한 줄 — 규칙이 아는 것은 규칙이 적고, LLM 이 쓴 것에는 LLM 이 적은 제목을 앞에 둔다."""
         ruled = "; ".join(dict.fromkeys(h for _, h in sorted(b.heads)))
         if rows and all(r.gone for r in rows):
-            return "근거 조항 삭제에 따른 조항 삭제"
+            return f"{'상위 내규의 개정' if b.linked else '근거 조항 삭제'}에 따른 조항 삭제"
         if as_is:
-            return ruled or "개정 불필요 — 근거 조항의 개정 내용 확인"
+            return ruled or f"개정 불필요 — {'상위 내규의 개정안과 대조' if b.linked else '근거 조항의 개정 내용 확인'}"
         if d and b.rest and all(f.kind == "covered" for f in b.rest):
             return f"이행 시기 조정 — {b.rest[0].facts['mine_text']} → {b.rest[0].facts['at_once']}"
         return "; ".join(x for x in (d.head if d else "", ruled) if x)
@@ -1507,6 +1627,39 @@ class Writer:
                                                                     "theirs": f"{self.values.get(upper, up.value):.15g}", "their_unit": up.unit_of, "direction": low.direction, "verdict": "short"})
             out.append(Brief(item, self.result, self.book, self.desk, self.out.by_node, self.values, [f]))
         return out
+
+    def _linked(self) -> list[Brief]:
+        """고치게 된 조에 바로 기대는 연동 확인 조항 — 그 개정안과 견줘 본다. 상위 내규부터 한 단계씩: 지침을 고치게 되면 그것에 기대는 매뉴얼도 이어서 본다."""
+        found: list[tuple[E.Item, list[E.Finding]]] = []
+        for i in self.result.items if self.ask is not None else ():
+            if i.action != E.FOLLOW or i.node in self.out.by_node or i.node in self._compared:
+                continue
+            by_unit: dict[str, list[E.Finding]] = defaultdict(list)
+            for f in i.findings:
+                if f.action == E.FOLLOW and f.path and self._changed(f.path[0].to):
+                    by_unit[f.unit].append(f)
+            if by_unit:
+                found.append((i, [self._link(u, fs) for u, fs in by_unit.items()]))
+        level = lambda i: E._LEVEL.get(d.kind, 9) if (d := self.book.doc_of(i.node)) else 9      # noqa: E731
+        first, out = min((level(i) for i, _ in found), default=0), []
+        for i, fs in found:
+            if level(i) == first:
+                self._compared.add(i.node)
+                self.out.linked[i.node] = list(dict.fromkeys(n for f in fs for n in f.facts["tops"]))
+                out.append(Brief(i, self.result, self.book, self.desk, self.out.by_node, self.values, fs))
+        return out
+
+    def _changed(self, unit: str) -> list[Row]:
+        """그 조항이나 그 윗단위 · 아랫단위에서 개정안이 고친 줄 — 다른 항만 고쳤으면 기댄 것은 그대로다."""
+        a = self.out.by_node.get(self.book.line(unit)[-1])
+        return [r for r in a.rows if r.unit in self.book.line(unit) or unit in self.book.line(r.unit)] if a else []
+
+    def _link(self, unit: str, findings: list[E.Finding]) -> E.Finding:
+        leans = list(dict.fromkeys(f.path[0].to for f in findings))
+        used = {e.dst for e in self.answers.edges if e.rel == "dependsOnDefinition" and any(e.src in (unit, *self.book.line(u)) or u in self.book.line(e.src) for u in leans)}
+        leans += [u for u in sorted(used - set(leans)) if (d := self.book.doc_of(u)) and d.internal and self._changed(u)]      # 기댄 조항이 쓰는 용어의 뜻도 고쳤다 — 「상장주식」 의 정의
+        return E.Finding(unit, E.REVISE, "linked", list(dict.fromkeys(c for f in findings for c in f.changes)), leans[0], 1, ai=any(f.path[0].ai for f in findings), upstream=leans[0], path=[findings[0].path[0]],
+                         facts={"tops": list(dict.fromkeys(self.book.line(u)[-1] for u in leans)), "rows": list(dict.fromkeys(r.unit for u in leans for r in self._changed(u)))})
 
     def _mismatched(self) -> list[tuple[str, str, str]]:
         out = []

@@ -322,7 +322,9 @@ def advice_view(advices: V.Advices, book: Book) -> dict:
     } for node, a in advices.by_node.items()}
     ripples = [{**r, "lower_name": book.name(r["lower_unit"]), "upper_name": book.name(r["upper_unit"]), "upper_node": book.line(r["upper_unit"])[-1], "mine_amount": E.amount(r["mine"], r["unit_of"]),
                 "theirs_amount": E.amount(r["theirs"], r["unit_of"])} for r in advices.ripples]
-    return {"items": items, "ripples": ripples, "elapsed_ms": advices.elapsed_ms}
+    linked = [{"node": n, "name": book.name(n), "revised": bool(advices.by_node[n].rows), "uppers": [{"node": u, "name": book.name(u)} for u in ups]}
+              for n, ups in advices.linked.items() if n in advices.by_node]
+    return {"items": items, "ripples": ripples, "linked": linked, "elapsed_ms": advices.elapsed_ms}
 
 
 # ── 보고서 초안 ──────────────────────────────────────────────────────────────
@@ -358,7 +360,8 @@ def markdown(v: dict, advice: dict | None = None, notes: Sequence[str] = ()) -> 
         out += [f"- {x['name']} — 적용 범위 {x['scope']}, 개정 조항 {x['target_name']}의 적용 범위 {x['target_scope']}" for x in v["excluded"]]
     if advice:
         done = advice["items"]
-        listed = [i["node"] for i in v["items"] if i["node"] in done]
+        kept = [x for x in advice.get("linked", []) if not x["revised"]]        # 상위 내규를 고쳐도 그대로 둘 수 있는 조 — 대비표 없이 목록으로만
+        listed = [i["node"] for i in v["items"] if i["node"] in done and i["node"] not in {x["node"] for x in kept}]
         for _ in advice["ripples"]:                                # 개정안 때문에 새로 어긋나는 조 — 정비 목록에 없다. 그 까닭인 상위 조가 실렸을 때만 싣는다(이어서 어긋나는 것까지)
             listed += [n for n in done if n not in listed and any(r["node"] == n and r["upper_node"] in listed for r in advice["ripples"])]
         ripples = [r for r in advice["ripples"] if r["upper_node"] in listed]
@@ -369,6 +372,9 @@ def markdown(v: dict, advice: dict | None = None, notes: Sequence[str] = ()) -> 
         if ripples:
             out += ["", "## 개정안 반영에 따른 연동 개정", "", "외부 기준은 충족하나 개정안 반영 시 상위 내규 기준에 미달하는 조항"]
             out += [f"- {r['lower_name']} {r['mine_amount']} — {r['upper_name']} 개정안 {r['theirs_amount']}" for r in ripples]
+        if kept := [x for x in kept if any(i["node"] == x["node"] for i in v["items"])]:
+            out += ["", "## 상위 내규 개정안과 대조한 결과 현행 유지 가능", ""]
+            out += [f"- {x['name']} — {', '.join(u['name'] for u in x['uppers'])}" for x in kept]
     return "\n".join(out) + "\n"
 
 

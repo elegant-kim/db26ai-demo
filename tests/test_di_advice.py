@@ -9,6 +9,8 @@ LLM 은 정해 둔 답을 돌려주는 가짜(`Pen`)다 — 여기서 지키는 
 from __future__ import annotations
 
 import asyncio
+import copy
+import dataclasses
 import json
 import re
 from dataclasses import replace
@@ -81,8 +83,9 @@ WRITTEN = {"d:R_a4", "d:G_a2", "d:G_a3", "d:G_a6", "d:G_a7"}
 class Pen:
     """정해 둔 답을 쓰는 LLM. 답 = 조(「출장 관리 지침 제3조」) → 답 하나, 또는 **부를 때마다의 답 목록**(한 번에 세 벌을 묻는다)."""
 
-    def __init__(self, write=None, clash=None, proof=None, parts=None):
-        self.write, self.clash, self.proof, self.parts = write or {}, clash, proof, parts
+    def __init__(self, write=None, clash=None, proof=None, parts=None, linked=None, applies=True):
+        self.exception = {"applies": applies, "why": "회사의 거래에 생긴 예외다" if not applies else "같은 일이다"}
+        self.write, self.clash, self.proof, self.parts, self.linked = write or {}, clash, proof, parts, linked or {}      # linked = 연동 확인 조항 → 상위 내규의 개정안과 견준 답
         self.asked: list[tuple[str, str]] = []                       # (종류, 조 또는 글)
         self.prompts: dict[tuple[str, str], list[str]] = {}
         self.turn: dict[str, int] = {}
@@ -95,14 +98,19 @@ class Pen:
         kind, spot, got = self.look(p)
         self.asked.append((kind, spot))
         self.prompts.setdefault((kind, spot), []).append(p)
-        assert effort == ("medium" if kind in ("write", "again", "clash") else "low")
+        assert effort == ("medium" if kind in ("write", "again", "clash", "linked") else "low")
         if isinstance(got, list):
             n = self.turn[spot] = self.turn.get(spot, -1) + 1
             got = got[min(n, len(got) - 1)]
         return got if isinstance(got, (str, Exception)) else json.dumps(got, ensure_ascii=False)
 
     def look(self, p: str) -> tuple[str, str, object]:
-        if p.startswith(W.ADVICE):
+        if p.startswith(W.EXCEPTION):
+            return "clash", re.search(r"\[내규\] 「(.+?)」", p).group(1), self.exception
+        if p.startswith(W.CLASH_LINKED):
+            spot = " ".join(re.search(r"\[내규\] 「(.+?)」 .*\n\[N1\] (.+?):", p).groups())
+            return "linked", spot, self.linked.get(spot, {"clash": False, "spots": [], "why": "그대로 두어도 된다"})
+        if p.startswith((W.ADVICE, W.ADVICE_LINKED)):
             spot = " ".join(re.search(r"\[고칠 조\] 「(.+?)」 (\S+?)\(", p).groups())
             return "again" if W.ADVICE_AGAIN in p else "write", spot, self.write.get(spot, answer())
         if p.startswith(W.CLASH):
@@ -511,6 +519,64 @@ class TestLookFirst:
         assert pen.count("clash") == 0
 
 
+class TestNewKindsOfRevision:
+    """2026-12-26: 문서를 늘리자 처음 보인 모양들 — 긴 조항, 여러 조가 이행하는 외부 조항, 다른 사람의 일에 생긴 예외, 외부 규정이 부르는 직책."""
+
+    def test_long_provisions_say_what_changed(self):
+        old = "회사는 임직원이 상장 증권을 매매하려는 경우 준법감시인의 승인을 받게 하여야 하며, 이 경우 승인의 유효기간은 승인일을 포함하여 2영업일 이내에서 회사가 정하는 바에 따른다. 회사는 승인한 기록을 남긴다."
+        new = old.replace("상장 증권을", "상장 증권이나 상장지수펀드의 집합투자증권을")
+        assert V.changed_words(old, new) == "「증권을」 → 「증권이나 상장지수펀드의 집합투자증권을」"
+        o = {"tag": "E1", "name": "표준", "old": old, "new": new}
+        assert "달라진 말: 「증권을」 →" in V._outer_text(o) and "나머지는 그대로다" in V._outer_text(o) and "달라진 말" not in V._outer_text({**o, "old": "가나다", "new": "가나라"})
+        assert V.changed_words("제64조 제2항에 따른다.", "제64조제2항에 따른다.") == ""                    # 띄어쓰기는 달라진 말이 아니다
+
+    def test_a_number_that_did_not_change_is_not_a_clash(self):
+        """외부의 「2영업일 이내」 는 그대로인데 내규의 「1영업일」 을 어긋난다고 짚었다 — 더 엄격하게 둔 것이다."""
+        b = brief("G_a4")
+        b.outer = [{"old": "승인은 2영업일 이내에 쓴다. 주식을 말한다.", "new": "승인은 2영업일 이내에 쓴다. 주식과 채권을 말한다."}]
+        assert not b.about_change({"words": "1영업일 이내의 주문"}) and b.about_change({"words": "주식만"}) and not b.about_change({"spots": [{"at": "N1", "words": "1영업일"}]})
+        b.outer[0]["new"] = "승인은 3영업일 이내에 쓴다."
+        assert b.about_change({"words": "1영업일 이내의 주문"})
+
+    def test_one_duty_is_written_once_on_the_same_level(self):
+        """같은 단계의 다른 조가 새 의무를 받는 자리면, 같은 외부 조를 이행하는 나머지 조에는 적지 않는다."""
+        r, a, b, docs = material("trip")
+        r = copy.deepcopy(r)
+        top = next(i for i in r.items if i.node == "d:R_a4")
+        duties = [c for f in top.findings if f.kind == "duty" for c in f.changes]
+        other = E.Item("d:G_a5", E.ADD, [E.Finding("d:G_a5", E.ADD, "gap", duties, "d:T_a8")])
+        r.items = [i for i in r.items if i.node != "d:G_a5"] + [other]
+        assert V.Brief(top, r, b, desk("trip"), {}, {}).rest                                     # 하위 내규가 받는 의무는 규정에 원칙을 적는다
+        level = V.Brief._level
+        try:
+            V.Brief._level = lambda self, n: 1
+            x = V.Brief(top, r, b, desk("trip"), {}, {})
+        finally:
+            V.Brief._level = level
+        assert x.rest == [] and x.as_is and "제5조에 반영" in x.looked
+
+    def test_an_exception_for_someone_elses_business(self):
+        b = brief("G_a3")
+        assert not b.only_exception()                                                              # 새 의무를 둘 자리다 — 묻지 않고 쓴다
+        b.unmet = False
+        assert b.only_exception() and b.to_look() and V.clash_prompt(b).startswith(W.EXCEPTION) and "[새 예외]" in V.clash_prompt(b)
+        w = V.Writer(*material("trip"), Pen(applies=False))
+        asyncio.run(w._write(b))
+        assert w.out.by_node["d:G_a3"].rows == [] and "회사의 거래에 생긴 예외다" in w.out.by_node["d:G_a3"].check[0]["text"]
+
+    def test_the_office_the_outside_names(self):
+        b = brief("G_a4")
+        b.book = copy.copy(b.book)
+        b.book.units = {**b.book.units, "d:R_a4_p1": dataclasses.replace(b.book.unit("d:R_a4_p1"), text="총무팀장은 출장 담당 임원으로서 출장의 결과를 확인한다.")}
+        assert b._offices("출장 담당 임원은 결과를 회사에 알린다. 심사 담당자는 접수한다.") == [("출장 담당 임원", "총무팀장", "d:R_a4_p1")]
+
+    def test_a_number_copied_from_inside_the_outside_provision(self):
+        """외부 조항의 「제3항의 상품」 을 그대로 옮기면 이 내규의 제3항을 가리키게 된다."""
+        b = brief("G_a6")
+        b.outer[0]["new"] += " 제1항의 기록을 말한다."
+        assert any("외부 조항 안에서 쓰는 번호" in x["text"] for x in draft(b, ("N2", "총무팀은 출장 보고서와 제1항의 영수증을 문서함에 보관한다.")).issues)
+
+
 class TestOrder:
     def test_the_upper_document_first(self):
         r, a, b, docs = material("trip")
@@ -569,6 +635,66 @@ class TestOrder:
         w.values = {q: 9.0 for q, x in b.reqs.items() if x.unit == "d:G_a4_p1"}
         w.out.by_node.update({n: V.Advice(n) for n in ("d:M_n3", "d:M_n4")})
         assert w._ripple() == [] and w.out.by_node["d:M_n4"].issues[0]["text"] == "「총무 업무 매뉴얼」 4.1 — 상위 내규 개정안(「출장 관리 지침」 제4조제1항)의 기준에 미달"
+
+
+class TestLinked:
+    """연동 확인 조항을 상위 내규의 개정안과 견준다 — 외부 조항이 아니라 고치게 된 내규와 어긋나는 조."""
+    M22 = "컴플라이언스 업무 매뉴얼 22."
+
+    @staticmethod
+    def pen(**linked) -> Pen:
+        """지침 제5조제2호를 없애기로 한 개정안과, 그 호에 기대는 매뉴얼 22."""
+        gone = {"임직원 금융투자상품 매매 지침 제5조": answer(("N3", "삭제"), head="예외 사유의 삭제")}
+        return Pen({**gone, **linked.pop("write", {})}, **linked)
+
+    def manual(self) -> tuple[str, str]:
+        b = material("sample")[2]
+        return b.docs["M01"].title, b.unit("d:M01_n22").label
+
+    def test_what_leans_on_the_proposal_is_compared_with_it(self):
+        spot = " ".join(self.manual())
+        pen = self.pen(linked={spot: {"clash": True, "spots": [{"at": "N1", "words": "제5조제2호에 해당하는 매매는"}], "why": "없어진 예외를 확인하는 절차다"}}, write={spot: answer(("N1", "삭제"), head="없어진 예외의 확인 절차 삭제")})
+        got = write(pen, "sample")
+        a = got.by_node["d:M01_n22"]
+        assert got.linked["d:M01_n22"] == ["d:G02_a5"] and a.ripple and a.rows[0].gone and not a.issues and a.head == "상위 내규의 개정에 따른 조항 삭제"
+        [asked] = set(pen.prompts[("linked", spot)])
+        assert "삭제" in asked.split("[고치는 조항]")[-1] and "협회" not in asked.split("[고치는 조항]")[-1]             # 외부 조항이 아니라 지침의 개정안을 보인다
+        assert pen.count("linked", spot) == V.LOOKS and "[고치는 상위 조항]" in pen.prompts[("write", spot)][0] and "[외부 규정을 적는 법]" not in pen.prompts[("write", spot)][0]
+        assert [x["text"] for x in a.reasons] == ["상위 내규 개정안에 따른 연동 — 「임직원 금융투자상품 매매 지침」 제5조."] and a.sources["d:G02_a5_i2"]["text"] == "삭제"
+
+    def test_one_that_may_stay_says_so(self):
+        got = write(self.pen(), "sample")
+        a = got.by_node["d:M01_n22"]
+        assert a.rows == [] and a.head == "개정 불필요 — 상위 내규의 개정안과 대조" and a.check[0]["text"].startswith("상위 내규를 개정안대로 고쳐도 현행 유지 가능")
+        v, b = R.advice_view(got, material("sample")[2]), material("sample")[2]
+        assert {"node": "d:M01_n22", "name": b.name("d:M01_n22"), "revised": False, "uppers": [{"node": "d:G02_a5", "name": b.name("d:G02_a5")}]} in v["linked"]
+        md = R.markdown(R.view(material("sample")[0], b), v)
+        assert f"- {b.name('d:M01_n22')} — {b.name('d:G02_a5')}" in md.split("## 상위 내규 개정안과 대조한 결과 현행 유지 가능")[1] and f"## 개정 검토 의견 — {b.name('d:M01_n22')}" not in md
+
+    def test_not_compared_stays_as_it_was(self):
+        """답을 받지 못했으면 「연동 확인」 그대로 둔다 — 볼 것이 없다고 하지 않는다. LLM 없이 쓸 때도 견주지 않는다."""
+        got = write(self.pen(linked={" ".join(self.manual()): RuntimeError("DPY-4024")}), "sample")
+        assert "d:M01_n22" not in got.by_node and "d:M01_n22" not in got.linked
+        assert write(None, "sample").linked == {}
+
+    def test_from_the_guideline_down_to_the_form(self):
+        """지침을 고치면 지침에 기대는 지침 · 매뉴얼을, 매뉴얼을 고치면 그것에 기대는 서식을 본다. 다른 항만 고쳤으면 묻지 않는다."""
+        pen = self.pen()
+        got = write(pen, "sample")
+        order = [s for k, s in pen.asked if k == "linked"]
+        kinds = [material("sample")[2].doc_of(n).kind for n in got.linked]
+        assert got.linked["d:F04_xf1"] == ["d:M02_n12"] and got.linked["d:G03_a11"] == ["d:G03_a7"] and kinds == sorted(kinds, key=lambda k: E._LEVEL[k]) and len(order) == V.LOOKS * len(got.linked)
+        w = V.Writer(*material("sample"), None)
+        w.out.by_node["d:G02_a5"] = V.Advice("d:G02_a5", rows=[V.Row("d:G02_a5_i1", "제5조제1호", "가", "나")])
+        assert w._changed("d:G02_a5_i2") == [] and len(w._changed("d:G02_a5")) == 1
+
+    def test_carried_over_only_with_what_it_was_compared_to(self):
+        r, a, b, _ = material("sample")
+        first = write(self.pen(), "sample")
+        assert V.usable(first, r, r, b).linked == first.linked == V.load(json.loads(json.dumps(first.dump()))).linked
+        left = V.without(first, ["d:G02_a5"], b)
+        assert "d:M01_n22" not in left.by_node and "d:M01_n22" not in left.linked and "d:F04_xf1" in left.linked
+        assert set(write(self.pen(), "sample", nodes=["d:G02_a5"], prior=left).linked) == set(first.linked)              # 상위 조를 다시 쓰면 다시 견준다
 
 
 # ── 신·구조문대비표와 보고서 ─────────────────────────────────────────────────

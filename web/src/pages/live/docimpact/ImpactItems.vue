@@ -1,19 +1,19 @@
 <script setup lang="ts">
-/** 정비 대상 내규(가운데 열) — 고른 개정 조항 때문에 고치거나 검토할 조와 고칠 내용 한 줄. 그 밖에 닿은 조(연동 확인 · 참고 · 유지)는 접어 둔다. */
+/** 정비 대상 내규(가운데 열) — 고른 개정 조항 때문에 고치거나 검토할 조와 고칠 내용 한 줄. 개정안이 만들어지면 함께 고치게 된 연동 조항도 여기에 온다. 그 밖에 닿은 조(연동 확인 · 참고 · 유지)는 접어 둔다. */
 import { computed, ref } from 'vue'
 import { ChevronDown, ChevronRight, ListChecks } from 'lucide-vue-next'
 import Panel from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import LoadingBlock from '@/components/ui/LoadingBlock.vue'
-import { ACTION_TONE, TO_DO, type Draft, type Target } from '@/lib/docimpact'
+import { ACTION_TONE, TO_DO, isLinkedRevision, needsWork, type Draft, type Target } from '@/lib/docimpact'
 
 const props = defineProps<{ rows: Target[] | null; selected: string; drafts: Record<string, Draft>; busy: string }>()
 const emit = defineEmits<{ select: [node: string] }>()
 const isTodo = (r: Target) => TO_DO.includes(r.action)
 const draftOf = (r: Target) => { const d = props.drafts[r.item.node]; return d && (isTodo(r) || d.ripple) ? d : null }
-const todo = computed(() => props.rows?.filter(isTodo) ?? [])
-/** 연동 개정이 있는 조를 먼저 */
-const rest = computed(() => (props.rows ?? []).filter((r) => !isTodo(r)).sort((a, b) => Number(!!draftOf(b)) - Number(!!draftOf(a))))
+const todo = computed(() => props.rows?.filter((r) => needsWork(r, props.drafts)) ?? [])
+/** 상위 내규의 개정안과 대조한 조를 먼저 */
+const rest = computed(() => (props.rows ?? []).filter((r) => !needsWork(r, props.drafts)).sort((a, b) => Number(!!draftOf(b)) - Number(!!draftOf(a))))
 const more = ref(false)
 const opened = computed(() => more.value || !todo.value.length || rest.value.some((r) => r.item.node === props.selected))
 </script>
@@ -27,7 +27,7 @@ const opened = computed(() => more.value || !todo.value.length || rest.value.som
       <ul v-if="todo.length" class="reveal">
         <li v-for="r in todo" :key="r.item.node">
           <button type="button" :class="{ on: r.item.node === selected }" :aria-pressed="r.item.node === selected" @click="emit('select', r.item.node)">
-            <span class="top"><Badge :tone="ACTION_TONE[r.action]">{{ r.action_label }}</Badge><span class="nm">{{ r.item.name }}</span></span>
+            <span class="top"><Badge :tone="isTodo(r) ? ACTION_TONE[r.action] : 'warm'">{{ isTodo(r) ? r.action_label : '연동 개정' }}</Badge><span class="nm">{{ r.item.name }}</span></span>
             <span class="fix">{{ draftOf(r)?.head || r.findings[0].why }}</span>
           </button>
         </li>
@@ -38,7 +38,7 @@ const opened = computed(() => more.value || !todo.value.length || rest.value.som
         <ul v-if="opened" class="small">
           <li v-for="r in rest" :key="r.item.node">
             <button type="button" :class="{ on: r.item.node === selected }" :aria-pressed="r.item.node === selected" @click="emit('select', r.item.node)">
-              <span class="top"><Badge :tone="ACTION_TONE[r.action]">{{ r.action_label }}</Badge><span class="nm">{{ r.item.name }}</span><Badge v-if="draftOf(r)" tone="warm">연동 개정</Badge></span>
+              <span class="top"><Badge :tone="ACTION_TONE[r.action]">{{ r.action_label }}</Badge><span class="nm">{{ r.item.name }}</span><Badge v-if="draftOf(r)" :tone="isLinkedRevision(draftOf(r)) ? 'warm' : 'default'">{{ isLinkedRevision(draftOf(r)) ? '연동 개정' : '현행 유지 가능' }}</Badge></span>
             </button>
           </li>
         </ul>

@@ -11,7 +11,7 @@ import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
 import Button from '@/components/ui/Button.vue'
 import { fmtDateTime, fmtMs, fmtNum } from '@/lib/format'
-import { IMPACT_EXTRAS, TO_DO, spaceUrl, targetsOf, type ImpactExtra } from '@/lib/docimpact'
+import { IMPACT_EXTRAS, needsWork, spaceUrl, targetsOf, type ImpactExtra } from '@/lib/docimpact'
 import type { DocImpactStore } from '@/stores/docimpact'
 import ImpactChanges from './ImpactChanges.vue'
 import ImpactItems from './ImpactItems.vue'
@@ -44,8 +44,9 @@ const change = computed(() => {
   const at = cards.value.find((c) => c.node === picked.value) ?? cards.value.find((c) => c.aspects.includes('기준 수치')) ?? cards.value[0]
   return at?.node ?? ''
 })
+const drafts = computed(() => shown.value?.advice?.items ?? {})
 const keysOf = (node: string) => cards.value.find((c) => c.node === node)?.changes
-const todoOf = (node: string) => (view.value ? targetsOf(view.value, node ? keysOf(node) : undefined).filter((t) => TO_DO.includes(t.action)) : [])
+const todoOf = (node: string) => (view.value ? targetsOf(view.value, node ? keysOf(node) : undefined).filter((t) => needsWork(t, drafts.value)) : [])
 const counts = computed(() => (view.value ? Object.fromEntries(['', ...cards.value.map((c) => c.node)].map((n) => [n, todoOf(n).length])) : null))
 
 // ── 가운데와 오른쪽: 닿은 내규와 고른 조 ──
@@ -60,7 +61,7 @@ function pick(n: string) { picked.value = n; node.value = ''; write({ change: n 
 function select(n: string) { node.value = n; write({ change: change.value ? bare(change.value) : 'all', node: bare(n) }) }
 /** 내규의 조로 바로 — 그 조를 정비 대상으로 만든 개정 조항을 고르고 연다 */
 function go(n: string) {
-  if (rows.value?.some((r) => r.item.node === n && (!change.value || TO_DO.includes(r.action)))) return select(n)
+  if (rows.value?.some((r) => r.item.node === n && (!change.value || needsWork(r, drafts.value)))) return select(n)
   picked.value = cards.value.find((c) => todoOf(c.node).some((t) => t.item.node === n))?.node ?? ''
   select(n)
 }
@@ -95,7 +96,6 @@ watch(() => [route.path, route.query.demo, route.query.sub, route.query.change, 
 
 const busy = computed(() => (s.impactBusy === 'run' ? '영향도 분석 실행 중' : s.impactBusy === 'load' ? '조회 중' : ''))
 const drafted = computed(() => { const done = s.progress.filter((p) => p.state === '완료').length; return s.progress.length ? `${done} / ${s.progress.length}` : '' })
-const drafts = computed(() => shown.value?.advice?.items ?? {})
 const open = (n: string) => { void s.show(n) }
 </script>
 
