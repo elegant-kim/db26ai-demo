@@ -109,6 +109,6 @@ async def model(conn, key: str) -> dict:
                                             "desc": comment or spec.columns.get(low, "")})
     here = [n for n in TABLES if n in found]
     counted = (await T._rows(conn, "SELECT " + ", ".join(f"(SELECT COUNT(*) FROM {n} WHERE {TABLES[n].mine})" for n in here) + " FROM dual", s=key))[0] if here else ()
-    [(total,)] = await T._rows(conn, r"SELECT COUNT(*) FROM user_tables WHERE table_name LIKE 'DIA\_%' ESCAPE '\'")
+    [(total,)] = await T._rows(conn, r"SELECT COUNT(*) FROM user_tables WHERE table_name LIKE 'DIA\_%' ESCAPE '\' AND INSTR(table_name, '$') = 0")          # DIA_OWN_GLOSSARY$SEMCACHE 는 Oracle 이 만든 저장소
     return {"groups": GROUPS, "uses": USES, "total": total,
             "tables": [{"name": n, "label": TABLES[n].label, "group": TABLES[n].group, "desc": TABLES[n].desc, "uses": list(TABLES[n].uses), "rows": rows, "columns": found[n]} for n, rows in zip(here, counted, strict=True)]}

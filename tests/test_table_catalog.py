@@ -106,8 +106,8 @@ def db(client):
             got = await S.registered(conn, "own")
             objects = await T._rows(conn, "SELECT object_name FROM user_objects WHERE object_type IN ('VIEW', 'PROPERTY GRAPH', 'FUNCTION', 'PROCEDURE', 'PACKAGE', 'TRIGGER') "
                                           "UNION SELECT index_name FROM user_indexes WHERE SUBSTR(table_name, 4, 1) = '_' AND index_name NOT LIKE 'SYS\\_%' ESCAPE '\\'")
-            mine = sorted(n for (n,) in objects if not re.search(r"[$#]", n) and not n.startswith(("EVAL_SH_", "PYTEST_")))
-            return tables, got, await S.terms(conn, "own", "통보 기한은?") if got else [], mine
+            mine = sorted(n for (n,) in objects if not re.search(r"[$#]", n) and not n.startswith(("OCI_SH_", "EVAL_SH_", "PYTEST_")))
+            return tables, got, await S.terms(conn, "own", "통보 기한은?") if got else [], mine, (await D.model(conn, "own"))["total"]
         finally:
             await conn.close()
     return asyncio.run(read())
@@ -120,18 +120,22 @@ class TestDatabase:
         assert [n for n in db[0] if G.find(n) is None] == []
 
     def test_every_other_object_starts_with_a_code(self, db):
-        """뷰, 그래프, 함수, 이름 붙은 인덱스. Oracle 이 만든 것(`$`, `#`)과 SH 측정용(EVAL_SH_)은 뺀다."""
+        """뷰, 그래프, 함수, 이름 붙은 인덱스. Oracle 이 만든 것(`$`, `#`)과 SH 를 보는 프로필에 딸린 것(OCI_SH_, EVAL_SH_)은 뺀다."""
         assert [n for n in db[3] if n[:4] not in {f"{c}_" for c in G.CODES}] == []
 
     def test_the_old_tables_are_gone(self, db):
         """옛 코드의 서버가 다시 뜨면 빈 DOCUMENTS 를 만들 수 있다."""
         assert set(db[0]) & set(G.RENAMED) == set()
 
+    def test_the_screen_counts_only_our_tables(self, db):
+        """테이블 모델 화면의 「전체 n개」 — Oracle 이 만든 저장소(`DIA_…$SEMCACHE`)를 세지 않는다."""
+        assert db[4] == sum(n.startswith("DIA_") for n in G.TABLES)
+
     def test_the_comments_say_the_use(self, db):
         assert {n for n, e in G.TABLES.items() if e.comment and n in db[0] and db[0][n] != e.desc} == set()
 
     def test_the_profile_is_registered(self, db):
-        _, got, terms, _ = db
+        _, got, terms, *_ = db
         if got is None:
             pytest.skip("DIA_OWN_PROFILE 이 등록되어 있지 않다 — scripts/di_select_ai.py own --setup")
         assert tuple(got["tables"]) == S.TABLES and got["source"] == S.source_name("own") and got["instructions"].startswith(S.INSTRUCTIONS) and got["annotations"] >= 60
