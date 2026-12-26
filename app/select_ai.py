@@ -196,7 +196,7 @@ async def run_select_ai(pool, prompt: str, action: str, profile_name: str, conve
 async def list_profiles(pool, include_eval: bool = False) -> list:
     """이 스키마의 AI 프로필 — NL2SQL 셀렉트·기본 프로필 해석·헬스 건수.
 
-    2026-11-28: DBA_CLOUD_AI_PROFILES 를 owner 없이 읽어 같은 DB 의 다른 스키마(PAF 실습 SAILAB_*) 프로필까지 셀렉트에 떴다 —
+    2026-11-28: DBA_CLOUD_AI_PROFILES 를 owner 없이 읽어 같은 DB 의 다른 스키마(SAILAB_*) 프로필까지 셀렉트에 떴다 —
     고르면 그 프로필이 이 스키마에 없어 실패한다. 앱 스키마가 프로필의 주인이므로 USER_ 뷰만 본다.
     앱 chat 전용 프로필(settings.OCI_CHAT_PROFILE — object_list 없음, RAG·AWR 용)은 NL2SQL 에 쓰면 안 되니 뺀다.
     ③ 질문 탭 전용 프로필(ENV_*, app/envask.py)도 뺀다 — 실제 OCI 환경 표를 읽는데 NL2SQL 탭은 결과를 가리지 않는다(2026-11-30).

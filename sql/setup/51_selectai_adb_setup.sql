@@ -115,7 +115,7 @@ END;
 -- =============================================================================
 -- 전제(OCI 쪽, 한 번): ADB 를 담는 동적 그룹 + 정책
 --   "allow dynamic-group <그룹> to use generative-ai-family in compartment <GenAI 구획>"
---   이 테넌시는 PAF 실습의 동적 그룹 paf-adb-dg · 정책 paf-lab-policy(ksh_ai_comp)가 그 역할을 한다 (2026-11-28 확인).
+--   이 테넌시는 이미 있는 동적 그룹 · 정책(구획 ksh_ai_comp — 이름은 인프라 저장소)이 그 역할을 한다 (2026-11-28 확인).
 -- DB 쪽: ADMIN 이 리소스 주체를 켜고 앱 스키마에 나눠 준다. 2026-11-28 DEMO26AI 는 아래 한 줄로 바로 됐다:
 --   EXEC DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => 'DEMO26AI');
 

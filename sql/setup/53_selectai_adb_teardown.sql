@@ -7,7 +7,7 @@
 --
 -- ▣ 위험도 순서 (위가 안전)
 --   §1 AI 프로필 삭제        — 되돌리기 쉽다 (51번 §4 재실행)
---   §2 리소스 주체 회수      — 기본 주석. ADMIN 소유라 다른 스키마(PAF 실습 등)는 그대로다
+--   §2 리소스 주체 회수      — 기본 주석. ADMIN 소유라 다른 스키마는 그대로다
 --   §3 Annotation 제거       — 되돌리기 쉽다 (51번 §5 재실행)
 --   §4 네트워크 ACL          — OCI GenAI 는 ACL 을 안 만들었으니 회수할 것이 없다(옛 Gemini ACE 정리는 주석)
 --   §5 ADMIN 복제 테이블 삭제 — ⚠ 기본으로 주석 처리했다. 아래 경고를 읽고 직접 해제할 것
@@ -57,7 +57,7 @@ SELECT profile_name FROM user_cloud_ai_profiles ORDER BY profile_name;
 
 -- =============================================================================
 -- §2. 리소스 주체 회수 — 기본 비활성 (ADMIN 으로, 이 스키마에 준 것만 거둔다)
---     OCI$RESOURCE_PRINCIPAL 자체는 ADMIN 소유이고 다른 스키마(PAF 실습 SAILAB 등)도 쓴다 — 지우지 않는다.
+--     OCI$RESOURCE_PRINCIPAL 자체는 ADMIN 소유이고 다른 스키마(SAILAB 등)도 쓴다 — 지우지 않는다.
 -- =============================================================================
 -- EXEC DBMS_CLOUD_ADMIN.DISABLE_RESOURCE_PRINCIPAL(username => '<앱 스키마>');
 

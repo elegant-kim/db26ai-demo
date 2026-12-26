@@ -655,7 +655,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 
 ## 4-38. LLM 을 Gemini → OCI Generative AI 로 전부 대체 (2026-11-28, Opus 5.5) — 사용자 요청
 
-**길**: 같은 DB 의 PAF 실습 스키마 SAILAB 이 이미 `provider: oci` + `OCI$RESOURCE_PRINCIPAL` + `ap-osaka-1` 프로필을 쓰고 있었다(OCI 쪽 동적 그룹 paf-adb-dg · 정책 paf-lab-policy, 구획 ksh_ai_comp). 앱 스키마에 필요한 건 ADMIN 의 한 줄뿐 — `DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => 'DEMO26AI')`(사용자 승인, Chrome 의 Database actions 에서 실행). 키·ACL 없음.
+**길**: 같은 DB 의 다른 스키마 SAILAB 이 이미 `provider: oci` + `OCI$RESOURCE_PRINCIPAL` + `ap-osaka-1` 프로필을 쓰고 있었다(OCI 쪽 동적 그룹 · 정책은 이미 있던 것, 구획 ksh_ai_comp). 앱 스키마에 필요한 건 ADMIN 의 한 줄뿐 — `DBMS_CLOUD_ADMIN.ENABLE_RESOURCE_PRINCIPAL(username => 'DEMO26AI')`(사용자 승인, Chrome 의 Database actions 에서 실행). 키·ACL 없음.
 **모델 선택(실측, 오사카 온디맨드)**: 한국어 NL2SQL 5문항 생성 SQL 실행 성공/평균 — Llama 3.3 70B 5/5 2.7초 · gpt-oss-120b 5/5 4.2초 · Cohere Command A 4/5 4.7초 · (Gemini 2.5 Flash on OCI 5/5 2.0초 — Google 처리라 제외). 앱 chat: gpt-oss-120b(max_tokens 16000 OK, 34k자 프롬프트 JSON 3.2초) · Llama 4000 OK · Command A 8000 은 HTTP 400.
 **DB**: 프로필 `OCI_SH_PROFILE`(Llama, NL2SQL 기본) · `OCI_SH_GPTOSS` · `OCI_SH_COHERE`(프로필 비교용) · `RETAIL_DEMO_PROFILE`(OCI 로 재생성) · `OCI_CHAT_PROFILE`(앱 chat). 기존 Gemini 프로필의 object_list·comments·annotations·constraints·conversation 을 그대로 옮겼다. 피드백 임베딩 cohere.embed-v4.0 — FEEDBACK 이 `OCI_SH_PROFILE_FEEDBACK_VECINDEX` 를 새로 만듦(4.2초). Agent 는 OCI 프로필 그대로 RUN_TEAM 11초 — Gemini 시절의 네이티브 복제(GEMINI_SH_NATIVE)가 필요 없어졌다.
 **코드**
@@ -781,7 +781,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - [그래프] 연결: 모니터링 → `/graph?sub=explore&source=…&focus=<노드 id>`. 그래프 탐색이 **주소를 감시** 해 출처 바꾸기 → 시작 화면 → 펼치기를 한 흐름으로 처리하고 주소에서 지운다. 넘어온 출처는 기억하지 않는다(④ 의 기본 샘플 유지). 첫 구현은 `onMounted` 에서 처리해 **두 번째부터 안 됐다** — 페이지가 KeepAlive 라 마운트가 한 번뿐(개발노하우 3.4)
 - 옛 링크 `/graph?sub=status|history` → 라우터 `beforeEach` 가 `/productivity?sub=oci&part=…` 로. 기능 지도의 ④ 항목 2개를 ⑤ 로 옮기고 모니터링 네 나눔을 넣었다(단위 테스트가 링크를 검사)
 - 서버: `GET /api/env/recent-queries?scope=all` 하나만 추가. DB·데이터·나머지 API 는 그대로
-- 확인(로컬): 옛 링크 이동 · 실제 환경 기본 · 프로젝트 행 → 리소스(paf 7/86) · [그래프] 두 번 연속(캐시된 페이지) · 변경 이력(실제 0건 문구 / 샘플 6) · 질문 예시가 각 화면에 한 방식씩 · ④ 기본값 샘플 유지
+- 확인(로컬): 옛 링크 이동 · 실제 환경 기본 · 프로젝트 행 → 리소스(한 프로젝트 7/86) · [그래프] 두 번 연속(캐시된 페이지) · 변경 이력(실제 0건 문구 / 샘플 6) · 질문 예시가 각 화면에 한 방식씩 · ④ 기본값 샘플 유지
 - 사용자 결정(남은 것 없음): **운영 가림은 지금처럼 `ENV_MASK=lock`(항상 가림)** — 2026-11-30. **생산성 머리글 제목 「개발생산성 향상」 은 그대로, 고객 시연 때 모니터링을 숨기는 설정은 만들지 않는다** — 2026-12-01. 셋 다 다시 제안하지 않는다
 
 ## 4-45. ⑥ 「AWR 분석」 → 「DB성능관리」 0단계 — 이름 · 경로 · 서브탭 7개 뼈대 (2026-12-03, Fable 5.2) — 사용자 요청
@@ -1930,7 +1930,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 1. **Property Graph 의 정확도 측정 제거**(불필요) — `app/pgx_eval.py` · 화면 · 스토어 · 테스트 삭제, `/api/pgx/eval/*` 없음. `pgxask.generate()` 분리는 남겼다(질문이 쓴다). 옛 주소 `&eval=1` 은 「질문」 을 연다.
 2. **Vector Search 의 정확도 측정은 단추만 비활성**(「준비 중」) — 실제 문서와 정답 세트(쪽 · 기대 표현)가 준비되면 다시 연다는 것이 사용자의 결정이다. 코드와 API 셋은 남아 있고 `/vector?sub=eval` 은 「환경」 으로 간다. 다시 여는 법은 `Vector.vue` 의 주석.
 3. **NL2SQL 정확도 측정** — 프로필 셋이 모델만 달라 모델 비교로만 읽힌다는 지적. 측정용 프로필 여섯 `EVAL_SH_{GPT,LLAMA}_{BASE,ANNO,FEW}`(`scripts/seed_eval_profiles.py`)을 만들고, 화면이 프로필마다 모델 · Annotation · Few-shot 건수를 보인다. 표본 13문항, Few-shot 예시 8건(측정 세트와 다른 질문). 한 번 잰 값(39): gpt-oss-120b 24 · 36 · 36 / Llama 3.3 24 · 32 · 31. 여섯 프로필이 모두 틀린 문항 하나(「프로모션이 적용된」 — `NO PROMOTION` 을 빼야 한다, 그 값은 Annotation 에 없다).
-4. **NL2SQL 을 받쳐 주는 기능 조사**(`scratchpad` 의 research_r8 — 저장소 밖): PAF = Private Agent Factory(DB 밖 컨테이너 앱, 저장소가 26ai — 이 DB 에 `PAFREPO` 스키마가 있다, 버전 · 가동 여부 미확인) · TAS = Trusted Answer Search(질문을 미리 만든 대상에 맞춰 주는 검색 — SQL 을 새로 만들지 않는다, APEX + ORDS 에 설치, 이 DB 에 미설치) · Select AI 의 Semantic Context(`DBMS_AI_SEM`)가 이 DB 에 있다. 앱에 넣을 것은 제안만 했다.
+4. **NL2SQL 을 받쳐 주는 기능 조사**(`scratchpad` 의 research_r8 — 저장소 밖): TAS = Trusted Answer Search(질문을 미리 만든 대상에 맞춰 주는 검색 — SQL 을 새로 만들지 않는다, APEX + ORDS 에 설치, 이 DB 에 미설치) · Select AI 의 Semantic Context(`DBMS_AI_SEM`)가 이 DB 에 있다. 앱에 넣을 것은 제안만 했다.
 
 **찾은 것 — 사용자에게 물었다**(앞의 둘은 4-92 에서 고쳤고, 셋째는 `76874f6` 배포로 풀렸다)
 - `FEEDBACK` 의 `positive` 는 넘긴 SQL 을 저장하지 않는다(개발노하우 3.4). 앱의 Few-shot 일괄 등록과 정확도 시나리오 ③ 이 그 방식이다.
@@ -1951,7 +1951,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 2. **기본 모델** — NL2SQL 의 기본 프로필 = `OCI_SH_GPTOSS`(화면 `PREFER` · 서버 `DEFAULT_PROFILE_PREFER`), 프로필 생성 도우미의 기본 모델도. **AI Agent 샘플 팀의 기본은 `OCI_SH_PROFILE` 그대로** — 전용 팀으로 재니 gpt-oss 는 11~25초(Llama 8초대)이고 답에 실행하지 않은 SQL(없는 컬럼)을 붙였다. 사용자에게 물었다.
 3. **SH 설명 정정**(공용 DB) — `PRODUCTS` · `SALES` 의 테이블 COMMENT 를 SH 원래 글로, 값을 적은 Annotation 14개를 실제 값과 대조해 6개를 고치고 다시 적용(59건). 정본 `web/src/lib/annotations.ts`, `sql/setup/51` §5 는 손으로 같이.
 4. **측정용 프로필 열하나** — `SEM`(Semantic Context — `DBMS_AI_SEM` 의 custom source + 용어집 함수) 둘과 속성 하나만 다른 셋(`CASE` · `NOCONS` · `AUTO`)을 더했다. 한 번씩 잰 값(39점): gpt-oss BASE 28 · ANNO 33 · FEW 36 · SEM 37 · CASE 36 · NOCONS 35 · AUTO 32 / Llama 26 · 33 · 35 · 38. **재료가 같은 BASE 가 앞 측정에서는 24 · 24 였다 — 몇 점 차이는 흔들림이다**(개발노하우 3.4). 말할 수 있는 것: Annotation 끔 대 켬, 그리고 여섯 프로필이 모두 틀리던 프로모션 문항이 용어 정의를 준 프로필에서만 풀렸다. 용어집은 문항을 아는 상태에서 썼다. 채점이 애매한 문항 둘(고객 0명 국가 포함 · 분기 `2001-1` 표기)은 고치지 않았다.
-5. **TAS · PAF**(조사만 — 설치 · 다운로드 없음, 계획서는 저장소 밖): TAS 는 버전 조건이 맞지만(APEX 26.1.6 · ORDS 26.3.2) 설치 절차의 정본이 내려받는 zip 의 README 라 ADMIN 이 줄 권한을 확정하지 못했다 — 사용자가 내려받아(Oracle 계정 · 라이선스 동의) README 를 넘겨 주면 이어 간다. 한글 질문이 안 된다는 글(이전 판, 출처 약함)이 있다. PAF 의 API 는 Deep NL2SQL 을 지원 목록에 두지 않았고(화면에서 손으로), 저장소 스키마의 기록으로는 12-07 무렵부터 멈춰 있다.
+5. **TAS**(조사만 — 설치 · 다운로드 없음, 계획서는 저장소 밖): TAS 는 버전 조건이 맞지만(APEX 26.1.6 · ORDS 26.3.2) 설치 절차의 정본이 내려받는 zip 의 README 라 ADMIN 이 줄 권한을 확정하지 못했다 — 사용자가 내려받아(Oracle 계정 · 라이선스 동의) README 를 넘겨 주면 이어 간다. 한글 질문이 안 된다는 글(이전 판, 출처 약함)이 있다.
 
 **확인**: 화면(기본 프로필 · 측정용 묶음의 모델별 줄과 다른 속성 표시 · Annotation 59)을 8251 에서 봤다. 전체 pytest 는 첫 실행에서 4건 실패(`ORA-04036` — DB 의 PGA 한도에 걸려 잠깐 연결 안 됨), 그 4건만 다시 · 전체를 다시 돌려 1,844 통과 · 55 건너뜀.
 
@@ -1978,7 +1978,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - 모델을 접속마다 올리니 풀 접속이 아니라 전용 접속 하나로 부른다(PGA 한도 3GB).
 - 시험하지 않은 위험: `tas_ctx_pkg.set_identity` 를 `EXECUTE ANY PROCEDURE` 계정이 부르면 TAS 사용자를 사칭할 수 있어 보인다. 표본 검색 공간 `demo brokerage` 는 PUBLIC 이다.
 
-**PAF 비교(5번)는 시작하지 못했다** — PAF 가 12-07 무렵부터 멈춰 있고(저장소 스키마의 기록으로 본 추정) 그 API 는 Deep NL2SQL 을 지원 목록에 두지 않았다.
+**DB 밖의 에이전트 제품과의 비교(제안 5번)는 하지 않는다** — 사용자 결정(2026-12-26). 그 제품은 이 앱의 화면 · 문서 · 코드에 적지 않는다.
 
 **사용자의 답을 기다리는 것**: 4-92 이후 코드의 운영 배포(운영은 `76874f6`) · AI Agent 기본 모델(Llama 로 보류 중). 그 뒤 차례는 그대로 — 「하지 않은 것」 논의 → 라이브 데모 「처리방식 비교」 검토.
 
@@ -2014,7 +2014,7 @@ GROQ_SH_PROFILE 은 2026-09-05 부터 ORA-20404 로 한 번도 동작하지 않�
 - 확인하지 못한 것: 「준비 안 됨」 화면, DB 미연결 503, 전용 접속의 재접속, 종료 때 닫기(코드와 단위 테스트까지만). Select AI 의 생성이 30초를 넘긴 적이 두 번 있다 — 시연에서는 TAS 열이 먼저 보인다.
 - **운영 배포함**(2026-12-26 낮, 사용자 승인 — 운영 VM `039842f`): 종료 코드 0 · health OK 10초 · 재시작 0 · Traceback 0. 운영에서 본 것: 시연 전 점검 `nl2sql.tas` ok(실패 0), meta 대상 13, 「2001년 분기별 매출액을 알려줘」 → TAS 4건(연도 2001, 검색 1.2초 — 접속의 첫 호출) = Select AI 4건(생성 4.5초), 리턴 결과 일치. 운영 화면은 로그인 뒤라 열어 보지 않았다.
 
-**남은 것**: PAF 비교(시작 못 함 — 4-93) · AI Agent 기본 모델(Llama 로 보류 중, 사용자 답 없음). 그 뒤 차례는 그대로 — 「하지 않은 것」(4-90 끝의 목록) 논의 → 라이브 데모의 (자연어)질의 검토(옛 「처리방식 비교」 — 12-25 밤부터 다른 세션이 다시 만들고 있다).
+**남은 것**: AI Agent 기본 모델(Llama 로 보류 중, 사용자 답 없음). 그 뒤 차례는 그대로 — 「하지 않은 것」(4-90 끝의 목록) 논의 → 라이브 데모의 (자연어)질의 검토(옛 「처리방식 비교」 — 12-25 밤부터 다른 세션이 다시 만들고 있다).
 
 ## 5. 절대 지켜야 할 규칙 (발췌 — 정본은 `docs/개발노하우.md`)
 
