@@ -244,6 +244,23 @@ class TestAsk:
         assert K.settle("업무위탁 가이드라인의 적용 범위가 바뀌었나?", "fix", ["R901", "R903"], names) == ("fix", ["d:O3"])      # 이름을 든 규정의 것만
         assert K.settle("업무위탁 가이드라인처럼 위험관리 조직도 바뀌었나?", "fix", ["R901"], names) == ("fix", ["d:A3"])          # 그 규정의 것을 고르지 않았으면 그대로
 
+    def test_a_moved_provision_is_asked_about_by_its_old_number(self):
+        """「제11조에 따른 이행점검」 이라고 적어 둔 인용을 묻는다 — 그 조항은 이제 제12조이고, 제11조는 새로 생긴 다른 조항이다."""
+        row = lambda types, old, new: {**card("XS_a30").rows[0], "types": types, "old_label": old, "new_label": new}      # noqa: E731
+        moved = dataclasses.replace(card("XS_a30"), node="d:X_a11", label="제12조", rows=[row(["Renumbered"], "제11조", "제12조")])
+        added = dataclasses.replace(card("XS_a30"), node="d:X_a11v2", label="제11조", rows=[row(["Added"], "", "제11조")])
+        other = dataclasses.replace(card("XS_a30"), node="d:X_a30", label="제30조", rows=[row(["Renumbered"], "제30조제4호", "제30조제5호")])
+        names = {"R901": moved, "R902": added, "R903": other}
+        assert K.settle("내규에 「제11조에 따른 이행점검」 이라고 적은 것은 고쳐야 하나?", "number", ["R902"], names) == ("number", ["d:X_a11"])
+        assert K.settle("제11조가 새로 생겼다는데 어디를 고치나?", "fix", ["R902"], names) == ("fix", ["d:X_a11v2"])
+        assert K.settle("번호가 밀려 잘못 인용한 곳은?", "number", ["ALL"], names) == ("number", ["d:X_a11", "d:X_a30"])
+        assert K.settle("언론 정보제공 쪽에서 번호가 밀린 것은?", "number", ["R903"], names) == ("number", ["d:X_a30"])      # 업무를 말했으면 그 조항만
+
+    def test_words_that_only_look_like_the_kind(self):
+        """「이해상충」 은 내규끼리 상충한다는 말이 아니고, 「우리한테 있어」 는 내규에 있느냐는 말이다."""
+        assert self._settle("고객 비용으로 이득을 보는 것은 이해상충 판단에 어떻게 반영하나?", "conflict", ["R3"]) == ("fix", ["XB_a2-10"])
+        assert self._settle("평가팀이 자료를 달라고 하면 줘야 한다는 것, 우리한테 있어?", "gap", ["R2"]) == ("gap", ["XB_a2-8b2"])
+
     def test_the_numbers_given_to_the_model_are_not_article_numbers(self):
         """2026-12-26: 개정 조항이 28개가 되자 LLM 이 제75조를 「R75」 라고, 제9조를 「R9」(다른 조항의 번호)라고 답했다."""
         asked, cards = [], [card(n) for n in self.NAMES.values()]

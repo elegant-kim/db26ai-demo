@@ -1329,9 +1329,12 @@ class Reader:
                 if was:
                     ask(f"{vd.rev_key} 바뀐 용어", was, part)
 
+        # 정의가 번호나 문서 이름으로 가리켜 규칙이 이미 이은 것 — 두 번 적지 않는다
+        known = {(*k, d.unit, d.label, code, label) for k, e in self.got.items() for d in e.defs for code, label in d.adopts}
+
         def take(votes: list) -> None:
             for v in votes:
-                self.out.terms += [TermLink(*mine, *upper, w.info["why"], w.share) for (mine, upper), w in (v or {}).items()]
+                self.out.terms += [TermLink(*mine, *upper, w.info["why"], w.share) for (mine, upper), w in (v or {}).items() if (*mine, upper[0], upper[3]) not in known]
 
         return _Job(qs, take)
 

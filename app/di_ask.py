@@ -14,13 +14,13 @@ import re
 import time
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app import di_impact as E
 from app import di_onto as O
 from app import di_prompts as P
 from app.di_book import Book, Req
-from app.di_compare import CHECK, FIX, Answer, Card, named, numbered, written
+from app.di_compare import ARTICLE, CHECK, FIX, Answer, Card, named, numbered, written
 from app.di_llm import Ask, salvage
 from app.redact import redact
 
@@ -32,8 +32,8 @@ _FIRST = 901                           # 개정 조항에 붙이는 번호의 �
 VOTES = 3                              # 개정 조항은 여러 번 물어 과반을 쓴다 — 같은 질문이 돌릴 때마다 다른 조항으로 가지 않게
 # 질문의 종류마다 있어야 하는 말 — LLM 이 고른 종류를 그대로 믿지 않는다. 업무의 승인(「준법감시인 승인만으로 하던 광고」)을 물어도 order 로, 「어디를 고치나」 를 gap 으로 답한다
 _CUES = {"order": re.compile(r"이사회|대표이사|부서장|승인권자|결재|순서|차례|먼저|부터"),      # 「전결」 은 업무의 승인에도 쓰여 뺐다
-         "conflict": re.compile(r"다르|다른|달라|차이|충돌|상충|모순|어긋|불일치|일치|맞지|안\s*맞|끼리|느슨"),
-         "gap": re.compile(r"빠[져졌진뜨]|없[는나다던고]|없으|없지|반영|커버|다루|들어|포함[되돼된됐하시]|이미|넣|누락|갭|gap|충족|(?:내규|규정|지침|매뉴얼|서식|기준|절차|양식)\S{0,2}\s*있", re.I)}
+         "conflict": re.compile(r"다르|다른|달라|차이|충돌|(?<!이해)상충|모순|어긋|불일치|일치|맞지|안\s*맞|끼리|느슨"),
+         "gap": re.compile(r"빠[져졌진뜨]|없[는나다던고]|없으|없지|반영|커버|다루|들어|포함[되돼된됐하시]|이미|넣|누락|갭|gap|충족|(?:내규|규정|지침|매뉴얼|서식|기준|절차|양식|우리)\S{0,2}\s*있", re.I)}
 _WHO = re.compile(r"누가|누구")          # 업무의 승인을 묻는 말이기도 하다 — 개정 조항이 함께 잡혔을 때만 order 로 본다
 _RULE_WORDS = ("기준", "규정", "지침", "세칙", "매뉴얼", "서식", "절차")      # 내규 이름의 끝말
 
@@ -171,8 +171,9 @@ def settle(question: str, kind: str, articles: Iterable[str], names: Mapping[str
         kind = "fix"
     if kind == "number":
         moved = inside([c.node for c in cards if _has(c, "Renumbered")])
+        by_number = list(dict.fromkeys([*by_number, *_formerly(question, cards, titles)]))
         if not by_number:
-            return kind, moved or got or whole
+            return kind, (moved if every else [n for n in moved if n in got] or moved) or got or whole      # 「언론 정보제공 쪽에서」 처럼 업무를 말했으면 그 조항만
         if hit := [n for n in by_number if n in moved]:
             return kind, hit
         kind = "fix"                                               # 번호를 적었을 뿐, 번호가 바뀐 조항이 아니다
@@ -182,6 +183,12 @@ def settle(question: str, kind: str, articles: Iterable[str], names: Mapping[str
     if kind not in KINDS or (kind == "gap" and not (set(got) & set(fresh) and _CUES["gap"].search(_tidy(question)))):
         kind = "fix"                                               # 있는지를 묻지 않았거나, 값만 바뀐 개정이라 미반영 의무가 없다
     return (kind, got) if got else ("none", [])
+
+
+def _formerly(question: str, cards: Iterable[Card], titles: Sequence[str]) -> list[str]:
+    """질문이 **개정 전 번호로** 적은 개정 조항 — 「제11조에 따른 이행점검이라고 적어 둔 인용」 의 제11조가 이제 제12조다. 번호가 바뀌었느냐는 질문은 대개 옛 번호로 묻는다."""
+    before = [replace(c, label=m[0]) for c in cards for r in c.rows if "Renumbered" in r["types"] and (m := ARTICLE.search(r["old_label"] or ""))]
+    return pointed(question, before, titles)
 
 
 def _has(card: Card, change: str) -> bool:
