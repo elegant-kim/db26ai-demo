@@ -102,15 +102,15 @@ BEGIN
   -- 이번 개정: 바뀐 외부 조항(조)마다 하나
   FOR g IN (
     WITH ch AS (SELECT h.*, v.effective AS eff, NVL(h.new_clause_id, h.old_clause_id) AS cid FROM dia_change h JOIN dia_revision v ON v.revision_id = h.revision_id WHERE v.space_key = v_key)
-    SELECT top.clause_id, NVL(d.short_title, d.title) AS doc, top.num_label, top.title, MIN(ch.eff) AS eff,
+    SELECT NVL(d.short_title, d.title) AS doc, top.num_label, MAX(top.title) AS title, MIN(ch.eff) AS eff,
            LISTAGG(CASE ch.change_type WHEN 'Added' THEN '[신설] ' || c.marker || ' ' || DBMS_LOB.SUBSTR(c.body, 260, 1)
                         WHEN 'Renumbered' THEN '[번호 변경] ' || ch.old_label || ' → ' || ch.new_label
                         WHEN 'Repealed' THEN '[삭제] ' || o.marker || ' ' || DBMS_LOB.SUBSTR(o.body, 160, 1)
-                        ELSE '[개정] ' || c.marker || ' ' || ch.note || ' ' || DBMS_LOB.SUBSTR(c.body, 260, 1) END, ' / ' ON OVERFLOW TRUNCATE) WITHIN GROUP (ORDER BY c.seq) AS txt
+                        ELSE '[개정] ' || c.marker || ' ' || CASE WHEN NOT REGEXP_LIKE(ch.note, '^(성격을 규칙으로|뜻이 같은|가리키는)') THEN ch.note || ' ' END || DBMS_LOB.SUBSTR(c.body, 260, 1) END, ' / ' ON OVERFLOW TRUNCATE) WITHIN GROUP (ORDER BY c.seq) AS txt
     FROM ch JOIN dia_clause c ON c.clause_id = ch.cid LEFT JOIN dia_clause o ON o.clause_id = ch.old_clause_id JOIN dia_doc d ON d.doc_id = c.doc_id
     JOIN dia_clause top ON top.clause_id = (SELECT MAX(x.clause_id) FROM dia_clause x WHERE x.parent_id IS NULL AND x.kind <> 'Addendum' START WITH x.clause_id = ch.cid CONNECT BY x.clause_id = PRIOR x.parent_id)
-    GROUP BY top.clause_id, NVL(d.short_title, d.title), top.num_label, top.title ORDER BY 2, 3) LOOP
-    put({_lit(CHANGES)} || g.doc || ' ' || g.num_label || CASE WHEN g.title IS NOT NULL THEN '(' || g.title || ')' END, '시행 ' || g.eff || '. ' || g.txt);
+    GROUP BY NVL(d.short_title, d.title), top.num_label ORDER BY 1, MIN(top.seq)) LOOP
+    put({_lit(CHANGES)} || g.doc || ' ' || g.num_label || CASE WHEN g.title IS NOT NULL THEN '(' || g.title || ')' END, CASE WHEN g.eff IS NOT NULL THEN '시행 ' || g.eff || '. ' END || g.txt);
   END LOOP;
   RETURN a.to_clob;
 END;"""

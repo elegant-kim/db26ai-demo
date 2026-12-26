@@ -941,9 +941,9 @@ class _Events:
             if exc:
                 found["ExceptionRemoved"] = exc
             also += [f"단서가 새로 붙음: 「{_cut(s.text)}」" for s in fresh if s.proviso or modality(s.text) == "exempt"]
-            scopes = [{x.key for x in s.mentions.get(u.addr, []) if x.kind == "scope"} for s, u in ((self.old, o), (self.new, n))]
-            if scopes[0] != scopes[1]:
-                found["ScopeChanged"] = f"적용 범위: {', '.join(sorted(scopes[0])) or '없음'} → {', '.join(sorted(scopes[1])) or '없음'}"
+            scopes = [{x.key: x.text for x in s.mentions.get(u.addr, []) if x.kind == "scope"} for s, u in ((self.old, o), (self.new, n))]
+            if set(scopes[0]) != set(scopes[1]):                    # 견주는 것은 열쇠로, 적는 것은 글에 나온 말로
+                found["ScopeChanged"] = "적용 범위: " + " → ".join(", ".join(t for _, t in sorted(x.items())) or "없음" for x in scopes)
             elif any(_SCOPE_TITLE.search(u.title) for u in (n, *n.ancestors())):
                 found["ScopeChanged"] = "적용 범위를 정한 조의 글이 바뀜"
             roles = [{x.key for x in s.mentions.get(u.addr, []) if x.kind == "role" and x.subject} for s, u in ((self.old, o), (self.new, n))]
