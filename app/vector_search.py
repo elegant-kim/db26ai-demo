@@ -1693,17 +1693,17 @@ async def load_onnx_model(pool, model_name: str, onnx_data: bytes, metadata: dic
                     DECLARE
                         v_cnt NUMBER;
                     BEGIN
-                        SELECT COUNT(*) INTO v_cnt FROM user_tables WHERE table_name = 'ONNX_TEMP';
+                        SELECT COUNT(*) INTO v_cnt FROM user_tables WHERE table_name = 'VEC_ONNX_FILE';
                         IF v_cnt = 0 THEN
-                            EXECUTE IMMEDIATE 'CREATE TABLE onnx_temp (name VARCHAR2(200), data BLOB)';
+                            EXECUTE IMMEDIATE 'CREATE TABLE vec_onnx_file (name VARCHAR2(200), data BLOB)';
                         END IF;
                     END;
                 """)
 
                 # 기존 데이터 삭제 후 삽입
-                await cursor.execute("DELETE FROM onnx_temp WHERE name = :n", {"n": model_name})
+                await cursor.execute("DELETE FROM vec_onnx_file WHERE name = :n", {"n": model_name})
                 await cursor.execute(
-                    "INSERT INTO onnx_temp (name, data) VALUES (:n, :d)",
+                    "INSERT INTO vec_onnx_file (name, data) VALUES (:n, :d)",
                     {"n": model_name, "d": temp_blob},
                 )
                 await conn.commit()
@@ -1713,9 +1713,9 @@ async def load_onnx_model(pool, model_name: str, onnx_data: bytes, metadata: dic
                     DECLARE
                         v_blob BLOB;
                     BEGIN
-                        SELECT data INTO v_blob FROM onnx_temp WHERE name = :model_name;
+                        SELECT data INTO v_blob FROM vec_onnx_file WHERE name = :model_name;
                         DBMS_VECTOR.LOAD_ONNX_MODEL(:model_name, v_blob, JSON('{metadata_json}'));
-                        DELETE FROM onnx_temp WHERE name = :model_name;
+                        DELETE FROM vec_onnx_file WHERE name = :model_name;
                         COMMIT;
                     END;
                 """

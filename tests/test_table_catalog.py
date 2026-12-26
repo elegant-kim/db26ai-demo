@@ -16,16 +16,44 @@ from app import di_store as T
 from app import di_tables as D
 from app import table_catalog as G
 from app.database import connect_standalone
+from scripts import gen_table_doc as D11
 
-DOC = (Path(__file__).resolve().parent.parent / "docs" / "guides" / "11_테이블_설계서.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parent.parent
+DOC = D11.DOC.read_text(encoding="utf-8")
+PAST = re.compile(r"sql/setup/(41|42)\.|sql/setup/selectAI_|sql/test/")            # 옛 환경에서 한 번 돌린 것
+
+
+def _sources(*folders: str) -> list[Path]:
+    return [p for f in folders for p in sorted((ROOT / f).rglob("*")) if p.suffix in {".py", ".sql", ".ts", ".vue", ".md", ".json"} and not PAST.search(str(p.relative_to(ROOT)))]
 
 
 class TestCatalog:
-    def test_the_manual_says_the_same(self):
-        assert [n for n, e in G.TABLES.items() if f"| `{n}` | {e.desc} |" not in DOC] == []
-        assert [p.shape for p in G.PATTERNS if f"`{p.shape}`" not in DOC] == []
-        listed = set(re.findall(r"^\| `([A-Z][A-Z0-9_$]+)` \|", DOC, re.M)) - {"NLQ_RETAIL_PROFILE", "DIA_OWN_PROFILE"}
-        assert listed <= set(G.TABLES)                                                    # 문서에만 있는 테이블이 없다
+    def test_the_manual_is_generated_from_here(self):
+        assert D11.render(DOC) == DOC, "scripts/gen_table_doc.py 로 표를 다시 만든다"
+
+    def test_every_name_follows_the_rule(self):
+        assert [p for n in G.TABLES if (p := G.problem(n))] == []
+        assert all(len(c) == 3 for c in G.CODES) and set(G.SH) <= set(G.TABLES)
+        used = {n[:3] for n in G.TABLES if n not in G.EXEMPT}
+        assert used == set(G.CODES)                                                       # 쓰지 않는 코드도, 적지 않은 코드도 없다
+
+    @pytest.mark.parametrize("name", ["DOCUMENTS", "DI_DOC", "DIA", "DIA_", "DIA_doc", "XYZ_DOC", "APP2_LOG", "MY_TABLE"])
+    def test_a_name_outside_the_rule_is_refused(self, name):
+        assert "꼴이 아닙니다" in G.problem(name)
+
+    def test_the_code_creates_only_registered_tables(self):
+        """CREATE TABLE 을 쓴 자리마다 — 새 테이블을 적지 않고 만들면 여기서 떨어진다."""
+        made = {(m.group(1).upper(), str(p.relative_to(ROOT))) for p in _sources("app", "scripts", "sql") for m in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?([A-Za-z][A-Za-z0-9_]+)\b(?! IS)", p.read_text(encoding="utf-8"))}
+        assert {x for x in made if G.find(x[0]) is None} == set()
+
+    def test_the_old_names_do_not_come_back(self):
+        """소문자 documents · di_scope · di_scenario 는 일반 낱말과 모듈 이름이기도 해서 대문자만 본다."""
+        old = "|".join(sorted(map(re.escape, G.RENAMED), key=len, reverse=True))
+        plain = "|".join(sorted((re.escape(n.lower()) for n in G.RENAMED if n not in ("DOCUMENTS", "DI_SCOPE", "DI_SCENARIO")), key=len, reverse=True))
+        rx = re.compile(rf"(?<![A-Za-z0-9_])(?:{old}|{plain})(?![A-Za-z0-9_])")
+        files = [*_sources("app", "scripts", "sql", "tests", "web/src", "docs/guides", "docs/design"), ROOT / "CLAUDE.md", ROOT / "docs" / "개발노하우.md", ROOT / "main.py"]
+        skip = {"table_catalog.py", "test_table_catalog.py", "11_테이블_설계서.md"}
+        assert {(str(p.relative_to(ROOT)), m.group(0)) for p in files if p.name not in skip for m in rx.finditer(p.read_text(encoding="utf-8"))} == set()
 
     @pytest.mark.parametrize("name, want", [("DEMO_RDF#RDF_LINK$", "RDF"), ("DM$P5MULTILINGUAL_E5_BASE", "ONNX"), ("DR$VEC_CHUNK_HVI$I", "하이브리드"), ("OCI_SH_PROFILE_FEEDBACK_VECINDEX$VECTAB", "Few-shot"),
                                             ("DIA_OWN_GLOSSARY$SEMCACHE", "Semantic"), ("VECTOR$VEC_CHUNK_HNSW$1_2_0$HNSW_CHECKPOINTS", "HNSW"), ("DIA_LINK", "조항 간 관계")])
@@ -76,7 +104,10 @@ def db(client):
         try:
             tables = dict(await T._rows(conn, "SELECT t.table_name, c.comments FROM user_tables t LEFT JOIN user_tab_comments c ON c.table_name = t.table_name"))
             got = await S.registered(conn, "own")
-            return tables, got, await S.terms(conn, "own", "통보 기한은?") if got else []
+            objects = await T._rows(conn, "SELECT object_name FROM user_objects WHERE object_type IN ('VIEW', 'PROPERTY GRAPH', 'FUNCTION', 'PROCEDURE', 'PACKAGE', 'TRIGGER') "
+                                          "UNION SELECT index_name FROM user_indexes WHERE SUBSTR(table_name, 4, 1) = '_' AND index_name NOT LIKE 'SYS\\_%' ESCAPE '\\'")
+            mine = sorted(n for (n,) in objects if not re.search(r"[$#]", n) and not n.startswith(("EVAL_SH_", "PYTEST_")))
+            return tables, got, await S.terms(conn, "own", "통보 기한은?") if got else [], mine
         finally:
             await conn.close()
     return asyncio.run(read())
@@ -88,11 +119,19 @@ class TestDatabase:
     def test_every_table_has_an_entry(self, db):
         assert [n for n in db[0] if G.find(n) is None] == []
 
+    def test_every_other_object_starts_with_a_code(self, db):
+        """뷰, 그래프, 함수, 이름 붙은 인덱스. Oracle 이 만든 것(`$`, `#`)과 SH 측정용(EVAL_SH_)은 뺀다."""
+        assert [n for n in db[3] if n[:4] not in {f"{c}_" for c in G.CODES}] == []
+
+    def test_the_old_tables_are_gone(self, db):
+        """옛 코드의 서버가 다시 뜨면 빈 DOCUMENTS 를 만들 수 있다."""
+        assert set(db[0]) & set(G.RENAMED) == set()
+
     def test_the_comments_say_the_use(self, db):
         assert {n for n, e in G.TABLES.items() if e.comment and n in db[0] and db[0][n] != e.desc} == set()
 
     def test_the_profile_is_registered(self, db):
-        _, got, terms = db
+        _, got, terms, _ = db
         if got is None:
             pytest.skip("DIA_OWN_PROFILE 이 등록되어 있지 않다 — scripts/di_select_ai.py own --setup")
         assert tuple(got["tables"]) == S.TABLES and got["source"] == S.source_name("own") and got["instructions"].startswith(S.INSTRUCTIONS) and got["annotations"] >= 60
