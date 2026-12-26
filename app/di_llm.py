@@ -1298,6 +1298,8 @@ class Reader:
                     x = self.doc(k)
                     at[f"{letter}{i}"] = (k, d)
                     lines.append(f"[{letter}{i}] 「{d.label}」 — {unit_label(x, x.by_addr[d.unit])}: {_cut(self.meaning(k, d), 260)}")
+                    if letter == "A":                                 # 「시행령 제○조제○호의 금융투자상품」 이 무엇인지는 그 글을 보아야 안다
+                        lines += self.pointed(k, x.by_addr[d.unit])
                 return "\n".join(lines), at
 
             upper, at_a = show("A", new)
@@ -1452,7 +1454,7 @@ class Reader:
                 near = [(-self.vec.sim(u, self.doc(f).by_addr[r.unit]), f, r.unit, r.start, r) for f in self.followers(k) for r in self.got[f].reqs
                         if REQ_GROUP.get(r.kind) == REQ_GROUP.get(q.kind) and self.doc(f).by_addr[r.unit].top.kind != "Addendum"]
                 rows += [(f, r, self.doc(f).by_addr[r.unit], [(k, q)]) for _, f, _, _, r in sorted(near, key=lambda r: r[:4])[:NEW_NEAR]]
-        return self.number_pairs("새 숫자", P.REQ, same_thing, "같은 일: ", rows, once=False, pointed=True)
+        return self.number_pairs("새 숫자", P.REQ, same_thing, "같은 일: ", rows, once=False, effort="medium", pointed=True)
 
     def defers(self) -> _Job:
         """값을 스스로 적지 않고 다른 조문에 맡긴 것 — 「…에서 정한 기간 이상」. 그런 말이 있는 조문만 묻는다."""
