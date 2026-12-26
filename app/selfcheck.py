@@ -34,6 +34,7 @@ from app import (
     rdf,
     select_ai,
     sqlsafe,
+    tas,
     vector_cards,
 )
 from app import vector_search as vs
@@ -181,6 +182,12 @@ def judge_calls(statuses: list[str]) -> Result:
     if failed / total >= FAIL_RATIO_WARN:
         return Result(WARN, value, f"실패 비율 {failed / total:.0%}")
     return Result(OK, value)
+
+
+def judge_tas(ready: bool, reason: str, targets: int) -> Result:
+    if ready:
+        return Result(OK, f"{tas.SPACE} · 대상 {targets}개")
+    return Result(WARN, "사용할 수 없음", f"{reason} — TAS 설치 · EXECUTE ON DBMS_TRUSTED_SEARCH · 검색 공간 권한 확인")
 
 
 def judge_docs(docs: int, chunks: int) -> Result:
@@ -467,6 +474,11 @@ async def _calls(pool) -> Result:
     return judge_calls([r[0] for r in rows])
 
 
+async def _tas(pool) -> Result:
+    state = await tas.status(pool)
+    return judge_tas(state["ready"], state["reason"], len(tas.TARGETS))
+
+
 async def _docs(pool) -> Result:
     [(docs, chunks)] = await _rows(pool, "SELECT (SELECT COUNT(*) FROM vec_doc), (SELECT COUNT(*) FROM vec_chunk) FROM dual")
     return judge_docs(docs, chunks)
@@ -729,6 +741,7 @@ CHECKS: tuple[Check, ...] = (
     Check("nl2sql.chat", "chat 프로필", _chat_profile, "/nl2sql?sub=env"),
     Check("nl2sql.tables", "이력 · 피드백 · 프리셋 테이블", _app_tables, "/nl2sql?sub=ask"),
     Check("nl2sql.calls", "최근 24시간 호출", _calls, "/nl2sql?sub=history"),
+    Check("nl2sql.tas", "Trusted Answer Search", _tas, "/nl2sql?sub=tas"),
     Check("nl2sql.llm", "LLM 호출 — showsql", _llm_showsql, "/nl2sql?sub=ask", timeout=DEEP_TIMEOUT_S, deep=True),
     Check("vector.docs", "문서 · 조각", _docs, "/vector?sub=load"),
     Check("vector.status", "문서 상태", _doc_status, "/vector?sub=load"),

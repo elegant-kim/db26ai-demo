@@ -19,6 +19,12 @@ class TestJudge:
         assert sc.judge_embedding(10, 1).status == "warn"
         assert sc.judge_embedding(10, 10).status == "fail"
 
+    def test_tas(self):
+        ok = sc.judge_tas(True, "", 13)
+        assert ok.status == "ok" and "13" in ok.value
+        warn = sc.judge_tas(False, "검색 공간이 없습니다", 13)
+        assert warn.status == "warn" and "검색 공간이 없습니다" in warn.detail
+
     def test_호출_실패(self):
         ok, bad = "SUCCEEDED", "FAILED"
         assert sc.judge_calls([]).status == "skip"

@@ -1863,3 +1863,42 @@ class TestMeasureAndNewScreens:
     def test_범위_밖은_422(self, client):
         body = {"profile_name": "PYTEST_NO_SUCH", "rows_parent": 999}
         assert client.post("/api/nl2sql/synth/run", json=body).status_code == 422
+
+
+class TestTrustedAnswerSearch:
+    """① NL2SQL › Trusted Answer Search — TAS 가 준비되지 않은 서버에서는 건너뛴다. LLM 호출은 두 번."""
+
+    @pytest.fixture(scope="class")
+    def meta(self, client):
+        r = client.get("/api/nl2sql/tas/meta")
+        if r.status_code != 200 or not r.json().get("ready"):
+            pytest.skip("TAS 검색 공간이 준비되지 않았다")
+        return r.json()
+
+    @staticmethod
+    def _ask(client, question):
+        r = client.post("/api/nl2sql/tas/ask", json={"question": question, "profile_name": "OCI_SH_GPTOSS"}, timeout=180)
+        assert r.status_code == 200, r.text
+        events = [(block.split("\n")[0][len("event: "):], json.loads(block.split("\n")[1][len("data: "):]))
+                  for block in r.text.split("\n\n") if block.strip()]
+        assert [e for e, _ in events] == ["step", "step", "done"]
+        assert [d["part"] for e, d in events if e == "step"] == ["tas", "selectai"]
+        return events[-1][1]
+
+    def test_meta(self, meta):
+        assert meta["space"] == "sh_demo" and len(meta["targets"]) == 13 and len(meta["value_sets"]) == 5
+        assert {e["group"] for e in meta["examples"]} == {"등록된 질문", "등록되지 않은 질문"}
+
+    def test_거부(self, client, meta):
+        body = {"question": "  ", "profile_name": "OCI_SH_GPTOSS"}
+        assert client.post("/api/nl2sql/tas/ask", json=body).status_code == 400
+        assert client.post("/api/nl2sql/tas/ask", json={**body, "question": "가" * 2001}).status_code == 400
+        assert client.post("/api/nl2sql/tas/ask", json={"question": "q", "profile_name": "PYTEST_NO_SUCH"}).status_code == 400
+
+    def test_등록된_질문(self, client, meta):
+        d = self._ask(client, "전체 고객 수를 알려줘")
+        assert d["tas"]["top"]["title"] == "전체 고객 수" and d["tas"]["rows"] and not d["tas"].get("error")
+
+    def test_엉뚱한_질문(self, client, meta):
+        d = self._ask(client, "김치찌개 맛있게 끓이는 법")
+        assert d["tas"]["matched"] is False and d["tas"]["rows"] == [] and d["compare"] is None
