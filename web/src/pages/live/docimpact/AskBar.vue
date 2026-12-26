@@ -3,7 +3,7 @@
  * (자연어)질의 — 자연어 질문과 질의 분석(어느 개정 조항에 관한 질문이고, 어느 내규의 이름을 들었나).
  * 왼쪽 = 개정 조항(규정별, 식별된 것은 사용자가 바꾼다)과 대상 내규, 오른쪽 = 예시 질문(유형별) 또는 고른 조항의 변경 내역.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Check, History, Search, X as XIcon } from 'lucide-vue-next'
 import Panel from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -34,6 +34,15 @@ const groups = computed(() => {
   return out
 })
 function toggle(node: string) { s.setCards(s.cards.includes(node) ? s.cards.filter((n) => n !== node) : [...s.cards, node]) }
+/** 식별된 조항이 목록 밖에 있으면 그 자리로 — 질의 분석이 끝났을 때만 옮긴다(직접 고르는 동안에는 움직이지 않는다) */
+const list = ref<HTMLElement | null>(null)
+watch(() => s.asked, async () => {
+  await nextTick()
+  const area = list.value, at = area?.querySelector<HTMLElement>('.art.on')
+  if (!area || !at) return
+  const [a, b] = [area.getBoundingClientRect(), at.getBoundingClientRect()]
+  if (b.top < a.top || b.bottom > a.bottom) area.scrollTop += b.top - a.top - 32
+}, { immediate: true })
 function example(q: string) { s.question = q; void s.ask() }
 
 /** 오른쪽 칸 — 질의 분석이 끝나거나 개정 조항을 고르면 변경 내역으로 넘어간다 */
@@ -66,7 +75,7 @@ watch(() => [s.asked, s.cards.join()] as const, () => { side.value = chosen.valu
           </template>
         </header>
         <div class="box">
-          <div class="body">
+          <div ref="list" class="body">
             <template v-for="g in groups" :key="g.doc">
               <p class="doc">{{ g.short }}<span v-if="g.title !== g.short">{{ g.title }}</span></p>
               <button v-for="c in g.cards" :key="c.node" type="button" class="art" :class="{ on: s.cards.includes(c.node) }" :aria-pressed="s.cards.includes(c.node)" :title="c.title" @click="toggle(c.node)">

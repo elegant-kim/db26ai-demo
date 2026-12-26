@@ -795,7 +795,8 @@ class _Engine:
         out = []
         unknown = [c.key for c in self.changes.values() if not c.effective and not c.effective_for]
         if unknown:
-            out.append({"code": "no_effective", "text": "시행일 미확인 변경 이벤트", "changes": unknown})
+            whose = dict.fromkeys(self.book.revisions[r].label if r in self.book.revisions else r for r in (self.changes[k].revision for k in unknown))
+            out.append({"code": "no_effective", "text": f"시행일 미확인 — {', '.join(whose)}", "changes": unknown})
         for c in self.changes.values():
             if c.not_applicable:
                 out.append({"code": "not_applicable", "text": f"당사 해당 없음 — {c.not_applicable}", "changes": [c.key]})
@@ -803,8 +804,10 @@ class _Engine:
             for note in r.notes:
                 if any(c.revision == r.node for c in self.changes.values()):
                     out.append({"code": "revision_note", "text": note, "revision": r.node})
-        if any(not g.places for g in gaps):
-            out.append({"code": "no_place", "text": "반영 위치 후보가 없는 신설 의무", "changes": [g.change for g in gaps if not g.places]})
+        if lost := [g for g in gaps if not g.places]:
+            label = lambda g: self.book.reqs[g.requirement].label if g.requirement in self.book.reqs else ""      # noqa: E731
+            named = [f"{self.book.name(g.unit, new=True)} {label(g)}".strip() for g in lost]
+            out.append({"code": "no_place", "text": f"반영 위치 후보가 없는 신설 의무 — {', '.join(named)}", "changes": [g.change for g in lost]})
         return out
 
     # ── 한 줄 까닭 ──

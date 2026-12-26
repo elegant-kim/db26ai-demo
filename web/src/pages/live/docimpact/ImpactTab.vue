@@ -35,6 +35,7 @@ watch(revisions, (v) => {
   const kept = keys.filter((k) => want.includes(k))
   chosen.value = kept.length ? kept : keys
 }, { immediate: true })
+const whole = computed(() => chosen.value.length === revisions.value.length)
 function toggle(k: string) { chosen.value = chosen.value.includes(k) ? chosen.value.filter((x) => x !== k) : [...chosen.value, k] }
 const scopeOf = (subject: string[]) => (subject.length ? subject : revisions.value.map((r) => r.key))
 /** 보이는 결과 — 고른 개정과 분석한 개정이 다르면 분석 전이다 */
@@ -81,7 +82,7 @@ function unfold(id: ImpactExtra) { extra.value = extra.value === id ? '' : id; w
 async function analyze() {
   node.value = ''
   if (route.query.run || route.query.node) write({ run: undefined, node: undefined })
-  await s.analyze(chosen.value.length === revisions.value.length ? [] : chosen.value)
+  await s.analyze(whole.value ? [] : chosen.value)
 }
 async function openSaved() { if (await s.openSaved()) { const of = scopeOf(s.impact!.run!.subject); chosen.value = revisions.value.map((r) => r.key).filter((k) => of.includes(k)) } }
 onMounted(() => { void s.loadSaved() })
@@ -115,6 +116,7 @@ const open = (n: string) => { void s.show(n) }
       <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
         <span class="lab">개정</span>
         <div class="flex-1 min-w-0 flex flex-wrap gap-2">
+          <button v-if="revisions.length > 2" type="button" class="rev" :class="{ on: whole }" :aria-pressed="whole" @click="chosen = whole ? [] : revisions.map((r) => r.key)"><Check v-if="whole" :size="13" :stroke-width="2.25" /><span class="font-medium">전체</span><span class="d">{{ revisions.length }}건</span></button>
           <button v-for="r in revisions" :key="r.key" type="button" class="rev" :class="{ on: chosen.includes(r.key) }" :aria-pressed="chosen.includes(r.key)" :title="r.doc_title" @click="toggle(r.key)">
             <Check v-if="chosen.includes(r.key)" :size="13" :stroke-width="2.25" /><span class="font-medium">{{ r.label || r.doc_short }}</span><span class="d">시행 {{ r.effective || '미정' }}, 변경 {{ r.changes }}건</span>
           </button>

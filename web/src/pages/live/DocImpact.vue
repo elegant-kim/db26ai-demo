@@ -6,7 +6,7 @@
  */
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, Columns3, Database, FileSearch, Files, FolderOpen, type LucideIcon } from 'lucide-vue-next'
+import { AlertTriangle, ChevronRight, Columns3, Database, FileSearch, Files, FolderOpen, type LucideIcon } from 'lucide-vue-next'
 import PageHeader from '@/components/demo/PageHeader.vue'
 import SubTabs from '@/components/demo/SubTabs.vue'
 import EmptyState from '@/components/demo/EmptyState.vue'
@@ -31,6 +31,7 @@ const TABS = DOCIMPACT_TABS.map((t) => ({ id: t.id, label: t.label, icon: ICONS[
 const { sub, set } = useSubTab<DocImpactTabId>(DOCIMPACT_TABS.map((t) => t.id), DOCIMPACT_TABS[0].id, 'sub', '/live')
 onMounted(() => { void s.load() })
 const graph = computed(() => s.info?.graph)
+const cautions = computed(() => s.info?.cautions ?? [])
 const router = useRouter()
 function openGraph() { void router.push({ path: '/graph', query: { sub: 'rdf', part: 'define', set: props.demo.space } }) }
 const GRAPH_STATUS: Record<string, string> = { STALE: '동기화 필요', BUILDING: '동기화 중', FAILED: '동기화 실패', NONE: '미생성' }
@@ -48,7 +49,11 @@ const GRAPH_STATUS: Record<string, string> = { STALE: '동기화 필요', BUILDI
         <i :class="graph.status"></i>RDF 그래프 {{ GRAPH_STATUS[graph.status] ?? graph.status }}<span v-if="graph.built_at">{{ fmtDateTime(graph.built_at) }}</span>
       </button>
     </div>
-    <div v-for="c in s.info?.cautions ?? []" :key="c.code" class="caution"><AlertTriangle :size="15" :stroke-width="1.75" class="shrink-0 mt-0.5" />{{ c.text }}</div>
+    <div v-if="cautions.length === 1" class="caution"><AlertTriangle :size="15" :stroke-width="1.75" class="shrink-0 mt-0.5" />{{ cautions[0].text }}</div>
+    <details v-else-if="cautions.length" class="caution many">
+      <summary><AlertTriangle :size="15" :stroke-width="1.75" class="shrink-0" />확인 필요 {{ cautions.length }}건<ChevronRight :size="14" :stroke-width="1.75" class="turn shrink-0" /></summary>
+      <ul><li v-for="c in cautions" :key="c.code + c.text">{{ c.text }}</li></ul>
+    </details>
 
     <Card v-if="s.error"><EmptyState :icon="FolderOpen" :title="s.error"><Button size="sm" variant="secondary" @click="s.load(true)">다시 조회</Button></EmptyState></Card>
     <Card v-else-if="!s.info"><LoadingBlock label="문서 세트를 조회하는 중" /></Card>
@@ -71,4 +76,9 @@ const GRAPH_STATUS: Record<string, string> = { STALE: '동기화 필요', BUILDI
 .graph i.STALE, .graph i.BUILDING { background: var(--accent-warm); }
 .graph i.FAILED { background: var(--accent-negative); }
 .caution { display: flex; gap: 8px; padding: 8px 12px; border-left: 3px solid var(--accent-warm); border-radius: var(--radius-control); background: var(--accent-warm-soft); font-size: 13px; color: var(--text-primary); }
+.caution.many { display: block; }
+.caution summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.caution summary::-webkit-details-marker { display: none; }
+.caution[open] .turn { transform: rotate(90deg); }
+.caution ul { margin: 6px 0 2px 23px; display: flex; flex-direction: column; gap: 4px; }
 </style>
