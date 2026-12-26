@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -520,6 +521,16 @@ class TestNewDuties:
         assert fake.seen["holds"] and fake.seen["covered"] and not any("지체 없" in p.split("[물음]")[0] for k in ("holds", "covered") for p in fake.seen[k])
         assert {q.label for q in got.reqs} == {"제휴 매체 광고의 지체 없는 사전 확인"} and len(got.req_links) == 1
 
+    @pytest.mark.parametrize("said, asked", [
+        ("위원은 다음 각 호의 자 중에서 선임하여야 한다.", ["a4"]), ("다음 각 호의 펀드가 산 자산은 우선 평가하여야 한다.", ["a4"]), ("다음 각 호의 어느 하나에 해당하는 절차를 두어야 한다.", ["a4"]),
+        ("다음 각 호의 사항을 확인하여야 한다.", ["a4_i1", "a4_i2"]), ("다음 각 호의 어느 하나에 해당하는 행위를 하여서는 아니 된다.", ["a4_i1", "a4_i2"])])
+    def test_a_list_of_whom_or_what_is_one_duty(self, said, asked):
+        """대상을 늘어놓은 호는 저마다의 의무가 아니다 — 자격 다섯 가지를 늘어놓은 조항이 미반영 의무 다섯 건으로 나왔다."""
+        new = OUT + f"제4조(평가) {said}\n1. 부동산에 투자하는 것\n2. 특별자산에 투자하는 것\n"
+        fake = Fake(duty=lambda p: {"duties": [{"at": m, "who": "company", "kind": "duty", "name": "평가", "quote": said[-9:-1]} for m in re.findall(r"(?m)^\[(N\d+)\]", p)]})
+        _, r = read([doc(OUT, "2026-01-01"), doc(new, "2026-06-01"), docs()[2]], fake)
+        assert sorted(k[2] for k in r.duties) == asked
+
     def test_nothing_held_is_an_answer(self):
         """정해 둔 데가 하나도 없다는 빈 목록은 온전한 답이다 — 실패로 세면 공백인지 모르게 된다."""
         got, _ = read(docs(), Fake(duty=self.DUTY, holds=lambda p: {"target": "", "ours": "", "reach": "other", "parts": []}))
@@ -767,6 +778,15 @@ class TestTerms:
         got, _ = read([doc(OUT, "2026-01-01"), doc(new, "2026-06-01"), mine], fake)
         assert [(t.code, t.unit, t.label, t.to, t.to_version, t.to_unit, t.to_label) for t in got.terms] == [("G", "a6", "협력사", "K", "2026-06-01", "a4", "제휴 매체")]
         assert fake.effort["term"] == {"medium"}
+
+    def test_a_term_whose_meaning_changed_is_compared_as_it_was(self):
+        """회사의 용어는 바뀌기 전의 뜻을 받아 적은 것이다 — 바뀐 뜻과 비교하면 다르다고 한다."""
+        said = '제4조(정의) 이 기준에서 "상장증권"이란 증권시장에 상장된 주식{}을 말한다.\n'
+        mine = doc(IN + '제6조(정의) 이 지침에서 "상장주식"이란 증권시장에 상장된 주식을 말한다. 상장지수펀드는 뺀다.\n', "2026-02-01", "G", "지침", "InternalGuideline")
+        fake = Fake(term=lambda p: {"terms": [{"b": at(p, "「상장주식」"), "is": "주식", "same": at(p, "「상장증권」"), "why": "상장된 주식"}]})
+        got, _ = read([doc(OUT + said.format(""), "2026-01-01"), doc(OUT + said.format("과 상장지수증권"), "2026-06-01"), mine], fake)
+        assert [(t.label, t.to_version, t.to_label) for t in got.terms] == [("상장주식", "2026-01-01", "상장증권")]
+        assert all("상장지수증권" not in p for p in fake.seen["term"])
 
     def test_a_change_the_rules_left_open_stays_open(self):
         """규칙이 정하지 못한 개정의 성격은 묻지 않는다 — 비워 두면 여러 단계로 퍼지고, 틀린 성격이 붙으면 영향 받는 조문이 빠진다."""

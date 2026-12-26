@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
@@ -302,6 +303,13 @@ class TestNewProvisions:
         assert [(x["from"], x["basis"], x["to"]) for x in way] == [("d:M_a2", "text", "d:G_a4"), ("d:G_a4", "place", "d:X_a3_i2")]
         assert W.path(b, _items(r)["M_a2"].findings[0])[-1]["to"] == "d:G_a4"
 
+    def test_adding_a_duty_does_not_touch_those_who_use_a_word_defined_there(self):
+        """의무를 적을 조에 용어의 정의가 있어도, 그 용어를 쓰는 조항까지 함께 볼 것은 없다 — 글을 더할 뿐 뜻은 그대로다."""
+        a, b = self.material()
+        word, leans = (E.Edge("d:G_a6", rel, "d:G_a4") for rel in ("dependsOnDefinition", "basedOn"))
+        reached = lambda e: "G_a6" in _items(E.analyze(replace(a, edges=[*a.edges, e]), b, ["d:rev_x_1"]))      # noqa: E731
+        assert not reached(word) and reached(leans)
+
     def test_a_provision_already_holding_a_sister_duty_is_where_the_new_one_goes(self):
         a, b = self.material()
         (g,) = E.analyze(a, b, ["d:rev_x_1"]).gaps
@@ -355,7 +363,7 @@ class TestView:
         a, b = sample()
         v = W.view(result(), b)
         steps = {(s["from"][2:], s["rel"], s["to"][2:]): s for i in v["items"] for f in i["findings"] for s in f["path"]}
-        assert {s["basis"] for s in steps.values()} == set(W.BASIS_NAMES)
+        assert {s["basis"] for s in steps.values()} == set(W.BASIS_NAMES) - {"place"}      # 반영 위치로 끝나는 길은 `TestNewProvisions` 가 본다
         cited = steps[("R01_a52_i2", "cites", "XS_a30_i4")]
         assert cited["basis"] == "text" and cited["cited_as"] and "".join(cited["cited_as"].split()) in "".join(cited["sentence"].split())
         req = steps[("M02_n12-1", "fulfills", "G03_a7_p1")]

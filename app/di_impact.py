@@ -524,6 +524,8 @@ class _Engine:
                         n, solid = e.src, e.rel in _CONTENT or e.rel == "dependsOnDefinition"
                         if n in skip or n in known and WEIGHT[known[n].action] <= WEIGHT[FOLLOW] or z in self.line(n) or n in self.line(z):
                             continue
+                        if e.rel == "dependsOnDefinition" and known[z].action == ADD:
+                            continue                                 # 글을 더할 뿐이다 — 그 조에 정의된 용어의 뜻은 그대로다
                         if solid or todo and z in self.internal:
                             tail = known[z].path if y in self.line(z) else (imp[y].path if y in imp else known[z].path)
                             steps = (Step(e.rel, y, e.via_llm), *(self._down(y, z) if y in self.line(z) else ()), *map(_step, tail))
@@ -655,10 +657,14 @@ class _Engine:
                             add(x, 3, cause.how, target=cause.target)
             for _, _, x, u in P.same_article([(c, t)], self.parts, [(e.src, e.rel, e.dst) for e in self.edges]):
                 add(x, 1, "same_article", target=u)
-            for ir, q in self.book.req_links:                         # 같은 조의 다른 의무를 이미 정해 둔 조가 그 의무도 적을 자리다
+            held: dict[str, dict[str, tuple[str, str]]] = {}          # 같은 조의 다른 의무를 이미 정해 둔 조가 그 의무도 적을 자리다 — 여럿을 정해 둔 조일수록
+            for ir, q in self.book.req_links:
                 mine, theirs = self.book.reqs.get(ir), self.book.reqs.get(q)
                 if mine and theirs and q != er and self.top(theirs.unit) == self.top(t):
-                    add(mine.unit, SIBLING, "sibling", target=theirs.unit)
+                    held.setdefault(self.top(mine.unit), {}).setdefault(q, (mine.unit, theirs.unit))
+            for rows in held.values():
+                x, u = next(iter(rows.values()))
+                add(x, SIBLING + 0.5 * (len(rows) - 1), "sibling", target=u)
             for n in self.line(t):
                 for tp in sorted(self.on.get(n, ())):
                     here = {self.top(x) for x in self.about[tp]}

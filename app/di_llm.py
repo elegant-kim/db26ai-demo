@@ -321,6 +321,14 @@ def articles(x: XDoc) -> list[XUnit]:
     return [u for u in x.tops if u.kind != "Addendum" and not u.tomb and full_text(u).strip()]
 
 
+_ONE_OF = re.compile(r"다음 각\s?[호목](?:의|\s중)\s?(?:어느 하나(?!에 해당하는 행위)|(?!사항|내용|업무|요건|기준|방법|행위|조치|의무)[가-힣]{1,14}[이가은는]\s|자\s?(?:중에서|이어야|여야|로서|로 한다))")
+
+
+def one_of(u: XUnit) -> bool:
+    """아래의 호들이 저마다의 의무가 아니라 **대상을 늘어놓은 것**인가 — 「다음 각 호의 어느 하나에 해당하는 자여야 한다」, 「다음 각 호의 집합투자기구가 …하는 경우」. 의무는 그 항 하나다."""
+    return bool(_kids(u)) and _ONE_OF.search(u.text) is not None
+
+
 def targets(x: XDoc) -> list[XUnit]:
     """윗문서에서 마주 놓을 자리 — 조. 조가 없는 문서의 긴 장(「2. 각론」 아래에 2.1 ~ 2.4)은 그 아래 번호마다 하나다. 장을 통째로 놓으면 글이 잘리고 닮음도 묽어진다."""
     out = []
@@ -624,7 +632,11 @@ class Reader:
         return hit
 
     def shown(self, sheet: Sheet, letter: str, k: Key, u: XUnit, note: str = "", name: str = "", text: str | None = None) -> str:
-        """개정으로 바뀐 단위 하나 — 윗글에 더해, 그 글과 윗글이 번호로 가리킨 조문의 글까지. 「제1항 단서」 라고 가리켰으면 그 단서만 적는다."""
+        """개정으로 바뀐 단위 하나 — 윗글에 더해, 그 글과 윗글이 번호로 가리킨 조문의 글까지."""
+        return "\n".join([sheet.line(letter, self.doc(k), u, note, name, text), *self.pointed(k, u)])
+
+    def pointed(self, k: Key, u: XUnit) -> list[str]:
+        """그 글과 윗글이 번호로 가리킨 조문의 글, 셋까지. 「제1항 단서」 라고 가리켰으면 그 단서만 적는다."""
         x, chain, refs = self.doc(k), {a.addr for a in chain_of(u)}, {}
         for c in self.got[k].cites:
             if c.src in chain and c.status == "ok" and c.dst is not None and c.dst not in chain:
@@ -634,7 +646,7 @@ class Reader:
                     body = body[cut:] if part.group(1) == "단서" else body[:cut]
                 what = ("이 글이 예외를 두는 " if c.rel == "exceptionTo" else "") + unit_label(y, y.by_addr[c.dst]) + (f" {part.group(1)}" if part else "")
                 refs.setdefault((c.doc, c.dst), f"    (가리킨 글 — {what}: {_cut(body, 260)})")
-        return "\n".join([sheet.line(letter, x, u, note, name, text), *list(refs.values())[:3]])
+        return list(refs.values())[:3]
 
     # ── 주제 ──
     def topics(self) -> _Job:
@@ -869,7 +881,7 @@ class Reader:
         for k in keys:
             for t in cut(self.doc(k)):
                 theirs = [t, *(c for c in _kids(t) if c.text.strip())]
-                rows.append((k, t.addr, (v.sim(u, t), max(v.whole_sim(a, b) for a in mine for b in theirs), v.title_sim(u, t), max(v.part(a, t) for a in mine[1:] or mine))))
+                rows.append((k, t.addr, (v.sim(u, t), max(v.whole_sim(a, b) for a in mine for b in theirs), v.title_sim(u.top, t), max(v.part(a, t) for a in mine[1:] or mine))))
         score: dict[int, float] = defaultdict(float)
         for i in range(4):
             for place, j in enumerate(sorted((j for j, r in enumerate(rows) if r[2][i] > 0.03), key=lambda j: (-rows[j][2][i], rows[j][:2])), 1):
@@ -1066,11 +1078,13 @@ class Reader:
         qs: list[tuple[Question, Key, dict[str, Change]]] = []
         for k, vd in sorted(self.diffs.items()):
             x = self.doc(k)
-            todo = {c.new: c for c in vd.changes if c.new and c.req is None and not _kids(x.by_addr[c.new])
+            todo = {c.new: c for c in vd.changes if c.new and c.req is None and (one_of(x.by_addr[c.new]) or not _kids(x.by_addr[c.new]))
+                    and not any(one_of(a) for a in x.by_addr[c.new].ancestors())
                     and (c.change_type == "Added" or c.change_type == "Amended" and "DutyAdded" in c.aspects)}
             for batch in _batches(todo, [len(x.by_addr[a].text) for a in todo], 8):
                 sheet = Sheet()
-                lines = [self.shown(sheet, "N", k, x.by_addr[a], " (신설)" if todo[a].change_type == "Added" else f" (고침 — {_cut(todo[a].note, 200)})") for a in batch]
+                lines = [self.shown(sheet, "N", k, x.by_addr[a], " (신설)" if todo[a].change_type == "Added" else f" (고침 — {_cut(todo[a].note, 200)})",
+                                    text=_cut(_flat(full_text(x.by_addr[a])), 600) if _kids(x.by_addr[a]) else None) for a in batch]
 
                 def read(a: dict, sheet=sheet) -> dict:
                     got = {}
@@ -1212,8 +1226,8 @@ class Reader:
                     return {"yes": {}} if reach != "other" and self.parts(sheet, _items(a, "parts"))[0] else {}
 
                 def names(a: dict, sheet=sheet) -> dict | None:
-                    if not isinstance(a.get("named"), str) or not str(a.get("picked") or "").strip():
-                        return None
+                    if not isinstance(a.get("named"), str) or not isinstance(a.get("picked"), str) or a["named"].strip() and not a["picked"].strip():
+                        return None                                   # 둘 다 비운 것은 온전한 답이다 — 골라낸 것을 말한 데가 없다
                     hit = self.unit(sheet, a.get("at"), "N") if a["named"].strip() else None
                     return {"yes": {}} if hit is not None and self.quoted(hit[1], a, "named") is not None else {}
 
@@ -1303,9 +1317,15 @@ class Reader:
         for k, vd in sorted(self.diffs.items()):
             born = {c.term for c in vd.changes if c.term and "TermAdded" in c.aspects}
             new = [(k, d) for d in self.got[k].defs if vd.terms[(d.unit, d.label)] in born]
+            # 뜻이나 이름이 바뀐 용어는 **바뀌기 전의 것**과 비교한다 — 회사의 용어는 그때의 뜻을 받아 적은 것이다
+            old, moved = (k[0], vd.prev), {c.term for c in vd.changes if c.term and {"TermChanged", "TermRenamed"} & set(c.aspects)}
+            was = [(old, d) for d in self.got[old].defs if self.diffs[old].terms[(d.unit, d.label)] in moved] if moved else []
             mine = [(f, d) for f in self.followers(k) for d in self.got[f].defs]
-            if new and mine:
-                ask(vd.rev_key, new, mine)
+            for part in _batches(mine, [min(len(self.meaning(f, d)), 260) for f, d in mine], 30, 9000):
+                if new:
+                    ask(vd.rev_key, new, part)
+                if was:
+                    ask(f"{vd.rev_key} 바뀐 용어", was, part)
 
         def take(votes: list) -> None:
             for v in votes:
@@ -1379,7 +1399,7 @@ class Reader:
         return self.number_pairs("미리 두는 시간", P.LEAD, fits_inside, "미리 둔 시간 안에 끝나야 하는 일: ", rows, effort="medium")
 
     def number_pairs(self, kind: str, task: str, verdict: Callable[[dict], bool | None], why: str,
-                     rows: Iterable[tuple[Key, Req, XUnit, list[tuple[Key, Req]]]], once: bool = True, effort: str = "low") -> _Job:
+                     rows: Iterable[tuple[Key, Req, XUnit, list[tuple[Key, Req]]]], once: bool = True, effort: str = "low", pointed: bool = False) -> _Job:
         """내부의 숫자 하나와 윗문서의 숫자 하나를 마주 놓고 묻는다 → 숫자마다 그렇다고 한 것을 고른다(`choose`, once 가 아니면 모두)."""
         def read(a: dict) -> dict | None:
             yes = verdict(a)
@@ -1391,7 +1411,8 @@ class Reader:
             ours = f"[회사의 조문]\n{whole}\n[회사 규정의 숫자]\n[N1] {self.blank(k, q)}"
             for c, r in cands:
                 about = f"{k[0]}@{k[1]} {q.unit} 「{q.text}」 → {c[0]} {r.unit} 「{r.text}」"
-                qs.append((Question(kind, about, P.prompt(ours, f"[윗문서의 숫자]\n[C1] {self.blank(c, r)}", task), read, effort, screen=2),
+                theirs = "\n".join([f"[윗문서의 숫자]\n[C1] {self.blank(c, r)}", *(self.pointed(c, self.doc(c).by_addr[r.unit]) if pointed else ())])
+                qs.append((Question(kind, about, P.prompt(ours, theirs, task), read, effort, screen=2),
                            (*k, q.unit, q.start), (*c, r.unit, r.start), r.kind == q.kind))
 
         def take(votes: list) -> None:
@@ -1416,7 +1437,10 @@ class Reader:
         return max(best.values(), key=lambda r: (r[1].share, r[0]))[1]
 
     def new_numbers(self) -> _Job:
-        """개정으로 새로 생긴 숫자마다 — 같은 일을 이미 정해 둔 내부의 숫자. 새 숫자 하나를 여러 조문이 정해 두었을 수 있다."""
+        """개정으로 새로 생긴 숫자마다 — 같은 일을 이미 정해 둔 내부의 숫자. 새 숫자 하나를 여러 조문이 정해 두었을 수 있다.
+
+        새 글이 번호로 가리킨 글을 함께 보인다: 「제3호 각 목의 자가 제공한 가격」 만 보고는 회사가 이름을 풀어 적은 것(회계법인, 감정평가법인)과 같은 줄 모른다.
+        """
         rows = []
         for k, vd in sorted(self.diffs.items()):
             for c in vd.changes:
@@ -1428,7 +1452,7 @@ class Reader:
                 near = [(-self.vec.sim(u, self.doc(f).by_addr[r.unit]), f, r.unit, r.start, r) for f in self.followers(k) for r in self.got[f].reqs
                         if REQ_GROUP.get(r.kind) == REQ_GROUP.get(q.kind) and self.doc(f).by_addr[r.unit].top.kind != "Addendum"]
                 rows += [(f, r, self.doc(f).by_addr[r.unit], [(k, q)]) for _, f, _, _, r in sorted(near, key=lambda r: r[:4])[:NEW_NEAR]]
-        return self.number_pairs("새 숫자", P.REQ, same_thing, "같은 일: ", rows, once=False)
+        return self.number_pairs("새 숫자", P.REQ, same_thing, "같은 일: ", rows, once=False, pointed=True)
 
     def defers(self) -> _Job:
         """값을 스스로 적지 않고 다른 조문에 맡긴 것 — 「…에서 정한 기간 이상」. 그런 말이 있는 조문만 묻는다."""

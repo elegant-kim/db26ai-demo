@@ -129,7 +129,7 @@ def sample_reader() -> Fake:
         return {"parts": held(p), "missing": []}
 
     def term(p):
-        return {"terms": [{"b": at(p, "「디지털 채널」"), "is": "인터넷 홈페이지와 앱", "same": at(p, "「온라인 매체」"), "why": "광고를 싣는 전자적 매체"}]}
+        return {"terms": [{"b": at(p, "「디지털 채널」"), "is": "인터넷 홈페이지와 앱", "same": at(p, "「온라인 매체」"), "why": "광고를 싣는 전자적 매체"}] if "「온라인 매체」" in p else []}
 
     def defer(p):
         return {"says": "기준에 맡김", "to": next(re.match(r"\[(C\d+)\]", ln).group(1) for ln in p.splitlines() if "표준기준(예시) 제12조 제3항" in ln), "name": "광고 관련 기록의 보존",
