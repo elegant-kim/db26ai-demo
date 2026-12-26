@@ -108,7 +108,7 @@ BEGIN
                         WHEN 'Repealed' THEN '[삭제] ' || o.marker || ' ' || DBMS_LOB.SUBSTR(o.body, 160, 1)
                         ELSE '[개정] ' || c.marker || ' ' || ch.note || ' ' || DBMS_LOB.SUBSTR(c.body, 260, 1) END, ' / ' ON OVERFLOW TRUNCATE) WITHIN GROUP (ORDER BY c.seq) AS txt
     FROM ch JOIN dia_clause c ON c.clause_id = ch.cid LEFT JOIN dia_clause o ON o.clause_id = ch.old_clause_id JOIN dia_doc d ON d.doc_id = c.doc_id
-    JOIN dia_clause top ON top.clause_id = (SELECT MAX(x.clause_id) FROM dia_clause x WHERE x.kind = 'Article' START WITH x.clause_id = ch.cid CONNECT BY x.clause_id = PRIOR x.parent_id)
+    JOIN dia_clause top ON top.clause_id = (SELECT MAX(x.clause_id) FROM dia_clause x WHERE x.parent_id IS NULL AND x.kind <> 'Addendum' START WITH x.clause_id = ch.cid CONNECT BY x.clause_id = PRIOR x.parent_id)
     GROUP BY top.clause_id, NVL(d.short_title, d.title), top.num_label, top.title ORDER BY 2, 3) LOOP
     put({_lit(CHANGES)} || g.doc || ' ' || g.num_label || CASE WHEN g.title IS NOT NULL THEN '(' || g.title || ')' END, '시행 ' || g.eff || '. ' || g.txt);
   END LOOP;

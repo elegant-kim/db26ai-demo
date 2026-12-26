@@ -229,13 +229,34 @@ class TestAsk:
         assert K.pointed("제2-1조와 제2-8조의 2, 2-10조", cards) == ["d:XB_a2-1", "d:XB_a2-8b2", "d:XB_a2-10"]
         assert K.pointed("30조 원 규모의 펀드, 제2-8조", cards) == []                                          # 금액이고, 「제2-8조」 는 「제2-8조의2」 가 아니다
 
+    def test_a_number_belongs_to_the_regulation_named_before_it(self):
+        """문서가 늘면 「제3조」 가 여러 규정에 있다. 조가 없는 가이드라인의 「1.」 은 이름과 함께 적은 것만 읽는다."""
+        of = lambda node, doc, label, short="": dataclasses.replace(card("XB_a2-1"), node=node, doc=doc, label=label, short=short)      # noqa: E731
+        cards = [of("d:A3", "대체투자펀드 위험관리 모범규준(예시)", "제3조"), of("d:A9", "대체투자펀드 위험관리 모범규준(예시)", "제9조"), of("d:O3", "업무위탁 위험 가이드라인(예시)", "제3조", "업무위탁 가이드라인"),
+                 of("d:N1", "시가 없는 자산의 평가 가이드라인(예시)", "1.", "시가 없는 자산 평가 가이드라인"), of("d:N3", "시가 없는 자산의 평가 가이드라인(예시)", "3.", "시가 없는 자산 평가 가이드라인")]
+        cards = [dataclasses.replace(c, doc=c.doc.replace("(예시)", "")) for c in cards]
+        assert C.numbered("제3조", cards) == ["d:A3", "d:O3"]
+        assert C.numbered("「업무위탁 가이드라인」 제3조", cards) == ["d:O3"] and C.numbered("대체투자 모범규준 제3조와 제9조", cards) == ["d:A3", "d:A9"]
+        assert C.numbered("업무위탁 가이드라인 제9조", cards) == [] and C.numbered("평가를 1. 먼저 한다", cards) == []
+        assert C.numbered("「시가 없는 자산 평가 가이드라인」 3. 기타", cards) == ["d:N3"] and C._about("시가 없는 자산 평가 가이드라인 개정", cards) == ["d:N1", "d:N3"]
+        names = {f"R{901 + i}": c for i, c in enumerate(cards)}
+        assert K.settle("대체투자 모범규준 때문에 고칠 곳은?", "fix", ["ALL"], names) == ("fix", ["d:A3", "d:A9"])
+        assert K.settle("업무위탁 가이드라인의 적용 범위가 바뀌었나?", "fix", ["R901", "R903"], names) == ("fix", ["d:O3"])      # 이름을 든 규정의 것만
+        assert K.settle("업무위탁 가이드라인처럼 위험관리 조직도 바뀌었나?", "fix", ["R901"], names) == ("fix", ["d:A3"])          # 그 규정의 것을 고르지 않았으면 그대로
+
+    def test_the_numbers_given_to_the_model_are_not_article_numbers(self):
+        """2026-12-26: 개정 조항이 28개가 되자 LLM 이 제75조를 「R75」 라고, 제9조를 「R9」(다른 조항의 번호)라고 답했다."""
+        asked, cards = [], [card(n) for n in self.NAMES.values()]
+        asyncio.run(K.understand("심사 기한은?", cards, self._answers(asked)))
+        assert all(f"[R{901 + i}] 「" in asked[0][1][1] for i in range(len(cards))) and "[R1]" not in asked[0][1][1]
+
     def test_the_majority_of_the_answers(self):
         for answers, want in (([["R1"], ["R1", "R2"], ["R2", "R1"]], ["R1", "R2"]), ([[], [], ["R1"]], []), ([["R1"], ["R2"], ["R3"]], ["R1"]), ([[], ["R2"], ["R1"]], ["R2"]), ([["R1"]], ["R1"]),
                               ([["R1", "R1"], ["R2"], ["R2"]], ["R2"])):
             assert K._majority(answers) == want
 
     @staticmethod
-    def _answers(asked, kind="fix", articles='{"articles": ["R3"]}', rules='{"rules": []}'):
+    def _answers(asked, kind="fix", articles='{"articles": ["R903"]}', rules='{"rules": []}'):
         async def ask(prompts, effort):
             asked.append((effort, list(prompts)))
             return [f'{{"kind": "{kind}"}}' if P.ASK_KIND in p else rules if P.ASK_RULES in p else f"```json\n{articles}\n```" for p in prompts]
@@ -256,7 +277,7 @@ class TestAsk:
 
     def test_no_answer_is_an_error(self):
         async def ask(prompts, effort):
-            return [RuntimeError("DPY-4024: 시간"), *['{"articles": ["R1"]}'] * (len(prompts) - 1)]
+            return [RuntimeError("DPY-4024: 시간"), *['{"articles": ["R901"]}'] * (len(prompts) - 1)]
         got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask))
         assert got.error.startswith("DPY-4024") and not got.cards
 
@@ -270,7 +291,7 @@ class TestAsk:
                 turns.append(len(prompts))
                 return first if len(turns) == 1 else list(second)
             return ask
-        good, votes = '{"articles": ["R1"]}', K.VOTES
+        good, votes = '{"articles": ["R901"]}', K.VOTES
         got = asyncio.run(K.understand("무엇?", [card("XB_a2-1")], ask_with(['{"kind": "fix"}', *[bad] * votes], good)))
         assert (got.kind, got.cards, got.error, turns) == ("fix", ["d:XB_a2-1"], "", [1 + votes, 1]) and got.calls == 2 + votes      # 읽은 것은 다시 묻지 않는다. 다시 물은 것도 센다
         turns.clear()

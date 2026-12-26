@@ -188,7 +188,7 @@ def cards(changes: Iterable[E.Change], book: Book) -> list[Card]:
             rows.append({"unit": n, "types": [c.type for c in xs], "old_label": "" if me.added else me.label, "new_label": "" if gone else me.new_label or me.label,
                          "old": plain(text.old_text) if text else "", "new": plain(text.new_text) if text else ""})
         out.append(Card(top, d.title, u.new_label or u.label, u.title, [c.key for xs in units.values() for c in xs], rows, _lead(top, rows, book), d.short))
-    return sorted(out, key=lambda c: (book.unit(c.node).doc, book.unit(c.node).seq))
+    return sorted(out, key=lambda c: (book.unit(c.node).doc, [int(n) for n in re.findall(r"\d+", c.label)], book.unit(c.node).seq))      # 새로 끼워 넣은 조(제5조의2)도 번호의 차례로
 
 
 def _lead(top: str, rows: Sequence[dict], book: Book) -> list[tuple[str, str]]:
@@ -386,15 +386,49 @@ def _early(out: Answer, book: Book) -> list[dict]:
 
 # ── ① Select AI ──────────────────────────────────────────────────────────
 ARTICLE = re.compile(r"(?:제\s*)?(\d+(?:-\d+)?)\s*조(?!\s*원)(?:\s*의\s*(\d+))?")
+_LOOSE_ENDS, _NEAR_NAME = ("모범규준", "가이드라인"), 30      # 이름의 일부만 적어도 알아보는 규정의 끝말(「기준」 · 「규정」 은 내규의 이름이기도 하다) · 규정의 이름에서 번호까지의 글자 수
+
+
+def written(title: str) -> re.Pattern:
+    """문서의 이름을 그대로 적은 자리 — 띄어쓰기는 달라도 된다. 더 긴 이름의 끝(「표준내부통제기준」 속의 「내부통제기준」)은 아니다."""
+    return re.compile(r"(?<![가-힣A-Za-z0-9])" + r"\s*".join(map(re.escape, title.replace(" ", ""))))
+
+
+def named(text: str, cards: Iterable[Card]) -> dict[str, list[int]]:
+    """글에 이름이 적힌 외부 규정(문서 이름) → 이름이 끝난 자리들. 약칭으로 적어도, 「대체투자 모범규준」 처럼 이름의 말과 끝말만 적어도 그 규정이다."""
+    out: dict[str, list[int]] = {}
+    for doc, short in dict.fromkeys((c.doc, c.short) for c in cards):
+        ends = {m.end() for n in {doc, short} if n for m in written(n).finditer(text)}
+        if not ends and (tail := next((w for w in _LOOSE_ENDS if doc.endswith(w)), "")):
+            head = doc[:-len(tail)].replace(" ", "")
+            ends = {m.end() for m in re.finditer(rf"([가-힣]{{2,}})\s*{tail}", text) if m[1][:2] in head or m[1][-2:] in head}
+        if ends:
+            out[doc] = sorted(ends)
+    return out
 
 
 def numbered(text: str, cards: Iterable[Card], skip: Iterable[int] = ()) -> list[str]:
-    """글에 번호로 적힌 개정 조항. skip = 세지 않을 자리(내규의 이름 바로 뒤에 적은 번호는 그 내규의 조항이다)."""
-    number, at, skip = lambda m: (m[1], m[2] or ""), {}, set(skip)      # noqa: E731
+    """글에 번호로 적힌 개정 조항. 번호 앞에 규정의 이름을 적었으면 그 규정의 조항이다(제3조는 여러 규정에 있다). 조가 아닌 번호(가이드라인의 「1.」)는 이름을 함께 적은 것만.
+    skip = 세지 않을 자리(내규의 이름 바로 뒤에 적은 번호는 그 내규의 조항이다)."""
+    number, at, skip, cards = lambda m: (m[1], m[2] or ""), {}, set(skip), list(cards)      # noqa: E731
     for c in cards:
         if m := ARTICLE.search(c.label):
-            at.setdefault(number(m), []).append(c.node)
-    return list(dict.fromkeys(n for m in ARTICLE.finditer(text) if m.start() not in skip for n in at.get(number(m), [])))
+            at.setdefault(number(m), []).append(c)
+    docs, hits = named(text, cards), []
+    for m in ARTICLE.finditer(text):
+        if m.start() in skip or not (found := at.get(number(m))):
+            continue
+        near = max(((e, d) for d, ends in docs.items() for e in ends if e <= m.start()), default=(-1, ""))
+        hits += [(m.start(), c.node) for c in found if near[1] in ("", c.doc) or m.start() - near[0] > _NEAR_NAME]
+    for c in cards:
+        if m := re.fullmatch(r"(\d+)\.", c.label):
+            hits += [(e, c.node) for e in docs.get(c.doc, []) if re.match(rf"[」』\"'”’)\s]*(?:제\s*)?{m[1]}(?:[.\s(장]|$)", text[e:])]
+    return list(dict.fromkeys(n for _, n in sorted(hits)))
+
+
+def _about(entry: str, cards: Sequence[Card]) -> list[str]:
+    """LLM 이 적은 개정 조항의 이름 하나 → 개정 조항들. 번호 없이 규정의 이름만 적었으면 그 규정의 것 전부."""
+    return numbered(entry, cards) or [c.node for c in cards if c.doc in named(entry, cards)]
 
 
 async def nlp(question: str, cards: Sequence[Card], book: Book, ask: Ask, sql: SqlTool, *, effort: str = EFFORT, tell: Tell | None = None) -> list[Answer]:
@@ -447,7 +481,7 @@ async def _judge_asked(out: Answer, question: str, cards: Sequence[Card], ask: A
         out.calls += len(left)
         for i, raw in zip(left, await ask([prompts[i] for i in left], effort) if left else [], strict=True):
             try:
-                said[i] = (*_read(raw, names), numbered(" ".join(map(str, salvage(raw).get("revisions") or [])), cards))
+                said[i] = (*_read(raw, names), list(dict.fromkeys(c for x in salvage(raw).get("revisions") or [] for c in _about(str(x), cards))))
             except Exception as e:
                 said[i] = e
     good, lost = [x for x in said if isinstance(x, tuple)], [x for x in said if isinstance(x, Exception)]

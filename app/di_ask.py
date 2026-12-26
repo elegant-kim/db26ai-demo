@@ -20,7 +20,7 @@ from app import di_impact as E
 from app import di_onto as O
 from app import di_prompts as P
 from app.di_book import Book, Req
-from app.di_compare import CHECK, FIX, Answer, Card, numbered
+from app.di_compare import CHECK, FIX, Answer, Card, named, numbered, written
 from app.di_llm import Ask, salvage
 from app.redact import redact
 
@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 KINDS = {"fix": "개정 대상", "gap": "미반영 의무", "number": "조항 번호 변경", "order": "승인 및 정비 순서", "conflict": "내규 간 불일치", "none": "관련 개정 없음"}
 WHOLE = ("order", "conflict")          # 개정 전체를 보아야 답할 수 있는 질문
+_FIRST = 901                           # 개정 조항에 붙이는 번호의 처음
 VOTES = 3                              # 개정 조항은 여러 번 물어 과반을 쓴다 — 같은 질문이 돌릴 때마다 다른 조항으로 가지 않게
 # 질문의 종류마다 있어야 하는 말 — LLM 이 고른 종류를 그대로 믿지 않는다. 업무의 승인(「준법감시인 승인만으로 하던 광고」)을 물어도 order 로, 「어디를 고치나」 를 gap 으로 답한다
 _CUES = {"order": re.compile(r"이사회|대표이사|부서장|승인권자|결재|순서|차례|먼저|부터"),      # 「전결」 은 업무의 승인에도 쓰여 뺐다
@@ -78,7 +79,8 @@ def _listed(k: str, card: Card) -> str:
 async def understand(question: str, cards: Sequence[Card], ask: Ask, rules: Mapping[str, str] | None = None) -> Asked:
     """cards 에는 요지(`gists`)를 붙여 준다. rules = 회사 내규의 문서 코드와 이름."""
     t0, out, rules = time.time(), Asked(question), dict(rules or {})
-    names, codes = {f"R{i}": c for i, c in enumerate(cards, 1)}, {f"D{i}": c for i, c in enumerate(rules, 1)}
+    # 번호는 조의 번호가 될 수 없는 큰 수로 붙인다 — R1, R2 … 를 붙였더니 제75조를 "R75" 라고, 제9조를 "R9" 라고 답했다(2026-12-26, 개정 조항이 28개일 때)
+    names, codes = {f"R{i}": c for i, c in enumerate(cards, _FIRST)}, {f"D{i}": c for i, c in enumerate(rules, 1)}
     body = "\n".join(_listed(k, c) for k, c in names.items())
     listed = f"\n\n[회사 내규의 이름] {', '.join(rules.values())}" if rules else ""
     prompts = {"kind": f"{P.ASK_KIND}\n\n[질문]\n{question}", "articles": f"{P.ASK_WHICH}\n\n[개정된 외부 조항]\n{body}{listed}\n\n[질문]\n{question}"}
@@ -133,16 +135,11 @@ def _tidy(question: str) -> str:
     return question.replace("메뉴얼", "매뉴얼")
 
 
-def _written(title: str) -> re.Pattern:
-    """내규의 이름을 그대로 적은 자리 — 띄어쓰기는 달라도 된다. 더 긴 이름의 끝(「표준내부통제기준」 속의 「내부통제기준」)은 아니다."""
-    return re.compile(r"(?<![가-힣A-Za-z0-9])" + r"\s*".join(map(re.escape, title.replace(" ", ""))))
-
-
 def spoken(question: str, rules: Mapping[str, str], said: Iterable[str] = ()) -> list[str]:
     """질문이 이름을 든 내규의 코드. 그대로 적은 것은 규칙이 찾고, LLM 이 고른 것(said)은 이름의 끝말(지침, 매뉴얼 …) 바로 앞에 그 이름의 다른 말이 있을 때만 받는다."""
     left, out = _tidy(question), set()
     for code, title in sorted(rules.items(), key=lambda kv: -len(kv[1])):          # 긴 이름부터 — 「외화자산 내부통제기준」 은 「내부통제기준」 이 아니다
-        if (at := _written(title)).search(left):
+        if (at := written(title)).search(left):
             out.add(code)
             left = at.sub(" ", left)
     flat = left.replace(" ", "")
@@ -158,24 +155,22 @@ def spoken(question: str, rules: Mapping[str, str], said: Iterable[str] = ()) ->
 def pointed(question: str, cards: Iterable[Card], titles: Iterable[str] = ()) -> list[str]:
     """질문이 번호로 적은 개정 조항. 내규의 이름 뒤에 적은 번호(「심의 지침 제7조」)는 그 내규의 조항이다."""
     question = _tidy(question)
-    return numbered(question, cards, [m.end() for t in titles for m in re.finditer(_written(t).pattern + r"[」』\"'”’]?\s*의?\s*", question)])
+    return numbered(question, cards, [m.end() for t in titles for m in re.finditer(written(t).pattern + r"[」』\"'”’]?\s*의?\s*", question)])
 
 
 def settle(question: str, kind: str, articles: Iterable[str], names: Mapping[str, Card], titles: Sequence[str] = ()) -> tuple[str, list[str]]:
     """(질문의 종류, 개정 조항들). titles = 질문이 이름을 든 내규. 모르는 종류면 fix 로 본다. 관계없는 질문이면 none 이고 조항이 없다."""
     said, cards = {a.strip("[] ").upper() for a in articles}, list(names.values())
-    whole, by_number = [c.node for c in cards], pointed(question, cards, titles)
+    whole, by_number, docs = [c.node for c in cards], pointed(question, cards, titles), named(question, cards)
     every = not by_number and ("ALL" in said or (bool(titles) and not said))      # 업무를 말하지 않았다 — 내규의 이름만 말한 질문도 그렇다
-    if every:                                                      # 외부 규정의 이름을 들었으면 그 규정의 조항만
-        got = [c.node for c in cards if any(_written(n).search(question) for n in {c.doc, c.short} if n)] or whole
-    else:
-        got = by_number or [c.node for k, c in names.items() if k in said]
+    inside = lambda nodes: [c.node for c in cards if c.node in nodes and c.doc in docs] or nodes      # noqa: E731 — 외부 규정의 이름을 들었으면 그 규정의 조항만
+    got = inside(whole) if every else by_number or inside([c.node for k, c in names.items() if k in said])
     if kind in WHOLE:
         if every or _CUES[kind].search(question) or (kind == "order" and got and _WHO.search(question)):
             return kind, whole
         kind = "fix"
     if kind == "number":
-        moved = [c.node for c in cards if _has(c, "Renumbered")]
+        moved = inside([c.node for c in cards if _has(c, "Renumbered")])
         if not by_number:
             return kind, moved or got or whole
         if hit := [n for n in by_number if n in moved]:
