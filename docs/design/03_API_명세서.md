@@ -3,7 +3,7 @@
 > **정본은 라우트 정의와 docstring 이다** (`app/routes.py` + `app/routers/*.py`). 이 문서는
 > `scripts/gen_api_doc.py` 가 생성한다 — **손으로 고치지 말고 코드를 고친 뒤 다시 생성할 것.**
 > 엔드포인트를 추가·변경하면 같은 커밋에서 이 문서와 `CLAUDE.md` API 목록을 함께 갱신한다.
-> 전체 **182개** 엔드포인트 · 공통 prefix `/api`
+> 전체 **184개** 엔드포인트 · 공통 prefix `/api`
 
 ## 공통 규약
 
@@ -67,6 +67,8 @@
 | `GET` | `/api/nl2sql/recent-queries` | — | V$SQL 에서 Select AI 호출(DBMS_CLOUD_AI · SELECT AI) 최근 10건. | `app/routers/nl2sql.py:262` |
 | `GET` | `/api/nl2sql/synth/meta` | — | 합성 데이터 — 행 수 한도 · 만들 테이블의 DDL 과 COMMENT · 기본 지시문 · 실행 중 여부. | `app/routers/nl2sql.py:793` |
 | `POST` | `/api/nl2sql/synth/run` | NlSynthRequest | 합성 데이터 생성 — SSE(step · done · error). 데모 테이블 둘을 만들어 GENERATE_SYNTHETIC_DATA 로 채우고 조회 · 확인한 뒤 삭제한다. 실행 중이면 409 | `app/routers/nl2sql.py:800` |
+| `POST` | `/api/nl2sql/tas/ask` | NlTasAskRequest | 같은 질문을 TAS 와 Select AI 로 — SSE(event: step(part=tas · selectai) · done · error). | `app/routers/tas.py:94` |
+| `GET` | `/api/nl2sql/tas/meta` | — | 검색 공간의 상태와 등록된 대상 · 값 집합 · 예시 질문(정의는 DB 없이도 보인다). | `app/routers/tas.py:45` |
 | `GET` | `/api/profiles` | — | 등록된 AI 프로필 목록을 조회한다. | `app/routers/nl2sql.py:274` |
 | `POST` | `/api/profiles/create` | ProfileCreateRequest | DBMS_CLOUD_AI.CREATE_PROFILE — 폼을 attributes JSON 으로 만들어 PL/SQL 미리보기(preview_only) 또는 실행. | `app/routers/nl2sql.py:706` |
 | `DELETE` | `/api/profiles/{profile_name}` | — | DBMS_CLOUD_AI.DROP_PROFILE(force) — 화면은 확인 모달. | `app/routers/nl2sql.py:735` |
@@ -581,6 +583,13 @@
     rows_child: int = Field(12, ge=1, le=synth.MAX_CHILD_ROWS)
     user_prompt: str = Field(synth.DEFAULT_PROMPT, max_length=synth.MAX_PROMPT)
     test: bool = False
+```
+
+### `NlTasAskRequest`
+
+```python
+    question: str (필수)
+    profile_name: str = ''
 ```
 
 ### `NodeRequest`
