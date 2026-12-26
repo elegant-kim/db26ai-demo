@@ -434,6 +434,8 @@ class TestPaths:
         assert P.basis_kind(":basedOn", False) == P.BASIS_MENTIONS             # 다른 문서의 단위를 근거로 삼은 것은 그 단위를 따르는 것이다
         for rel in ("cites", "appliesMutatis", "implements"):
             assert P.basis_kind(rel, True) == P.basis_kind(rel, False) == P.BASIS_MENTIONS
+        assert P.basis_kind("cites", True, same_article=True) == P.BASIS_SUPPLEMENTS       # 있던 조에 넣은 새 항이 그 조의 다른 항을 가리켰다
+        assert P.basis_kind("cites", False, same_article=True) == P.basis_kind("implements", True, same_article=True) == P.BASIS_MENTIONS
         assert {r for r in Q.ADDED_RELS if P.basis_kind(r, True) != P.BASIS_MENTIONS} == {"exceptionTo", "basedOn", "delegatedBy", "formFor"}
         assert {r for r in Q.ADDED_RELS if P.basis_kind(r, False) != P.BASIS_MENTIONS} == {"exceptionTo"}
 

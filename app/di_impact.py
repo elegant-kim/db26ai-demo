@@ -360,7 +360,7 @@ class _Engine:
             out.append(_Cause(root, kind.lower(), [c.key for c in cs], frozenset(a for c in cs for a in c.aspects), below=kind == "Repealed"))
         keys = {c.key for c in live}
         for c, n, rel, y in P.added_bases([r for r in self.q["added"] if r[0] in keys], [r for r in self.q["added_basis"] if r[0] in keys], self.parts):
-            kind = P.basis_kind(rel, self.doc.get(n) == self.doc.get(y))
+            kind = P.basis_kind(rel, self.doc.get(n) == self.doc.get(y), self.line(n)[-1] == self.line(y)[-1])
             how = {P.BASIS_LIMITS: "restricted", P.BASIS_SUPPLEMENTS: "supplemented", P.BASIS_MENTIONS: "mentioned"}[kind]
             same = next((x for x in out if (x.target, x.how, x.by) == (y, how, n)), None)
             if same:

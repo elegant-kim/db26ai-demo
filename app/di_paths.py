@@ -205,16 +205,18 @@ BASIS_MENTIONS = "가리킴"      # 그 밖 — 준용, 인용, 다른 문서의
 _SUPPLEMENTING = ("basedOn", "delegatedBy", "formFor")
 
 
-def basis_kind(rel: str, same_document: bool) -> str:
+def basis_kind(rel: str, same_document: bool, same_article: bool = False) -> str:
     """새로 적힌 관계가 그 대상에 하는 일(설계 5.1) — 「제한」 과 「보충」 은 대상에 기대던 조문을 봐야 하고, 「가리킴」 은 함께 볼 것으로만 싣는다.
 
     rel = 관계 이름(`exceptionTo` · `:exceptionTo`), same_document = 관계를 적은 단위와 대상이 같은 문서인가. 다른 문서의 단위를 근거로 삼은 새
     조문은 그 단위를 따르는 것이지 고치는 것이 아니다(협회 규정의 새 조가 시행령의 조를 근거로 삼았다).
+    same_article = 둘이 같은 조 안에 있는가. 있던 조에 새로 넣은 항이 「제3항의 ○○에 대한 …은」 처럼 그 조의 다른 항을 가리키면, 글에 「에 따라」 가 없어도
+    그 항이 정한 것에 보태는 것이다(다른 조에서 가리킨 것은 알 수 없다 — 가리킴으로 둔다).
     """
     name = rel.lstrip(":")
     if name == "exceptionTo":
         return BASIS_LIMITS
-    if same_document and name in _SUPPLEMENTING:
+    if same_document and (name in _SUPPLEMENTING or (same_article and name == "cites")):
         return BASIS_SUPPLEMENTS
     return BASIS_MENTIONS
 

@@ -233,7 +233,10 @@ class TestRules:
         assert small("Added", "X_a1_p2", lean, ("DutyAdded",), (("exceptionTo", "X_a1_p1"),), cited="제1조제1항 단서에 따라 할 수 있다.") == {"G_a1": (E.REVIEW, "restricted")}
         assert small("Added", "X_a1_p2", lean, ("DutyAdded",), (("basedOn", "X_a1_p1"),)) == {"G_a1": (E.REFER, "supplemented")}
         assert small("Added", "X_a1_p2", [("G_a1", "implements", "X_a1_p1")], ("DutyAdded",), (("basedOn", "X_a1_p1"),)) == {"G_a1": (E.REVIEW, "supplemented")}
-        assert small("Added", "X_a1_p2", lean, ("DutyAdded",), (("cites", "X_a1_p1"),)) == {"G_a1": (E.REFER, "mentioned")}
+        # 같은 조의 다른 항을 가리킨 새 항(「제1항의 상품에 대한 해제일은 …」)은 그 항이 정한 것에 보태는 것이다 — 준용한 것은 아니다
+        assert small("Added", "X_a1_p2", lean, ("DutyAdded",), (("cites", "X_a1_p1"),)) == {"G_a1": (E.REFER, "supplemented")}
+        assert small("Added", "X_a1_p2", [("G_a1", "implements", "X_a1_p1")], (), (("cites", "X_a1_p1"),)) == {"G_a1": (E.REVIEW, "supplemented")}
+        assert small("Added", "X_a1_p2", lean, ("DutyAdded",), (("appliesMutatis", "X_a1_p1"),)) == {"G_a1": (E.REFER, "mentioned")}
 
     @pytest.mark.parametrize("sentence, cited, want", [
         ("제5조제1항 단서에 따라 보고할 수 있다.", "제5조제1항", True), ("제5조 제1항단서에도 불구하고", "제5조제1항", True),
