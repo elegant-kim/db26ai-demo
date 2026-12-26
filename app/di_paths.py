@@ -176,7 +176,7 @@ def added_bases(added: Iterable[tuple[str, str, str]], basis: Iterable[tuple[str
     신설 단위는 윗단위도 **같은 개정에서** 새로 생겼으면 그 윗단위가 적은 것을 물려받는다(새 항 아래의 새 호 · 목). 윗단위가 이미 있던 단위면
     물려받지 않는다 — 그 윗단위에 기대던 것은 경로 질의가 준다. 가리킨 것이 같은 개정에서 생긴 단위이면 뺀다(그것에 기대던 조문은 없다).
     added = `added` 질의의 줄(변경, 신설 단위, 개정), basis = `added_basis` 질의의 줄(변경, 단위, 관계, 가리킨 단위, 개정) — 변경마다 그 변경이
-    적은 관계만 온다(변경 사건의 `newlyRefersTo`).
+    적은 관계만 온다(변경 이벤트의 `newlyRefersTo`).
     """
     up = dict(parts)
     rows = list(added)

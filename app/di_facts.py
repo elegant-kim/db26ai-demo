@@ -151,7 +151,7 @@ class Facts:
         for t in O.approval_axioms(self.ns, mapping):
             self.add("REL", *t)
 
-    # ── 변경 사건 ──
+    # ── 변경 이벤트 ──
     def revision(self, key: str, doc: str, effective: str | None = None, label: str | None = None) -> None:
         s = self.d(key)
         self.add("CHG", s, O.TYPE, O.v("Revision"))

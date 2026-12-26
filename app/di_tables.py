@@ -76,7 +76,7 @@ TABLES: dict[str, Table] = {
     "DIA_REVISION": Table("개정", "rev", "외부 규정의 개정 한 건", _SPACE, {
         "revision_id": "개정의 번호", "space_key": "문서 세트의 키", "rev_key": "개정 ID", "doc_code": "개정된 문서 코드", "from_doc_id": "개정 전 버전", "to_doc_id": "개정 후 버전", "label": "개정 이름", "effective": "시행일",
         **_LAYER, "notes": "확인 사항(JSON)"}, uses=(SELECT_AI, RDF)),
-    "DIA_CHANGE": Table("변경 사건", "rev", "개정으로 바뀐 조항 하나. 신설, 개정, 삭제, 번호 변경", _REV, {
+    "DIA_CHANGE": Table("변경 이벤트", "rev", "개정으로 바뀐 조항 하나. 신설, 개정, 삭제, 번호 변경", _REV, {
         "change_id": "변경의 번호", "revision_id": "개정", "change_key": "변경 ID", "prov_id": "바뀐 조항의 ID", "old_clause_id": "개정 전 조항", "new_clause_id": "개정 후 조항",
         "change_type": "유형(Added 신설, Amended 개정, Repealed 삭제, Renumbered 번호 변경)", "aspects": "변경의 성격(수치, 의무, 용어, 예외)(JSON)", "req_key": "바뀐 요건", "term_key": "바뀐 용어", "old_value": "개정 전 수치",
         "new_value": "개정 후 수치", "old_label": "개정 전 이름", "new_label": "개정 후 이름", "effective": "시행일", "effective_for": "시행일의 적용 대상", "refers": "새로 인용한 조항(JSON)", **_LAYER, "note": "변경 내용"}, uses=(SELECT_AI, RDF)),

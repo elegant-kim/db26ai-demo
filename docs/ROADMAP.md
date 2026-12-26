@@ -191,7 +191,7 @@ Phase 1 실측 결과, 4가지 검색 모드 중 **2개가 문서화된 스펙�
 | 0-3 | `.gitignore` 보강 — `docs/*.sql`, `*.log`, 백업 패턴 | `.gitignore` | **Opus 5** | 5분 |
 | 0-4 | `.claude/settings.local.json` — 사경로(`/Users/elegant/…`) 제거, 평문 Google 키 포함 항목 삭제 | 정리된 설정 | **Opus 5** | 10분 |
 | 0-5 | prunable worktree 정리 (`git worktree prune`) | — | **Opus 5** | 5분 |
-| 0-6 | *(선택)* 키 로테이션 — Groq·Google·OCI Auth Token 재발급 | — | **사용자 직접** | 20분 |
+| ~~0-6~~ | ~~*(선택)* 키 로테이션 — Groq·Google·OCI Auth Token 재발급~~ — Google 키는 사용자가 폐기했고(2026-12-26) 나머지는 하지 않는다(같은 날 사용자 결정) | — | — | — |
 
 > **0-6은 선택 사항으로 강등(2026-09-04 판단).** 전 브랜치·태그 검사 결과 시크릿이 git 이력에
 > **올라간 적이 없다**(`git log -S` 0건). 네트워크 노출이 없었으므로 침해로 볼 근거가 없고,

@@ -25,7 +25,7 @@
 조문 사이의 경로 질의는 **서로 인용하는 고리 위의 단위에는 그 단위 자신도** 돌려준다(「기대는」 걸음과 「내려가는」 걸음만으로 제 자신에게 돌아온다) —
 바뀐 조문 자신이지 영향 받는 조문이 아니다. 앱이 뺀다(`di_paths.without_self`, `impact_of` 의 답에서는 표적을). 「개정으로 새로 적힌 관계」(신설 단위가 적은 것과,
 있던 단위에 개정으로 새로 적힌 것)는 `added_basis` 가 **변경 층에만** 물어 준다 — 그 관계는 추론 밖이라 `directlyDependsOn` 으로 올라가지 않고
-(잎 관계로 묻는다), 어느 변경이 적었는지는 변경 사건의 `newlyRefersTo` 가 가리킨다(단위에 붙은 사실만으로는 한 층에 개정이 여럿일 때 모른다).
+(잎 관계로 묻는다), 어느 변경이 적었는지는 변경 이벤트의 `newlyRefersTo` 가 가리킨다(단위에 붙은 사실만으로는 한 층에 개정이 여럿일 때 모른다).
 그 대상에 기대던 조문은 `impact_of` · `below_of` 나 앱의 경로 풀기가 잇는다(`di_paths.added_bases` · `basis_kind`).
 """
 from __future__ import annotations
@@ -181,7 +181,7 @@ def for_change(q: Query, change_iri: str) -> str:
 
 
 def impact_of(target_iri: str, path: str = PATH_ALL) -> str:
-    """단위 하나가 바뀌었다고 할 때 닿는 단위 — 변경 사건 없이 묻는다(`target_iri` 는 `<…>`). 내부 문서의 것만 남기기는 앱이 한다."""
+    """단위 하나가 바뀌었다고 할 때 닿는 단위 — 변경 이벤트 없이 묻는다(`target_iri` 는 `<…>`). 내부 문서의 것만 남기기는 앱이 한다."""
     return f"SELECT DISTINCT ?x WHERE {{ ?x {path} {target_iri} }}"
 
 

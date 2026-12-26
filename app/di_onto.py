@@ -153,7 +153,7 @@ PROPS: tuple[Prop, ...] = (
     Prop("withinTopic", "상위 주제(전체)", "INF", note="broaderTopic의 추이적 폐쇄"),
     Prop("broaderTopic", "상위 주제", "REL", "withinTopic", "하위 주제 → 상위 주제"),
     Prop("hasTopic", "주제", "LLM", note="조항 → 주제. 영향 범위 산출에는 미사용"),
-    # 변경 사건(설계 4.10) — 추론 밖
+    # 변경 이벤트(설계 4.10) — 추론 밖
     Prop("changes", "변경 조항", "CHG", note="변경 이벤트 → 변경된 조항"), Prop("changeType", "변경 유형", "CHG", note="신설, 개정, 삭제, 번호 변경"),
     Prop("aspect", "변경 내용", "CHG", note="기준 수치, 용어 정의, 의무 신설, 적용 범위 등"),
     Prop("inRevision", "소속 개정", "CHG", note="변경 이벤트 → 개정"), Prop("revisionOf", "개정 대상 문서", "CHG", note="개정 → 문서"),
