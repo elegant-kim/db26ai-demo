@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from app import di_advice as V
 from app import di_impact as E
@@ -27,7 +27,7 @@ REL_NAMES = {
     "dependsOnDefinition": "용어 정의 참조", "cites": "인용", "inheritsContent": "내용 의존 상속", "inheritsDefinition": "정의 의존 상속", "inheritsCite": "인용 상속",
     "usesTerm": "용어 사용", "adoptsTerm": "용어 대응", P.DOWN: "하위 조항",
 }
-BASIS_NAMES = {"text": "본문 명시", "ai": "내용 판단", "inferred": "추론", "structure": "조항 계층"}
+BASIS_NAMES = {"text": "본문 명시", "ai": "내용 판단", "inferred": "추론", "structure": "조항 계층", "place": "반영 위치"}
 # 검사(`di_advice.check` …)에 걸린 것의 종류 — 화면의 꼬리표
 ISSUE_NAMES = {
     "lost": "현행 문구 누락", "cite": "인용 오류", "habit": "인용 방식", "source": "근거 조항 미기재", "number": "근거 없는 수치", "value": "기준 수치 미충족", "broken": "문장 오류",
@@ -93,8 +93,9 @@ def _req(book: Book, node: str) -> dict:
     return {"node": node, "label": (q.label or q.text) if q else "", "text": q.text if q else "", "kind": O.label_of(q.kind) if q else ""}
 
 
-def path(book: Book, f: E.Finding) -> list[dict]:
-    """까닭의 길 — 내규 조항에서 바뀐 조항까지. 새 조항이 제한 · 보충한 조항에 닿았으면 그 새 조항까지."""
+def path(book: Book, f: E.Finding, unit_of: Mapping[str, str] | None = None) -> list[dict]:
+    """까닭의 길 — 내규 조항에서 바뀐 조항까지. 새 조항이 제한 · 보충한 조항에 닿았으면 그 새 조항까지.
+    새 의무를 반영할 내규 조항에서 끝나는 길이면(그 의무와 이어진 관계는 없다) 그 의무를 정한 조항을 끝에 붙인다. unit_of = 변경 → 바뀐 조항."""
     out, x = [], f.unit
     for s in f.path:
         out.append({"from": x, "from_name": book.name(x), "rel": s.rel, "rel_name": REL_NAMES.get(s.rel, s.rel), "to": s.to, "to_name": book.name(s.to), **evidence(book, x, s)})
@@ -104,6 +105,9 @@ def path(book: Book, f: E.Finding) -> list[dict]:
         proof = book.links.get((by, rel, f.target))
         out.append({"from": x, "from_name": book.name(x), "rel": rel, "rel_name": REL_NAMES.get(rel, rel), "to": by, "to_name": book.name(by, new=True), "reversed": True,
                     **(_written(proof) if proof else {"basis": "text"})})
+    end = book.doc_of(x)
+    if not by and f.path and end and end.internal and (src := next((u for c in f.changes if (u := (unit_of or {}).get(c))), "")):
+        out.append({"from": x, "from_name": book.name(x), "rel": "place", "rel_name": "신설 의무의 반영 위치", "to": src, "to_name": book.name(src, new=True), "basis": "place"})
     return out
 
 
@@ -166,9 +170,9 @@ def view(result: E.Result, book: Book) -> dict:
         return {"unit": f.unit, "name": name(f.unit), "text": book.unit(f.unit).text, "action": f.action, "action_label": E.ACTIONS[f.action],
                 "kind": f.kind, "kind_label": E.KINDS[f.kind], "why": f.why, "changes": f.changes, "change_units": list(dict.fromkeys(unit_of[c] for c in f.changes)),
                 "target": f.target, "target_name": name(f.target), "hops": f.hops, "link": f.link, "link_label": E.LINKS[f.link], "ai": f.ai,
-                "upstream": f.upstream, "upstream_name": name(f.upstream), "path": path(book, f), "facts": f.facts,
+                "upstream": f.upstream, "upstream_name": name(f.upstream), "path": path(book, f, unit_of), "facts": f.facts,
                 "verdict_label": E.VERDICTS.get(f.facts.get("verdict", ""), ""),
-                "also": [{"unit": a.unit, "name": name(a.unit), "text": book.unit(a.unit).text, "path": path(book, a), "facts": a.facts} for a in f.also]}
+                "also": [{"unit": a.unit, "name": name(a.unit), "text": book.unit(a.unit).text, "path": path(book, a, unit_of), "facts": a.facts} for a in f.also]}
 
     items = [{
         "node": i.node, "name": name(i.node), "title": book.unit(i.node).title, "doc": book.unit(i.node).doc, "doc_title": d.title if (d := book.doc_of(i.node)) else "",

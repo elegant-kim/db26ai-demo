@@ -294,6 +294,10 @@ class TestNewProvisions:
             "G_a2": (E.REVISE, "value"), "M_a1": (E.FOLLOW, "chain"),        # 새 조항은 5년, 지침은 3년 — 지침을 따르는 매뉴얼도 함께 본다
             "G_a4": (E.ADD, "gap"), "M_a2": (E.FOLLOW, "chain")}             # 새 의무를 적을 조와, 그 조에 기대는 매뉴얼
         assert _items(r)["M_a2"].findings[0].upstream == "d:G_a4"
+        # 새 의무를 적을 조에서 끝나는 길에는 그 의무를 정한 외부 조항을 붙인다 — 화면의 영향 경로는 외부 조항에서 시작한다
+        way = next(i for i in W.view(r, b)["items"] if i["node"] == "d:M_a2")["findings"][0]["path"]
+        assert [(x["from"], x["basis"], x["to"]) for x in way] == [("d:M_a2", "text", "d:G_a4"), ("d:G_a4", "place", "d:X_a3_i2")]
+        assert W.path(b, _items(r)["M_a2"].findings[0])[-1]["to"] == "d:G_a4"
 
     def test_a_provision_already_holding_a_sister_duty_is_where_the_new_one_goes(self):
         a, b = self.material()

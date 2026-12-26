@@ -44,7 +44,7 @@ export type AskKind = 'fix' | 'gap' | 'number' | 'order' | 'conflict' | 'none'
 export interface DocRef { code: string; title: string }
 export interface Asked { question: string; kind: AskKind; kind_label: string; cards: string[]; docs: DocRef[]; ms: number; calls?: number; error: string }
 
-export type Basis = 'text' | 'ai' | 'inferred' | 'structure'
+export type Basis = 'text' | 'ai' | 'inferred' | 'structure' | 'place'
 /** 영향 경로의 한 칸 — 어느 조항이 무슨 관계로 어디에 이어지고, 그 근거가 무엇인가 */
 export interface PathStep {
   from: string; from_name: string; rel: string; rel_name: string; to: string; to_name: string; basis: Basis; reversed?: boolean
@@ -271,8 +271,8 @@ type Tone = 'default' | 'primary' | 'positive' | 'negative' | 'warm' | 'info' | 
 export const ACTION_TONE: Record<string, Tone> = { revise: 'negative', add: 'primary', review: 'warm', follow: 'info', refer: 'default', keep: 'positive' }
 export const PICK_TONE: Record<Pick['action'], Tone> = { fix: 'negative', check: 'info' }
 export const CHANGE_TONE: Record<string, Tone> = { 신설: 'positive', 개정: 'warm', 삭제: 'negative', '번호 변경': 'info' }
-export const BASIS_LABEL: Record<Basis, string> = { text: '본문 명시', ai: '내용 판단', inferred: '추론', structure: '조항 계층' }
-export const BASIS_TONE: Record<Basis, Tone> = { text: 'positive', ai: 'warm', inferred: 'info', structure: 'default' }
+export const BASIS_LABEL: Record<Basis, string> = { text: '본문 명시', ai: '내용 판단', inferred: '추론', structure: '조항 계층', place: '반영 위치' }
+export const BASIS_TONE: Record<Basis, Tone> = { text: 'positive', ai: 'warm', inferred: 'info', structure: 'default', place: 'primary' }
 
 /** 「2026-12-23T10:58:46Z」 · Oracle 의 UTC 글 → 현지 시각. 시간대가 없으면 UTC 로 본다 */
 export const utc = (s: string | null | undefined) => (s && !/Z|[+-]\d\d:?\d\d$/.test(s) ? `${s.replace(' ', 'T')}Z` : s ?? '')

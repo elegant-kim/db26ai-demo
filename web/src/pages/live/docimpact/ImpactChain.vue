@@ -20,7 +20,7 @@ function evidence(p: PathStep): string {
 }
 /** 추론한 관계가 내용으로 판단한 관계에서 나왔으면 둘 다 */
 function basis(p: PathStep): Basis[] {
-  if (p.basis === 'structure') return []
+  if (p.basis === 'structure' || p.basis === 'place') return []
   return p.basis === 'inferred' && (p.requirements?.some((r) => r.ai) || p.of?.basis === 'ai') ? ['inferred', 'ai'] : [p.basis]
 }
 const steps = computed(() => [...props.finding.path].reverse())

@@ -676,7 +676,7 @@ def ontology(card: Card, result: E.Result, book: Book, advices: V.Advices | None
             continue
         a = advices.by_node.get(i.node) if advices and f.action in E.TO_DO else None
         out.picks.append(Pick(i.node, FIX if f.action in E.TO_DO else CHECK, f.why, a.head if a else "", "\n".join(f"{r.label} {r.new or '삭제'}" for r in a.rows) if a else "",
-                              path=W.path(book, f)))
+                              path=W.path(book, f, {c.key: c.unit for c in result.changes})))
     order = {u.node: k for k, u in enumerate(tops_of(book))}
     out.picks.sort(key=lambda p: (list(PICKS).index(p.action), order.get(p.node, 0)))
     reached = {book.line(n)[-1] for c in card.changes for n in result.reach.get(c, ())} | {i.node for i in result.items if any(mine & set(f.changes) for f in i.findings)}
