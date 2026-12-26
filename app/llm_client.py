@@ -126,6 +126,14 @@ def mended(text: str) -> str:
     return text
 
 
+_KANA = re.compile(r"[ぁ-ゖァ-ヺ]{2,}")
+
+
+def strayed(prompt: str, answer: str) -> bool:
+    """한국어로 물었는데 일본어가 섞여 온 답 — 2026-12-26 실측(gpt-oss-120b, 조항을 판정하는 질문 수백 개)에서 둘이었다. 문장 가운데서 일본어로 넘어간다(「3영업일이라고 명시하고いるが …」)."""
+    return bool(_KANA.search(answer)) and not _KANA.search(prompt)
+
+
 async def _generate(conn, text: str, attributes: dict | None = None, action: str = "chat", profile: str = "") -> str:
     """GENERATE 한 번. `attributes` 는 이번 호출에만 쓰는 프로필 속성이다(temperature · max_tokens · model · object_list) — 프로필은 그대로 둔다.
     action = chat(기본) 또는 showsql(자연어 → SQL 문장 — object_list 의 테이블로). profile 을 주면 앱의 chat 프로필 대신 그 프로필로 묻는다."""
@@ -237,7 +245,11 @@ class ChatPool:
                 try:
                     if conn is None:
                         conn = await connect_standalone(self.call_timeout_ms)
-                    return await _generate(conn, prompt, attributes, action, profile)
+                    said = await _generate(conn, prompt, attributes, action, profile)
+                    if action != "chat" or attempt or not self.retries or not strayed(prompt, said):
+                        return said
+                    logger.warning("LLM 의 답에 일본어가 섞였다 — 다시 묻는다: %s", redact(said)[:120])
+                    prompt = f"{prompt}\n\n한국어로만 답한다."
                 except (oracledb.Error, OSError) as e:
                     last = e
                     logger.warning("LLM 질문 실패(%d번째): %s", attempt + 1, redact(str(e))[:400])

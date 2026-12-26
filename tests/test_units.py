@@ -466,6 +466,15 @@ class TestChatPool:
             a, b = await chat.ask(["가", "나"])
         assert isinstance(a, oracledb.DatabaseError) and b == "답"
 
+    async def test_일본어가_섞인_답은_한_번_다시_묻는다(self, monkeypatch):
+        """2026-12-26: 조항을 판정한 답의 사유가 문장 가운데서 일본어로 넘어갔다. 다시 물어도 그러면 그 답을 쓴다 — 끝없이 묻지 않는다."""
+        from app.llm_client import ChatPool
+        self._patch(monkeypatch, lambda text, n: "3영업일이라고 명시하고いるが、不整合" if "나" in text or "한국어로만" not in text else "7영업일로 수정한다")
+        async with ChatPool(2) as chat:
+            assert await chat.ask(["가"]) == ["7영업일로 수정한다"] and len(self.sent) == 2
+            assert "いる" in (await chat.ask(["나"]))[0] and len(self.sent) == 4
+            assert "いる" in (await chat.ask(["다"], action="showsql"))[0] and len(self.sent) == 5
+
     async def test_SQL_만들기는_테이블_목록까지_따로_준다(self, monkeypatch):
         from app import llm_client
         self._patch(monkeypatch, lambda text, n: "SELECT 1 FROM dual")
