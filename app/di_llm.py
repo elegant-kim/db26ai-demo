@@ -69,8 +69,8 @@ UPPER_PICKS = 4          # 제목 목록에서 고른 윗문서의 조 가운데
 FORM = 1                 # 서식의 차례(`DOC_RANK`) — 서식은 의무를 정하는 글이 아니라 의무를 할 때 쓰는 종이다
 ARTICLE_MAX = 2600       # 조 하나를 적을 글자 수 — 넘으면 호 아래를 줄인다
 LIST_MAX = 260           # 한 질문에 줄 제목의 수
-HOMES_MAX = 12           # 새 의무 하나와 비교할 내부 조의 수
-NEW_NEAR = 10            # 새로 생긴 숫자 하나와 비교할 내부의 숫자의 수(글이 닮은 차례)
+HOMES_MAX = 16           # 새 의무 하나와 비교할 내부 조의 수
+NEW_NEAR = 30            # 새로 생긴 숫자 하나와 비교할 내부의 숫자의 수(글이 닮은 차례)
 SAYS_BASIS = ("basedOn", "appliesMutatis", "delegatedBy")      # 번호로 가리킨 것 가운데 「여기서 나왔다」 는 뜻인 것
 AWAY_TAIL = 70           # 다른 규범의 이름과 「따른다 · 지켜야 한다」 사이의 글자 수 — 이보다 멀면 그 사이에 스스로 정한 것이 있다
 
@@ -1202,7 +1202,7 @@ class Reader:
             up = u.parent if u.parent is not None and u.parent.text else u
             chain = {a.addr for a in chain_of(u)}
             excepts = any(c.rel == "exceptionTo" and c.src in chain for c in self.got[k].cites)
-            for home in list(dict.fromkeys([*self.homes[at], *self.alike(k, u, keys), *self.near(u, keys, 4), *self.near(up, keys, 2)]))[:HOMES_MAX]:
+            for home in list(dict.fromkeys([*self.homes[at], *self.alike(k, u, keys), *self.near(u, keys), *self.near(up, keys, 2)]))[:HOMES_MAX]:
                 sheet = Sheet()
 
                 def holds(a: dict, sheet=sheet) -> dict | None:
@@ -1380,9 +1380,7 @@ class Reader:
 
     def number_pairs(self, kind: str, task: str, verdict: Callable[[dict], bool | None], why: str,
                      rows: Iterable[tuple[Key, Req, XUnit, list[tuple[Key, Req]]]], once: bool = True, effort: str = "low") -> _Job:
-        """내부의 숫자 하나와 윗문서의 숫자 하나를 마주 놓고 묻는다 → 숫자마다 그렇다고 한 것 가운데 하나를 잇는다(once 가 아니면 모두).
-
-        하나를 고를 때는 같은 종류의 숫자(미리 두는 시간이면 윗문서의 미리 두는 시간), 많이 그렇다고 한 것, 앞의 것의 차례다."""
+        """내부의 숫자 하나와 윗문서의 숫자 하나를 마주 놓고 묻는다 → 숫자마다 그렇다고 한 것을 고른다(`choose`, once 가 아니면 모두)."""
         def read(a: dict) -> dict | None:
             yes = verdict(a)
             return None if yes is None else {"yes": {"why": _cut(why + _flat(str(a.get("theirs") or "")), 180)}} if yes else {}
@@ -1402,9 +1400,20 @@ class Reader:
                 if v:
                     found[me].append((alike, ReqLink(me, "implements", to, v["yes"].info["why"], v["yes"].share)))
             for rows in found.values():
-                self.out.req_links += [max(rows, key=lambda r: (r[0], r[1].share))[1]] if once else [link for _, link in rows]
+                self.out.req_links += [self.choose(rows)] if once else [link for _, link in rows]
 
         return _Job([q for q, *_ in qs], take)
+
+    @staticmethod
+    def choose(rows: list[tuple[bool, ReqLink]]) -> ReqLink:
+        """그렇다고 한 숫자 가운데 이을 것 하나. 한 문서 안에서는 같은 종류의 숫자(미리 두는 시간이면 윗문서의 미리 두는 시간)가 먼저고, 문서끼리는 **많이 그렇다고 한 것**이 먼저다.
+
+        문서를 가리지 않고 종류부터 보았더니, 회사 규정의 상관없는 「5영업일 전까지」 가 협회의 심사 기한을 밀어냈다(2026-12-26). 같으면 앞의 것이다."""
+        best: dict[str, tuple[bool, ReqLink]] = {}
+        for row in rows:
+            doc = row[1].to[0]
+            best[doc] = max(best.get(doc, row), row, key=lambda r: (r[0], r[1].share))
+        return max(best.values(), key=lambda r: (r[1].share, r[0]))[1]
 
     def new_numbers(self) -> _Job:
         """개정으로 새로 생긴 숫자마다 — 같은 일을 이미 정해 둔 내부의 숫자. 새 숫자 하나를 여러 조문이 정해 두었을 수 있다."""

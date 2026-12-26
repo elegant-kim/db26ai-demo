@@ -621,6 +621,15 @@ class TestNumbers:
             got, _ = read([doc(text, "2026-01-01"), docs()[2]], Fake(lead=lead), votes=3)
             assert [x.to[2] for x in got.req_links] == [want]
 
+    def test_an_unrelated_lead_time_of_another_document_does_not_win(self):
+        """종류가 같은 것을 먼저 고르는 것은 한 문서 안에서만이다 — 회사 규정의 상관없는 「미리 두는 시간」 이 협회의 심사 기한을 밀어내면 안 된다."""
+        at = lambda c, u: (c, "1", u, 0)      # noqa: E731
+        link = lambda c, u, share: L.ReqLink(at("G", "a8"), "implements", at(c, u), "", share)      # noqa: E731
+        own, sro = (True, link("R", "a18", 2 / 3)), (False, link("K", "a44", 1.0))
+        assert L.Reader.choose([own, sro]).to[0] == "K" and L.Reader.choose([sro, own]).to[0] == "K"
+        assert L.Reader.choose([(False, link("K", "a44", 1.0)), (True, link("K", "a50", 2 / 3))]).to[2] == "a50"
+        assert L.Reader.choose([(False, link("K", "a44", 1.0)), (True, link("R", "a18", 1.0))]).to[0] == "R"
+
     def test_numbers_too_are_tied_to_the_nearest_only(self):
         """매뉴얼의 점검 횟수는 지침의 것을, 지침의 것은 새로 생긴 기준의 것을 따른다 — 매뉴얼과 기준 사이는 그래프의 경로가 잇는다."""
         new = OUT + "제4조(점검) 회사는 광고물을 연 1회 이상 점검하여야 한다.\n"
