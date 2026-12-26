@@ -196,6 +196,7 @@ def view(result: E.Result, book: Book) -> dict:
     side = lambda r: {**r, "name": name(r["unit"]), "amount": E.amount(r["value"], r["unit_of"]), "label": _req(book, r["requirement"])["label"]}      # noqa: E731
     revisions = [{"key": r.node, "doc": r.doc, "doc_title": book.docs[r.doc].title, "doc_short": book.docs[r.doc].short or book.docs[r.doc].title, "label": r.label, "effective": r.effective, "notes": list(r.notes),
                   "changes": sum(c.revision == r.node for c in result.changes)} for r in book.revisions.values() if any(c.revision == r.node for c in result.changes)]
+    revisions.sort(key=lambda r: r["effective"] or "", reverse=True)               # 최근에 시행되는 것부터
     todo = [i for i in items if i["action"] in E.TO_DO]
     return {
         "revisions": revisions, "changes": changes, "items": items, "gaps": gaps,

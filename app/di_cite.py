@@ -437,6 +437,9 @@ def _read_piece(ctx: _Ctx, pos: int, target: XDoc | None, kind: str, chain: dict
         i = m.end()
         j = i + 1 if text[i:i + 1] == " " else i
         nxt = _TOKEN.match(text, j)
+        if nxt is not None and g == "same" and _tok_kind(nxt) == "same" and _tok_level(nxt, "same") > level:     # 「같은 조 같은 항 제2호」
+            m = nxt
+            continue
         if nxt is None or _tok_kind(nxt) not in _LEVEL or (_LEVEL[_tok_kind(nxt)] <= level and g != "xw"):       # 더 깊은 조각만 잇는다(별표 뒤에는 조 · 호가 온다)
             break
         if g == "xw":
@@ -527,6 +530,8 @@ def _cites_in(ctx: _Ctx) -> list[Cite]:
             target = ctx.lib.as_of(code, ctx.doc.version) if code is not None else None
             chain = {}
             pieces, i, target = _read_run(ctx, first_at, target, "doc" if code else "outside", chain)
+        if code is not None and target is not None and target.code != code:      # 「같은 조」 가 앞에 가리킨 다른 문서의 것이었다
+            code, name = target.code, ctx.last_doc[1] if ctx.last_doc and ctx.last_doc[0] == target.code else target.title
         cross = code != ctx.doc.code
         boxed = text[:start_at].rstrip().endswith("(") and text[i:i + 1] == ")"
         rel, why = _relation(ctx, start_at, i, target if code is not None else None, boxed)

@@ -28,7 +28,13 @@ const router = useRouter()
 // ── 분석할 개정 ──
 const revisions = computed(() => s.info?.revisions ?? [])
 const chosen = ref<string[]>([])
-watch(revisions, (v) => { chosen.value = v.filter((r) => !chosen.value.length || chosen.value.includes(r.key)).map((r) => r.key) }, { immediate: true })
+/** 처음에는 마지막으로 분석한 개정, 없으면 전부 */
+watch(revisions, (v) => {
+  const keys = v.map((r) => r.key)
+  const want = chosen.value.length ? chosen.value : s.info?.runs.impact?.subject ?? []
+  const kept = keys.filter((k) => want.includes(k))
+  chosen.value = kept.length ? kept : keys
+}, { immediate: true })
 function toggle(k: string) { chosen.value = chosen.value.includes(k) ? chosen.value.filter((x) => x !== k) : [...chosen.value, k] }
 const scopeOf = (subject: string[]) => (subject.length ? subject : revisions.value.map((r) => r.key))
 /** 보이는 결과 — 고른 개정과 분석한 개정이 다르면 분석 전이다 */
@@ -86,6 +92,9 @@ watch(() => [route.path, route.query.demo, route.query.sub, route.query.change, 
   const next = JSON.stringify([c, n, part, now])
   if (next === link) return
   link = next
+  // 고르지 않은 개정의 조항을 가리키면 그 개정으로 바꾼다
+  const at = typeof c === 'string' ? s.info?.cards.find((x) => x.node === `d:${bare(c)}`) : undefined
+  if (at && !at.revisions.some((r) => chosen.value.includes(r))) chosen.value = [...at.revisions]
   if (typeof c === 'string') picked.value = c === 'all' ? '' : `d:${bare(c)}`
   const fold = IMPACT_EXTRAS.find((x) => x.id === part)?.id ?? ''
   if (fold) extra.value = fold

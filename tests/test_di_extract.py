@@ -245,6 +245,13 @@ class TestCites:
         (c,) = got[("R1", "2026-01-01")].cites
         assert (c.doc, c.dst, c.status, c.doc_name) == (None, None, "outside", "법")
 
+    def test_same_article_of_another_document(self):
+        """「영 제3조제1항 …이란 같은 조 같은 항 제2호의 정보 … 같은 조 제2항」 — 앞에 가리킨 문서의 조다. 제 문서의 조로 적으면 그래프가 깨진다."""
+        a = xdoc("가나 표준규정(예시)\n제1조(목적) 목적.\n제3조(정보) ① 다음 각 호의 정보를 말한다.\n1. 이름\n2. 번호\n② 회사는 알린다.\n", "XA", "SROStandard")
+        b = xdoc("다라 세부규정(예시)\n제1조(정보) \"정하는 정보\"란 「가나 표준규정(예시)」 제3조제1항에서 정한 것 가운데 같은 조 같은 항 제2호의 정보로서 같은 조 제2항에 따라 알린 것을 말한다.\n", "XB", "SRORule")
+        got, _ = X.extract_space([a, b])
+        assert [(c.doc, c.dst, c.status) for c in got[("XB", "2026-01-01")].cites] == [("XA", "a3_p1", "ok"), ("XA", "a3_p1_i2", "ok"), ("XA", "a3_p2", "ok")]
+
     def test_outside_and_document_only(self, space):
         got, _ = space
         c = next(c for c in got["G1"].cites if c.src == "a5_p2" and c.status == "outside")
