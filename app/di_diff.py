@@ -142,6 +142,15 @@ class Vectors:
         informative = min(1.0, min(self.w_own[id(a)], self.w_own[id(b)]) / self.typical)
         return max(full, own * informative)
 
+    def whole_sim(self, a: XUnit, b: XUnit) -> float:
+        """아랫단위까지의 글 전체로 잰 닮음 — 흔한 말뿐인 짧은 글도 깎지 않는다."""
+        return self._dice(self._shared(self.full[id(a)], self.full[id(b)]), self.w_full[id(a)], self.w_full[id(b)])
+
+    def title_sim(self, a: XUnit, b: XUnit) -> float:
+        """조 제목끼리의 닮음. 제목이 없으면 0."""
+        x, y = _grams(a.title), _grams(b.title)
+        return self._dice(self._shared(x, y), self._weight(x), self._weight(y)) if x and y else 0.0
+
     def part(self, small: XUnit, big: XUnit) -> float:
         """`small` 의 글(아랫단위까지)이 `big` 에 담긴 비율."""
         w = self.w_full[id(small)]

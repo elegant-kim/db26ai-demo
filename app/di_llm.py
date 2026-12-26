@@ -63,7 +63,9 @@ ReqAt = tuple[str, str, str, int]        # (문서 코드, 버전, 조문의 자
 REQ_GROUP = {"Deadline": "기한", "LeadTime": "기한", "Retention": "보존 기간", "Frequency": "주기", "Limit": "비율", "Threshold": "금액",
              "Tenure": "임기", "Quorum": "수"}
 _HIDDEN = {"Deadline": "기한", "LeadTime": "기한", "Retention": "기간", "Frequency": "횟수", "Limit": "비율", "Threshold": "금액", "Tenure": "기간", "Quorum": "수"}     # 값을 가린 자리에 적는 말
-NEAR = 4                 # 글자가 닮은 조 가운데 후보로 줄 수
+NEAR = 8                 # 글자가 닮은 조 가운데 후보로 줄 수. 4 였다 — 윗문서가 둘일 때 정한 수라, 스물여섯이 되자 후보에서 빠지는 짝이 다섯에 하나였다(2026-12-26)
+LONG_TOP = 1500          # 조가 없는 문서(가이드라인)의 장이 이보다 길면 그 아래 번호(「1.4」)마다 따로 비교한다
+UPPER_PICKS = 4          # 제목 목록에서 고른 윗문서의 조 가운데 조마다 후보로 쓸 수
 FORM = 1                 # 서식의 차례(`DOC_RANK`) — 서식은 의무를 정하는 글이 아니라 의무를 할 때 쓰는 종이다
 ARTICLE_MAX = 2600       # 조 하나를 적을 글자 수 — 넘으면 호 아래를 줄인다
 LIST_MAX = 260           # 한 질문에 줄 제목의 수
@@ -319,6 +321,15 @@ def articles(x: XDoc) -> list[XUnit]:
     return [u for u in x.tops if u.kind != "Addendum" and not u.tomb and full_text(u).strip()]
 
 
+def targets(x: XDoc) -> list[XUnit]:
+    """윗문서에서 마주 놓을 자리 — 조. 조가 없는 문서의 긴 장(「2. 각론」 아래에 2.1 ~ 2.4)은 그 아래 번호마다 하나다. 장을 통째로 놓으면 글이 잘리고 닮음도 묽어진다."""
+    out = []
+    for u in articles(x):
+        kids = [c for c in _kids(u) if full_text(c).strip()]
+        out += kids if u.addr.startswith("n") and len(kids) > 1 and len(full_text(u)) > LONG_TOP else [u]
+    return out
+
+
 # 역할의 이름 바로 뒤의 말만 보고 아는 것 — 이미 끝난 승인을 꾸미는 말(「○○의 승인을 받은 광고」 · 「○○이 승인한 광고안」 · 「○○의 승인 내역」)과,
 # 보고나 협의를 받는 상대(「○○에게 보고한다」 · 「○○과 협의하여」). 「승인을 받은 뒤에」 는 승인을 받으라는 말이라 꾸미는 말로 보지 않는다.
 _APPROVAL = r"(?:승인|심사|심의|확인|검토|동의|결재|허가|허락)"
@@ -531,12 +542,12 @@ class Reader:
         return self.got[k].doc
 
     def cited(self, k: Key, top: XUnit) -> set[tuple[str, str]]:
-        """그 조가 이미 번호로 가리킨 윗문서의 조 — 이행을 다시 묻지 않는다."""
+        """그 조가 이미 번호로 가리킨 윗문서의 조와, 가리킨 자리에서 거기까지의 단위 — 이행을 다시 묻지 않는다."""
         x, out = self.doc(k), set()
         for c in self.got[k].cites:
             if c.status == "ok" and c.dst is not None and c.doc != k[0] and x.by_addr[c.src].top is top:
                 target = self.doc((c.doc, c.version or self.lib.as_of(c.doc, k[1]).version))
-                out.add((c.doc, target.by_addr[c.dst].top.addr))
+                out |= {(c.doc, a.addr) for a in chain_of(target.by_addr[c.dst])}
         return out
 
     # ── 묻고 세기 ──
@@ -597,9 +608,11 @@ class Reader:
             runs.append(got)
 
     def quoted(self, u: XUnit, row: dict, name: str = "quote") -> str | None:
-        """답의 근거 문구 — 그 조문의 글(아랫단위까지)에 없으면 None 이고 버린 것으로 센다."""
+        """답의 근거 문구 — 그 조문의 글(아랫단위까지)이나 함께 보인 윗글에 없으면 None 이고 버린 것으로 센다.
+
+        호의 의무는 윗글에 적혀 있다(「다음 각 호의 사항을 고려하여야 한다」) — 거기서 옮긴 것을 버리자 맞는 답 셋이 모두 사라졌다(2026-12-26)."""
         q = _flat(str(row.get(name) or ""))
-        if has_quote(full_text(u), q):
+        if any(has_quote(t, q) for t in (full_text(u), *(a.text for a in u.ancestors() if a.text))):
             return _cut(q, 180)
         self.out.dropped["근거 문구가 글에 없다"] += 1
         return None
@@ -796,22 +809,31 @@ class Reader:
         return _Job([q for q, _ in qs], take)
 
     # ── 이행: 제목 목록에서 후보 고르기 → 항마다 짝짓기 ──
-    def listing(self, keys: list[Key], skip: set[tuple[str, str]] = frozenset()) -> tuple[str, dict[int, tuple[Key, str]]]:
+    def listing(self, keys: list[Key], cut: Callable[[XDoc], list[XUnit]] = articles) -> tuple[list[str], dict[int, tuple[Key, str]]]:
         """조 제목의 목록과 번호 → 조."""
         rows, at = [], {}
         for k in keys:
             x = self.doc(k)
-            for u in articles(x):
-                if (k[0], u.addr) not in skip:
-                    at[len(at) + 1] = (k, u.addr)
-                    rows.append(f"{len(at)} {unit_label(x, u)}" + ("" if u.title else f": {_cut(_flat(full_text(u)), 40)}"))
+            for u in cut(x):
+                at[len(at) + 1] = (k, u.addr)
+                rows.append(f"{len(at)} {unit_label(x, u)}" + ("" if u.title else f": {_cut(_flat(full_text(u)), 40)}"))
         return rows, at
+
+    @staticmethod
+    def best(votes: Iterable[tuple[Hashable, tuple[Key, str], Vote]], n: int) -> dict[Hashable, list[tuple[Key, str]]]:
+        """목록을 여러 장으로 나눠 물은 답에서 고른 것 n개씩 — **장마다 돌아가며** 가장 그럴듯하다고 한 것부터. 앞 장의 것부터 채웠더니 목록의 앞쪽에 있는
+        문서(법령, 협회 규정)가 자리를 다 차지해 뒤쪽의 회사 규정이 밀려났다(2026-12-26, 목록이 넉 장일 때)."""
+        got: dict[Hashable, dict[tuple[Key, str], tuple]] = defaultdict(dict)
+        for who, home, w in votes:
+            rank = (w.info.get("n", 0), -w.share, home)
+            got[who][home] = min(rank, got[who].get(home, rank))
+        return {who: sorted(rows, key=rows.get)[:n] for who, rows in got.items()}
 
     def pick_uppers(self) -> _Job:
         qs: list[tuple[Question, Key]] = []
         for k in self.inner:
             x = self.doc(k)
-            rows, at = self.listing(self.uppers(k))
+            rows, at = self.listing(self.uppers(k), targets)
             tops = articles(x)
             for lo in range(0, len(rows), LIST_MAX):
                 part = "[윗문서의 조 목록]\n" + "\n".join(rows[lo:lo + LIST_MAX])
@@ -822,10 +844,7 @@ class Reader:
                                         self.reading_picks(sheet, at), loose=True), k))
 
         def take(votes: list) -> None:
-            for (_, k), v in zip(qs, votes, strict=True):
-                for (addr, home), _w in sorted((v or {}).items(), key=lambda kv: (-kv[1].share, kv[0])):
-                    if len(self.picks[(k, addr)]) < P.PICKS:
-                        self.picks[(k, addr)].append(home)
+            self.picks.update(self.best((((k, addr), home, w) for (_, k), v in zip(qs, votes, strict=True) for (addr, home), w in (v or {}).items()), UPPER_PICKS))
 
         return _Job([q for q, _ in qs], take)
 
@@ -834,22 +853,28 @@ class Reader:
             got = {}
             for r in _items(a, "picks"):
                 hit = self.unit(sheet, r.get("at"), "N")
-                for n in (r.get("list") or [])[:P.PICKS] if hit else ():
+                for i, n in enumerate((r.get("list") or [])[:P.PICKS] if hit else ()):
                     m = re.search(r"\d+", str(n))
                     if m and int(m.group(0)) in at:
-                        got[(hit[1].top.addr, at[int(m.group(0))])] = {}
+                        got.setdefault((hit[1].top.addr, at[int(m.group(0))]), {"n": i})
             return got
 
         return read
 
-    def near(self, x: XDoc, u: XUnit, keys: list[Key], n: int = NEAR) -> list[tuple[Key, str]]:
-        """글자가 닮은 조 — 조끼리의 닮음과, 한 항이 그 조에 담긴 정도."""
-        rows = []
+    def near(self, u: XUnit, keys: list[Key], n: int = NEAR, cut: Callable[[XDoc], list[XUnit]] = articles) -> list[tuple[Key, str]]:
+        """글자가 닮은 조 — 넷으로 재어 순위를 합친다: 조끼리의 닮음, 가장 닮은 항끼리의 닮음, 제목의 닮음, 한 항의 글이 그 조에 담긴 비율.
+
+        조끼리만 재면 항이 일곱인 조의 항 하나를 옮긴 조가 밀린다. 문서 38건의 정답 187짝에서 8개 안에 든 것이 160 → 172 였다."""
+        v, mine, rows = self.vec, [u, *(c for c in _kids(u) if c.text.strip())], []
         for k in keys:
-            for t in articles(self.doc(k)):
-                rows.append((self.vec.sim(u, t), k, t.addr))
-        rows.sort(key=lambda r: (-r[0], r[1], r[2]))
-        return [(k, a) for s, k, a in rows[:n] if s > 0.03]
+            for t in cut(self.doc(k)):
+                theirs = [t, *(c for c in _kids(t) if c.text.strip())]
+                rows.append((k, t.addr, (v.sim(u, t), max(v.whole_sim(a, b) for a in mine for b in theirs), v.title_sim(u, t), max(v.part(a, t) for a in mine[1:] or mine))))
+        score: dict[int, float] = defaultdict(float)
+        for i in range(4):
+            for place, j in enumerate(sorted((j for j, r in enumerate(rows) if r[2][i] > 0.03), key=lambda j: (-rows[j][2][i], rows[j][:2])), 1):
+                score[j] += 1 / (20 + place)
+        return [rows[j][:2] for j in sorted(score, key=lambda j: (-score[j], rows[j][:2]))[:n]]
 
     def points_away(self, k: Key, u: XUnit) -> bool:
         """스스로 정한 것 없이 **다른 규범을 따르라고만** 적은 자리인가 — 「○○ 지침에서 정하는 바에 따른다」 · 「○○법 제22조에서 정한 사항을 지킨다」."""
@@ -891,7 +916,7 @@ class Reader:
                 if any(c.rel == "formFor" and c.status == "ok" and x.by_addr[c.src].top is top for c in self.got[k].cites):
                     continue
                 done = self.cited(k, top)
-                for c, a in dict.fromkeys([*self.near(x, top, self.uppers(k)), *self.picks[(k, top.addr)]]):
+                for c, a in dict.fromkeys([*self.near(top, self.uppers(k), cut=targets), *self.picks[(k, top.addr)]]):
                     if (c[0], a) in done:
                         continue
                     sheet = Sheet()
@@ -1103,19 +1128,16 @@ class Reader:
                             if self.unit(sheet, r.get("at"), "N") is None:
                                 continue
                             tag = re.sub(r"[^N\d]", "", str(r.get("at")).upper())
-                            for n in (r.get("list") or [])[:P.PICKS]:
+                            for i, n in enumerate((r.get("list") or [])[:P.PICKS]):
                                 m = re.search(r"\d+", str(n))
                                 if m and int(m.group(0)) in at_no and tag in tags:
-                                    got[(tags[tag], at_no[int(m.group(0))])] = {}
+                                    got.setdefault((tags[tag], at_no[int(m.group(0))]), {"n": i})
                         return got
 
                     qs.append((Question("후보 고르기", f"새 의무 {k[0]}@{k[1]}", P.prompt("[새 의무]\n" + "\n".join(lines), part, P.PICK_HOME), read, loose=True), batch))
 
         def take(votes: list) -> None:
-            for v in votes:
-                for (at, home), _w in sorted((v or {}).items(), key=lambda kv: (-kv[1].share, kv[0])):
-                    if len(self.homes[at]) < P.PICKS:
-                        self.homes[at].append(home)
+            self.homes.update(self.best(((at, home, w) for v in votes for (at, home), w in (v or {}).items()), P.PICKS))
 
         return _Job([q for q, _ in qs], take)
 
@@ -1180,7 +1202,7 @@ class Reader:
             up = u.parent if u.parent is not None and u.parent.text else u
             chain = {a.addr for a in chain_of(u)}
             excepts = any(c.rel == "exceptionTo" and c.src in chain for c in self.got[k].cites)
-            for home in list(dict.fromkeys([*self.homes[at], *self.alike(k, u, keys), *self.near(x, u, keys), *self.near(x, up, keys, 2)]))[:HOMES_MAX]:
+            for home in list(dict.fromkeys([*self.homes[at], *self.alike(k, u, keys), *self.near(u, keys, 4), *self.near(up, keys, 2)]))[:HOMES_MAX]:
                 sheet = Sheet()
 
                 def holds(a: dict, sheet=sheet) -> dict | None:
@@ -1318,7 +1340,7 @@ class Reader:
     def upper_reqs(self, k: Key, unit: XUnit, group: str | None, n: int = 8) -> list[tuple[Key, Req]]:
         """맞출 만한 윗문서의 숫자 — 그 조가 인용했거나 이행하는 조, 후보로 고른 조의 것이 먼저이고 그다음은 글이 닮은 차례."""
         top, x = unit.top, self.doc(k)
-        linked = self.cited(k, top) | {(c[0], a) for c, a in self.picks[(k, top.addr)]}
+        linked = self.cited(k, top) | {(c[0], self.doc(c).by_addr[a].top.addr) for c, a in self.picks[(k, top.addr)]}
         linked |= {(ln.to, self.doc((ln.to, ln.to_version)).by_addr[ln.dst].top.addr) for ln in self.out.links
                    if ln.rel == "implements" and (ln.code, ln.version) == k and x.by_addr[ln.src].top is top}
         rows = []

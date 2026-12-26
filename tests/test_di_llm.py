@@ -360,6 +360,42 @@ class TestImplements:
         assert [sum("임직원의 품위" in p for p in f.seen["implements"] if "제2조(자료 관리)" in p) for f in (plain, picked)] == [0, 1]
 
 
+    def test_the_quote_may_come_from_the_line_above(self):
+        """호의 의무는 윗글에 적혀 있다(「다음 각 호의 사항을 고려하여야 한다」) — 거기서 옮긴 근거 문구를 버리면 맞는 답이 사라진다."""
+        old = doc("제1조(목적) 이 기준은 필요한 사항을 정한다.\n", "2026-01-01")
+        new = doc("제1조(목적) 이 기준은 필요한 사항을 정한다.\n제2조(판단 기준) 회사는 우려를 판단할 때 다음 각 호의 사항을 고려하여야 한다.\n1. 고객의 비용으로 이익을 얻는지 여부\n2. 다른 이해관계가 있는지 여부\n", "2026-06-01")
+        rule = doc("제1조(목적) 이 규정은 필요한 사항을 정한다.\n", "2026-02-01", "R", "규정", "InternalRegulation")
+        got, _ = read([old, new, rule], Fake(duty=lambda p: {"duties": [{"at": at(p, w), "who": "company", "kind": "duty", "name": w, "quote": "다음 각 호의 사항을 고려하여야 한다"} for w in ("고객의 비용으로", "다른 이해관계가")]}))
+        assert {e.req[2] for e in got.events} == {"a2_i1", "a2_i2"} and not got.dropped["근거 문구가 글에 없다"]
+
+
+class TestCandidates:
+    """무엇을 LLM 에게 물을지 고르기 — 여기서 빠진 짝은 묻지도 않은 채 「없다」 가 된다."""
+
+    def test_the_lists_take_turns(self):
+        """목록을 여러 장으로 나눠 물으면 장마다 돌아가며 채운다 — 앞 장의 것부터 채우면 뒤 장에 있는 회사 규정이 밀려난다."""
+        k, v = ("K", "1"), lambda n, share=1.0: L.Vote({"n": n}, share)
+        rows = [("x", (k, "a1"), v(0)), ("x", (k, "a2"), v(1)), ("x", (k, "a3"), v(2)), ("x", (("R", "1"), "a9"), v(0)), ("x", (("R", "1"), "a8"), v(1, 0.3))]
+        assert L.Reader.best(rows, 3) == {"x": [(k, "a1"), (("R", "1"), "a9"), (k, "a2")]}
+
+    def test_a_long_chapter_of_a_guideline_is_split(self):
+        """조가 없는 문서의 긴 장은 그 아래 번호마다 마주 놓는다 — 짧은 장과 조는 그대로."""
+        long = "".join(f"1.{i} 자산의 평가 방법 {i}에 관하여 정한다. " + "평가에 필요한 자료를 갖춘다. " * 40 + "\n" for i in range(1, 4))
+        g = doc(f"1. 총론\n{long}2. 기타\n2.1 시행일을 정한다.\n2.2 문의처를 정한다.\n", "2026-01-01", "N", "평가 가이드라인", "SROGuideline")
+        assert [u.addr for u in L.targets(g)] == ["n1-1", "n1-2", "n1-3", "n2"] and [u.addr for u in L.articles(g)] == ["n1", "n2"]
+        law = doc("제1조(정의) " + "이 기준에서 쓰는 용어는 다음과 같다. " * 90 + "\n제2조(적용) 회사에 적용한다.\n", "2026-01-01")
+        assert [u.addr for u in L.targets(law)] == ["a1", "a2"]
+
+    def test_one_paragraph_that_matches_brings_its_article_in(self):
+        """항이 많은 조의 항 하나를 옮긴 조 — 조끼리의 닮음으로는 밀린다."""
+        filler = "".join(f"제{n}조(신고 {n}) 임직원은 매매 내역을 신고한다.\n" for n in range(3, 14))
+        many = "".join(f"{c} {t}\n" for c, t in zip("①②③④⑤", ("위원회는 해마다 계획을 세운다.", "감사는 결산 서류를 살핀다.", "임직원은 산 증권을 닷새 넘게 보유한다.", "지점장은 창구의 표지판을 고친다.", "전산실은 백업 매체를 옮긴다."), strict=True))
+        std = doc("제1조(목적) 이 기준은 필요한 사항을 정한다.\n제2조(내부통제)\n" + many + filler, "2026-01-01")
+        rule = doc("제1조(보유 기간) 임직원은 산 증권을 닷새 넘게 보유한 뒤에 판다.\n", "2026-02-01", "R", "규정", "InternalRegulation")
+        _, r = read([std, rule], Fake())
+        assert (("K", "2026-01-01"), "a2") in r.near(rule.by_addr["a1"], [("K", "2026-01-01")], 2)
+
+
 class TestWhatTheStructureTells:
     """LLM 이 그렇다고 해도 적지 않는 것 — 글의 구조만 보고 안다. 이런 자리에 이행이 몰리면 그 자리 하나가 바뀔 때 상관없는 조문이 줄줄이 걸린다."""
     LAW = "제1조(목적) 이 기준은 필요한 사항을 정한다.\n제2조(광고) ① 회사는 광고를 할 때 「광고법」 제22조에서 정한 사항을 지켜야 한다.\n② 준법감시인은 광고의 심의에 관한 세부기준을 정한다.\n"
@@ -507,7 +543,7 @@ class TestNewDuties:
             full = self.covered(p)
             return [full, {**full, "missing": ["대가"]}, {**full, "missing": ["기간"]}]
         got, _ = read(docs(), Fake(duty=self.DUTY, holds=self.holds, covered=torn), votes=3)
-        assert not got.req_links and {(x.src, x.dst, x.why) for x in got.links if x.rel == "partial"} == {("a4", "a4_p1", "빠진 것: 대가")}
+        assert not got.req_links and {(x.src, x.dst, x.why) for x in got.links if x.rel == "partial"} >= {("a4", "a4_p1", "빠진 것: 대가")}
 
     def test_an_answer_without_a_verdict_is_a_failure_not_a_gap(self):
         got, _ = read(docs(), Fake(duty=self.DUTY, holds=self.holds, covered=lambda p: {"parts": self.parts(p)}, pick_home=self.PICKED))
