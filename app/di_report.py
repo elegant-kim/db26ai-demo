@@ -133,12 +133,49 @@ def note_text(note: str) -> str:
     return note
 
 
+def _cut(s: str, n: int) -> str:
+    return s if len(s) <= n else f"{s[:n].rstrip()}…"
+
+
+def changed_words(old: str, new: str) -> str:
+    """앞뒤 글에서 가장 크게 바뀐 곳 하나 — 「주식」 → 「지분증권등」 · 「연 1회 이상」 추가 · 「서면으로」 삭제. 더 있으면 「외 n곳」, 문장이 거의 새로 쓰였으면 빈 글."""
+    groups: list[list[str]] = []                                  # 이웃한 변경은 한 곳으로 본다(사이에 남은 말이 두 글자까지)
+    gap = None
+    parts = text_diff(old, new)
+    for kind, t in parts:
+        if kind == "same":
+            gap = t
+            continue
+        if not groups or (gap is not None and len(gap.strip()) > 2):
+            groups.append(["", ""])
+        elif gap:
+            groups[-1][0] += gap
+            groups[-1][1] += gap
+        groups[-1][kind == "ins"] += t
+        gap = None
+    rows = [(a.strip(" ,.·ㆍ"), b.strip(" ,.·ㆍ")) for a, b in groups]
+    rows = [(a, b) for a, b in rows if a or b]
+    if not rows or sum(len(t) for k, t in parts if k == "same") < 0.3 * min(len(old), len(new)):
+        return ""
+    a, b = max(rows, key=lambda x: len(x[0]) + len(x[1]))
+    if a and b and max(len(a), len(b)) <= 3:                      # 「4」 → 「5」 — 붙어 있는 말까지 적는다(「제4항」 → 「제5항」)
+        for i, (kind, t) in enumerate(parts):
+            if kind == "del" and t.strip(" ,.·ㆍ") == a and parts[i + 1:i + 2] and parts[i + 1][1].strip(" ,.·ㆍ") == b:
+                head = parts[i - 1][1].rsplit(" ", 1)[-1] if i else ""
+                tail = parts[i + 2][1].split(" ", 1)[0] if parts[i + 2:] else ""
+                a, b = f"{head}{a}{tail}", f"{head}{b}{tail}"
+                break
+    said = f"「{_cut(a, 24)}」 → 「{_cut(b, 24)}」" if a and b else f"「{_cut(b, 36)}」 추가" if b else f"「{_cut(a, 36)}」 삭제"
+    return said + (f" 외 {len(rows) - 1}곳" if len(rows) > 1 else "")
+
+
 def headlines(book: Book, unit: str, changes: Sequence[E.Change]) -> list[dict]:
-    """바뀐 조항의 변경마다 한 줄 {type, text} — 요건의 이름과 값, 새 용어, 조항 번호로 적는다. 붙일 이름이 없으면 변경의 성격, 그것도 없으면 본문의 첫머리."""
+    """바뀐 조항의 변경마다 한 줄 {type, text} — 요건의 이름과 값, 새 용어, 조항 번호로 적는다. 붙일 이름이 없으면 변경의 성격과 바뀐 문구, 신설과 삭제는 본문의 첫머리
+    (본문 없이 제목만 있는 조는 제목)."""
     me, top = book.unit(unit), book.unit(book.line(unit)[-1])
     reqs = sorted((q for q in book.reqs.values() if q.unit == unit), key=lambda q: q.node)
     valued = [q for q in reqs if q.value is not None]
-    names = [f"{q.label}({q.text})" if q in valued and q.label else q.label or q.text for q in reqs]
+    names = [f"{q.label}({q.text})" if q in valued and q.label not in ("", q.text) else q.label or q.text for q in reqs]
 
     def within(label: str, head: str) -> str:                       # 조 안에서의 번호 — 제2-10조제3항 → 제3항. 조 자신이면 그대로
         return label.removeprefix(head) or label
@@ -146,7 +183,7 @@ def headlines(book: Book, unit: str, changes: Sequence[E.Change]) -> list[dict]:
     def text(c: E.Change) -> str:
         t = book.changes.get(c.key)
         note, body = (t.note if t else "").split(" · "), plain((t.new_text or t.old_text) if t else "")
-        lead = body if len(body) <= 40 else f"{body[:40].rstrip()}…"
+        lead = _cut(body, 40) or me.title
         if c.type == "Renumbered":
             return f"{within(me.label, top.label)} → {within(me.new_label or me.label, top.new_label or top.label)}"
         if c.type != "Amended":
@@ -156,8 +193,11 @@ def headlines(book: Book, unit: str, changes: Sequence[E.Change]) -> list[dict]:
         if values and len(valued) == 1 and valued[0].label:
             values = [f"{valued[0].label} {v}" for v in values]
         said = [note_text(s) for s in note if s.startswith(("새로 정한 값: ", "용어 이름: "))]
-        rest = [O.label_of(a) for a in c.aspects if not (a == "ValueChanged" and (values or said) or a == "TermRenamed" and said)]
-        return ", ".join([*values, *said, *rest]) or lead
+        old, new = (plain(t.old_text), plain(t.new_text)) if t else ("", "")
+        fresh = [f"용어 신설 「{w.label}」" for w in book.terms.values() if w.unit == unit and w.label in new and w.label not in old] if "TermAdded" in c.aspects else []
+        rest = [O.label_of(a) for a in c.aspects if not (a == "ValueChanged" and (values or said) or a == "TermRenamed" and said or a == "TermAdded" and fresh)]
+        words = "" if values or said or fresh else changed_words(old, new)          # 이름을 붙이지 못한 변경은 바뀐 문구를 함께 적는다
+        return " — ".join(x for x in (", ".join([*values, *said, *fresh, *rest]), words) if x) or lead
     return [{"type": CHANGE_TYPES[c.type], "text": text(c)} for c in changes]
 
 

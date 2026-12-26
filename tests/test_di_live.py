@@ -673,7 +673,8 @@ class TestCardHeadlines:
     @pytest.mark.parametrize("node, unit, type_, text", [
         ("XB_a2-8b2", "XB_a2-8b2_p2", "신설", "온라인 투자광고 점검 주기(연 1회 이상)"),          # 요건의 이름과 원문의 값
         ("XS_a2", "XS_a2_i7", "신설", "용어 「온라인 매체」"), ("XS_a12", "XS_a12_p4", "신설", "온라인 채널 운영자의 확인"),
-        ("XB_a2-1", "XB_a2-1_i3", "개정", "용어 정의, 용어 명칭"), ("XS_a12", "XS_a12_p2", "개정", "의무 강화"),      # 이름이 없으면 변경의 성격
+        ("XB_a2-1", "XB_a2-1_i3", "개정", "용어 정의, 용어 명칭 — 「광고를」 → 「광고와 그 밖의 홍보물을」 외 1곳"),
+        ("XS_a12", "XS_a12_p2", "개정", "의무 강화 — 「받을 수 있다」 → 「받아야 한다」"),                            # 이름이 없으면 변경의 성격과 바뀐 문구
         ("XS_a30", "XS_a30_i4", "번호 변경", "제4호 → 제5호")])
     def test_one_line_per_change(self, node, unit, type_, text):
         assert self.row(node, unit)["heads"] == [{"type": type_, "text": text}]
@@ -684,13 +685,30 @@ class TestCardHeadlines:
             for x in L._card(c, b, r.changes)["rows"]:
                 assert x["heads"] and all(h["text"] and h["type"] in W.CHANGE_TYPES.values() for h in x["heads"]), x["name"]
                 assert len(x["heads"]) == len(x["types"])
-                assert all(len(h["text"]) <= 60 and not leaks(h["text"]) for h in x["heads"])
+                assert all(len(h["text"]) <= 90 and not leaks(h["text"]) for h in x["heads"])
         long = next(h["text"] for x in L._card(card("XS_a20b2"), b, r.changes)["rows"] for h in x["heads"])
         assert long.endswith("…") and b.unit("d:XS_a20b2").text.replace("\n", " ").find(long[:12]) >= 0
 
+    @pytest.mark.parametrize("old, new, text", [
+        ("검토 결과를 이사회에 보고한다.", "검토 결과를 연 1회 이상 이사회에 보고한다.", "「연 1회 이상」 추가"),
+        ("검토 결과를 서면으로 이사회에 보고한다.", "검토 결과를 이사회에 보고한다.", "「서면으로」 삭제"),
+        ("제7조제4항에 따른 기간을 말한다.", "제7조제5항에 따른 기간을 말한다.", "「제7조제4항에」 → 「제7조제5항에」"),       # 숫자만 바뀌면 붙어 있는 말까지
+        ("주식의 매매와 주식의 보유를 신고한다.", "증권의 매매와 증권의 보유를 신고한다.", "「주식의」 → 「증권의」 외 1곳"),
+        ("검토 결과를 보고한다.", "검토 결과를 보고한다.", ""),
+        ("회사는 매년 계획을 세운다.", "담당 부서가 정한 절차에 따라 위원회는 필요한 때 점검을 실시하고 기록을 남긴다.", "")])        # 거의 새로 쓴 글은 한 곳으로 말할 수 없다
+    def test_the_words_that_changed_most(self, old, new, text):
+        assert W.changed_words(old, new) == text
+
+    def test_an_article_with_only_a_title_is_named_by_it(self):
+        r, _, b, _, _ = material()
+        c = next(c for c in r.changes if c.type == "Added")
+        bare = dataclasses.replace(b, units={**b.units, c.unit: dataclasses.replace(b.unit(c.unit), title="성과보상체계")}, reqs={}, terms={},
+                                   changes={**b.changes, c.key: dataclasses.replace(b.changes[c.key], new_text="", old_text="")})
+        assert W.headlines(bare, c.unit, [c]) == [{"type": "신설", "text": "성과보상체계"}]
+
     @pytest.mark.parametrize("note, text", [
         ("값: 5영업일 이내 → 7영업일 이내", "{} 5영업일 이내 → 7영업일 이내"), ("값: 5영업일 → 7영업일 · 의무: 「통보하여야 한다」", "{} 5영업일 → 7영업일"),
-        ("새로 정한 값: 7영업일", "신규 기준 7영업일"), ("", "기준 수치")])
+        ("새로 정한 값: 7영업일", "신규 기준 7영업일"), ("", "기준 수치 — 「3영업일」 → 「7영업일」")])
     def test_a_changed_value_is_shown_before_and_after(self, note, text):
         r, _, b, _, _ = material()
         c = next(c for c in r.changes if c.unit == "d:XB_a2-10_p1")
