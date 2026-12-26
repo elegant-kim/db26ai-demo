@@ -236,6 +236,14 @@ class TestCites:
         assert row and row[0].doc == "XA"
         assert lib.find("가나 표준규정(예시)") == lib.find("표준규정") == "XA"
 
+    @pytest.mark.parametrize("word", ["가이드라인", "모범규준", "기준"])
+    def test_the_same_document_by_its_kind(self, word):
+        """「같은 가이드라인 제3조」 — 앞에 가리킨 문서의 조다. 문서의 종류마다 부르는 말이 다르다."""
+        out = xdoc(f"가나 위탁 {word}(예시)\n제3조(적용범위) 큰 회사에 적용한다.\n", "XA", "SROGuideline")
+        own = xdoc(f"위탁 규정\n제3조(적용 범위) 협회의 「가나 위탁 {word}(예시)」은 회사가 같은 {word} 제3조에서 정한 규모에 이르지 아니하므로 적용하지 아니한다.\n", "R1", "InternalRegulation")
+        got = X.extract_space([out, own])[0][("R1", own.version)]
+        assert ("XA", "a3") in {(c.doc, c.dst) for c in got.cites} and not [c for c in got.cites if c.status != "ok"]
+
     def test_alias_declared_in_another_document_does_not_leak(self):
         """「법」 은 앞 문서가 정한 약칭이다 — 뒤 문서의 「법 제2조」 를 그 법으로도, 제 문서의 제2조로도 풀지 않는다(묶음 밖 문서로 남긴다)."""
         act = xdoc("가나 법\n제1조(목적) 목적.\n제2조(정의) 뜻.\n", "A1", "Act")

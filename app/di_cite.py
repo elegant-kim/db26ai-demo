@@ -288,11 +288,11 @@ def _doc_before(ctx: _Ctx, pos: int, first: str) -> tuple[str, str | None, str, 
         if m.end == len(before) or (m.end < len(before) and not ctx.text[m.end:len(before)].strip()):
             m.used = True
             return ("doc" if m.code else "outside"), m.code, m.name, m
-    if re.search(r"(?:같은|(?<![가-힣])동|(?<![가-힣])위|해당)\s?[가-힣]{0,6}(?:법|영|령|규정|규칙|기준|지침|매뉴얼|세칙|준칙)$", before):
+    if re.search(r"(?:같은|(?<![가-힣])동|(?<![가-힣])위|해당)\s?[가-힣]{0,6}(?:법|영|령|규정|규칙|기준|지침|매뉴얼|세칙|준칙|규준|요령|강령|가이드라인)$", before):
         near = [m for m in ctx.mentions if m.end <= len(before)]             # 「같은 법」 — 바로 앞에 가리킨 문서
         code, name = (near[-1].code, near[-1].name) if near else (ctx.last_doc or (None, "(앞에 가리킨 문서)"))
         return ("doc" if code else "outside"), code, name, None
-    if re.search(r"(?<![가-힣])(?:이|본)\s?(?:법|영|규정|규칙|기준|지침|매뉴얼|요령|세칙|준칙|서식|정관|강령)$", before):
+    if re.search(r"(?<![가-힣])(?:이|본)\s?(?:법|영|규정|규칙|기준|지침|매뉴얼|요령|세칙|준칙|서식|정관|강령|규준|모범규준|가이드라인)$", before):
         return "self", ctx.doc.code, "", None
     if re.search(r"부\s?칙$", before):
         return "addendum", ctx.doc.code, "", None
