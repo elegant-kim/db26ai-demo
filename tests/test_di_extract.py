@@ -345,6 +345,12 @@ class TestTerms:
         assert [(t.label, t.scope) for t in got.defs] == want
         assert all(t.how == "definition" and d.by_addr["a1"].text[t.start:t.end] == t.label for t in got.defs)
 
+    def test_abbreviation_without_the_verb(self):
+        """「(이하 "○○")」 — 「라 한다」 를 적지 않은 약칭도 약칭이다(감독기관의 가이드라인이 이렇게 적는다)."""
+        d = xdoc("가나 표준규정(예시)\n제1조(선정) 회사는 중점적으로 볼 계약(이하 \"중점 계약\")을 정한다.\n제2조(점검) 중점 계약은 해마다 점검한다.\n", "XA", "SROStandard")
+        got = X.extract_space([d])[0][("XA", d.version)]
+        assert [(t.label, t.how) for t in got.defs] == [("중점 계약", "abbrev")] and [u.unit for u in got.uses] == ["a2"]
+
     def test_definiens(self):
         text = "회사는 상담 창구(고객을 직접 만나는 자리를 말한다. 이하 이 장에서 같다)에 안내문(이하 \"고지문\"이라 한다)을 둔다."
         d = xdoc(f"가나 표준규정(예시)\n제1조(안내) {text}\n", "XA", "SROStandard")
