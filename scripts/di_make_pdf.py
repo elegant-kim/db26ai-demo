@@ -162,8 +162,10 @@ def main() -> int:
             manifest.append({"file": name, "code": d.code, "version": d.version, "title": d.title, "kind": d.kind, "pages": pages,
                              "units": len(d.units), "chars": len(corpus.text(d))})
             print(f"✓ {name} — {pages}쪽 · 단위 {len(d.units)}개 · 공백 비율 {space_ratio(got):.3f}(원문 {space_ratio(corpus.text(d)):.3f})")
-    if manifest:
-        (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if manifest:                                                  # 일부만 다시 찍었으면(`--only`) 나머지 문서의 줄은 그대로 둔다
+        at, made = out / "manifest.json", {(r["code"], r["version"]) for r in manifest}
+        kept = [r for r in json.loads(at.read_text(encoding="utf-8")) if (r["code"], r["version"]) not in made and (out / r["file"]).is_file()] if at.is_file() else []
+        at.write_text(json.dumps(sorted(kept + manifest, key=lambda r: (r["code"], r["version"])), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"PDF {len(manifest)}개" + (f" · 실패 {failed}개" if failed else ""))
     return 1 if failed else 0
 

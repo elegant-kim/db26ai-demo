@@ -42,7 +42,11 @@ REVISE, ADD, REVIEW, FOLLOW, REFER, KEEP = "revise", "add", "review", "follow", 
 ACTIONS = {REVISE: "개정 필요", ADD: "신설 필요", REVIEW: "개정 검토", FOLLOW: "연동 확인", REFER: "참고", KEEP: "유지"}       # 무거운 것부터
 WEIGHT = {a: i for i, a in enumerate(ACTIONS)}
 TO_DO = (REVISE, ADD, REVIEW)            # 담당자가 손을 대거나 정해야 하는 것
-SIBLING = 2                              # 반영 위치 — 같은 외부 조의 다른 의무를 이미 정해 둔 조의 점수
+# 반영 위치의 점수. 새 의무의 일부를 정해 둔 조와, 새 의무가 예외를 두거나 보충하는 조항을 이행한 조가 가장 세다
+PARTIAL = 4
+RESTRICTED = 4
+SIBLING = 2                              # 같은 외부 조의 다른 의무를 이미 정해 둔 조
+TOPIC = 3                                # 주제가 같은 조 — 그 주제의 조가 하나뿐일 때의 점수이고, 흔한 주제일수록 작다. 내규가 많아져도 위의 셋을 넘지 않는다
 _TIES = ("restricted", "supplemented", "sibling", "same_article")
 PLACES = 3                               # 새 의무마다 보일 반영 위치 후보의 수
 
@@ -649,12 +653,12 @@ class _Engine:
                     p["best"], p["unit"] = score, x
 
             for x, proof in self.book.partial.get(t, ()):
-                add(x, 4 * (proof.share or 1), "partial", missing=proof.why.removeprefix("빠진 것:").strip())
+                add(x, PARTIAL * (proof.share or 1), "partial", missing=proof.why.removeprefix("빠진 것:").strip())
             for cause in causes:
                 if cause.by and cause.how in ("restricted", "supplemented") and c in cause.changes:
                     for (x, spot), f in self.found.items():
                         if spot == f"새 관계 {cause.target}" and f.action == REVIEW:
-                            add(x, 3, cause.how, target=cause.target)
+                            add(x, RESTRICTED, cause.how, target=cause.target)
             for _, _, x, u in P.same_article([(c, t)], self.parts, [(e.src, e.rel, e.dst) for e in self.edges]):
                 add(x, 1, "same_article", target=u)
             held: dict[str, dict[str, tuple[str, str]]] = {}          # 같은 조의 다른 의무를 이미 정해 둔 조가 그 의무도 적을 자리다 — 여럿을 정해 둔 조일수록
@@ -669,9 +673,9 @@ class _Engine:
                 for tp in sorted(self.on.get(n, ())):
                     here = {self.top(x) for x in self.about[tp]}
                     for x in sorted(self.about[tp], key=self.order):     # 드문 주제일수록 무겁다
-                        add(x, 0.7 * math.log(len(tops) / max(len(here), 1)), f"topic:{tp}", topic=tp)
+                        add(x, TOPIC * math.log(len(tops) / max(len(here), 1)) / math.log(max(len(tops), 2)), f"topic:{tp}", topic=tp)
             places = sorted((Place(n, p["unit"], round(p["score"], 2), list(p["reasons"].values())) for n, p in seen.items()),
-                            key=lambda p: (-p.score, _PLACE_ORDER.get(self._kind(p.node), 9), self.order(p.node)))
+                            key=lambda p: (self._kind(p.node) in _FOLLOWS, -p.score, _PLACE_ORDER.get(self._kind(p.node), 9), self.order(p.node)))
             missing = [{"unit": x, "missing": proof.why.removeprefix("빠진 것:").strip(), "share": proof.share} for x, proof in self.book.partial.get(t, ()) if x in self.internal]
             out.append(Gap(c, t, er, missing, places[:PLACES]))
             if places:
@@ -866,6 +870,7 @@ def _in_order(nodes: list[str], after: dict[str, set[str]]) -> list[str]:
     return out
 
 
+_FOLLOWS = ("InternalManual", "InternalForm")      # 새 의무는 규정이나 지침에 적고 매뉴얼과 서식은 그것을 따른다 — 규정과 지침에 후보가 없을 때만 앞에 온다
 _PLACE_ORDER = {"InternalGuideline": 0, "InternalRegulation": 1, "InternalManual": 2, "InternalForm": 3}       # 점수가 같으면 — 세부 의무는 지침에 두는 것이 보통이다
 
 

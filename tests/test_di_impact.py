@@ -303,6 +303,14 @@ class TestNewProvisions:
         assert [(x["from"], x["basis"], x["to"]) for x in way] == [("d:M_a2", "text", "d:G_a4"), ("d:G_a4", "place", "d:X_a3_i2")]
         assert W.path(b, _items(r)["M_a2"].findings[0])[-1]["to"] == "d:G_a4"
 
+    def test_a_new_duty_is_written_in_a_guideline_before_a_manual(self):
+        """매뉴얼이 그 일의 일부를 정해 두었어도 새 의무는 지침에 적는다 — 매뉴얼은 그것을 따른다. 주제가 같다는 것은 이미 이어진 조보다 약하다(내규가 많아져도)."""
+        a, b = self.material()
+        part = replace(b, partial={"d:X_a3_i2": [("d:M_a2", B.Proof("LLM", share=1.0))]})
+        g = E.analyze(a, part, ["d:rev_x_1"]).gaps[0]
+        assert [(p.node[2:], p.score) for p in g.places] == [("G_a4", E.SIBLING), ("M_a2", E.PARTIAL)]
+        assert E.TOPIC < E.RESTRICTED == E.PARTIAL and E.SIBLING < E.TOPIC
+
     def test_adding_a_duty_does_not_touch_those_who_use_a_word_defined_there(self):
         """의무를 적을 조에 용어의 정의가 있어도, 그 용어를 쓰는 조항까지 함께 볼 것은 없다 — 글을 더할 뿐 뜻은 그대로다."""
         a, b = self.material()
