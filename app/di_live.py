@@ -294,7 +294,7 @@ async def compare(pool, key: str, *, method: str, question: str, cards: Sequence
         text, answers[0].text = answers[0].text, ""
     else:
         chosen = _pick(await _briefed(c), cards)
-        async with ChatPool(max(8, 3 * len(chosen)), LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:       # 연관 조항의 판정은 개정 대상마다 하나 — 접속은 쓸 때만 열린다
+        async with ChatPool(min(24, max(8, 3 * len(chosen))), LLM, call_timeout_ms=LLM_TIMEOUT_MS, second_after=SECOND_AFTER) as chat:       # 연관 조항의 판정은 개정 대상마다 하나 — 접속은 쓸 때만 열린다. 개정 조항이 28개여도 24까지(그 이상은 GenAI 의 요청 한도에서 멈춘다)
             gate = asyncio.Semaphore(FINDS)
 
             async def find(queries):
