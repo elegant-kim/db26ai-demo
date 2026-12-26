@@ -5,7 +5,7 @@
 # 라이브러리는 저장소에 없다 — 이 스크립트도 git 을 거치지 않고 SSH 로 바로 보낸다.
 #
 #   scripts/kms_sync.sh            # 복사하고 두 쪽이 같은지 확인한다
-#   scripts/kms_sync.sh --check    # 복사하지 않고 같은지만 본다 (다르면 종료 코드 1)
+#   scripts/kms_sync.sh --check    # 복사하지 않고 같은지만 본다 (다르면 종료 코드 1, 접속하지 못하면 2)
 #
 # 접속할 곳은 라이브러리 옆의 `_운영서버.txt` 한 줄(user@host) 또는 환경변수 KMS_SYNC_HOST. SSH 키는 KMS_SYNC_KEY(기본 ~/.ssh/ksh_oci_rsa).
 # 앱을 다시 띄우지 않아도 된다 — 파일이 바뀌면 앱이 다시 읽는다.
@@ -26,7 +26,7 @@ mine=$(cd "$SRC/library" && bash -c "$SUM")
 
 same() {
   local there
-  there=$("${SSH[@]}" "if cd '$DEST/library' 2>/dev/null; then $SUM; else echo 없음; fi")
+  there=$("${SSH[@]}" "if cd '$DEST/library' 2>/dev/null; then $SUM; else echo 없음; fi") || { echo "운영에 접속하지 못했습니다 — 접속이 허용된 네트워크인지 보세요(트러블슈팅 §1)" >&2; exit 2; }
   echo "Mac  : $(echo $mine)"
   echo "운영 : $(echo $there)"
   [ "$mine" = "$there" ]
