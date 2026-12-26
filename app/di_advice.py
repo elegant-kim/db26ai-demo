@@ -1635,8 +1635,8 @@ class Writer:
             if i.action != E.FOLLOW or i.node in self.out.by_node or i.node in self._compared:
                 continue
             by_unit: dict[str, list[E.Finding]] = defaultdict(list)
-            for f in i.findings:
-                if f.action == E.FOLLOW and f.path and self._changed(f.path[0].to):
+            for f in (g for one in i.findings for g in (one, *one.also)):       # 같은 까닭으로 묶인 항과 호도 — 정의를 바로 가리킨 것이 묶인 쪽에 있을 수 있다
+                if f.action == E.FOLLOW and f.path and (self._changed(f.path[0].to) or self._redefined([f.path[0].to])):
                     by_unit[f.unit].append(f)
             if by_unit:
                 found.append((i, [self._link(u, fs) for u, fs in by_unit.items()]))
@@ -1654,11 +1654,18 @@ class Writer:
         a = self.out.by_node.get(self.book.line(unit)[-1])
         return [r for r in a.rows if r.unit in self.book.line(unit) or unit in self.book.line(r.unit)] if a else []
 
+    def _redefined(self, leans: list[str], *own: str) -> list[str]:
+        """그 조항들이 쓰는 용어 가운데 개정안이 뜻을 고친 내규의 정의 — 「상장주식」 의 정의를 고치면 그 말을 쓰는 사전승인 조는 그대로여도, 그 조의 절차를 풀어 적은 매뉴얼은 견줘 봐야 한다."""
+        used = {e.dst for e in self.answers.edges if e.rel == "dependsOnDefinition" and any(e.src in (*own, *self.book.line(u)) or u in self.book.line(e.src) for u in leans)}
+        return [u for u in sorted(used) if (d := self.book.doc_of(u)) and d.internal and self._changed(u)]
+
     def _link(self, unit: str, findings: list[E.Finding]) -> E.Finding:
-        leans = list(dict.fromkeys(f.path[0].to for f in findings))
-        used = {e.dst for e in self.answers.edges if e.rel == "dependsOnDefinition" and any(e.src in (unit, *self.book.line(u)) or u in self.book.line(e.src) for u in leans)}
-        leans += [u for u in sorted(used - set(leans)) if (d := self.book.doc_of(u)) and d.internal and self._changed(u)]      # 기댄 조항이 쓰는 용어의 뜻도 고쳤다 — 「상장주식」 의 정의
-        return E.Finding(unit, E.REVISE, "linked", list(dict.fromkeys(c for f in findings for c in f.changes)), leans[0], 1, ai=any(f.path[0].ai for f in findings), upstream=leans[0], path=[findings[0].path[0]],
+        direct = list(dict.fromkeys(f.path[0].to for f in findings))
+        words = self._redefined(direct, unit)
+        leans = list(dict.fromkeys([*(u for u in direct if self._changed(u)), *words]))
+        way = next((f.path[0] for f in findings if f.path[0].to == leans[0]), None)
+        path = [way] if way else [findings[0].path[0], E.Step("dependsOnDefinition", leans[0])]                # 기댄 조항은 그대로이고 그 조항이 쓰는 용어의 뜻만 고쳤다
+        return E.Finding(unit, E.REVISE, "linked", list(dict.fromkeys(c for f in findings for c in f.changes)), leans[0], len(path), ai=any(f.path[0].ai for f in findings), upstream=leans[0], path=path,
                          facts={"tops": list(dict.fromkeys(self.book.line(u)[-1] for u in leans)), "rows": list(dict.fromkeys(r.unit for u in leans for r in self._changed(u)))})
 
     def _mismatched(self) -> list[tuple[str, str, str]]:

@@ -41,12 +41,12 @@ METHODS = {NLP: "Select AI", VECTOR: "AI Vector Search", ONTOLOGY: "RDF Graph �
 FIX, CHECK = "fix", "check"
 PICKS = {FIX: "개정 대상", CHECK: "연동 확인"}
 QUESTION = "이번 개정으로 고치거나 확인해야 하는 내규 조항은 어디이고, 어떻게 고쳐야 하나?"      # 질문을 주지 않았을 때
-SHOWN = 20                       # 벡터 검색이 찾은 것 가운데 LLM 에게 글을 보여 줄 조의 수
+SHOWN = 30                       # 벡터 검색이 찾은 것 가운데 LLM 에게 글을 보여 줄 조의 수 — 한 번에 묻는다. 나눠 물으면 더 찾지만 잘못 고르는 것이 네 배가 된다(설계 10.6)
 REWRITES = 6                     # 재작성한 검색 질의의 최대 수 — 개정 사항마다 하나
 NEXT_SHOWN = 15                  # 개정 대상 하나와 닮은 것 가운데 LLM 에게 보여 줄 조의 수
 EFFORT = "medium"                # 판정하게 하는 질문의 추론 강도
 CHUNK = 12                       # Select AI — 한 번에 판정하게 하는 조의 수. 한꺼번에 물으면 더 빠뜨린다
-TRIES = 2                        # 만들어진 SQL 을 실행하지 못했을 때 다시 만들어 보는 횟수까지
+TRIES = 3                        # 만들어진 SQL 을 실행하지 못했을 때 다시 만들어 보는 횟수까지
 CUT = 200                        # 과정에 남길 본문의 길이
 
 Find = Callable[[Sequence[str]], Awaitable[list[list[Hit]]]]           # 찾는 문장들 → 문장마다의 순위(`di_vector.search`)
@@ -484,17 +484,8 @@ async def _judge_asked(out: Answer, question: str, cards: Sequence[Card], ask: A
                 said[i] = (*_read(raw, names), list(dict.fromkeys(c for x in salvage(raw).get("revisions") or [] for c in _about(str(x), cards))))
             except Exception as e:
                 said[i] = e
-    good, lost = [x for x in said if isinstance(x, tuple)], [x for x in said if isinstance(x, Exception)]
-    if not good:
-        raise lost[0]
-    if lost:
-        out.error = f"조항 묶음 {n}개 가운데 {len(lost)}개를 판정하지 못했습니다 — {_why(lost[0])}"
-    best: dict[str, Pick] = {}
-    for p in (p for picks, _, _ in good for p in picks):
-        if p.node not in best or (p.action == FIX and best[p.node].action != FIX):
-            best[p.node] = p
-    out.picks = sorted(best.values(), key=lambda p: (list(PICKS).index(p.action), names.at[p.node]))
-    out.text = max(good, key=lambda x: (sum(p.action == FIX for p in x[0]), len(x[0]), bool(x[1])))[1]      # 묶음마다 온 답 가운데 고칠 조항을 가장 많이 고른 것
+    out.picks, out.text = _joined(out, said, names)
+    good = [x for x in said if isinstance(x, tuple)]
     votes = Counter(c for _, _, cs in good for c in cs)
     meant = {c for p in out.picks for c in numbered(f"{p.why} {p.change}", cards) if c in votes}
     about = [c.node for c in cards if votes[c.node] * 2 > len(good) or c.node in meant]
@@ -548,17 +539,33 @@ def _fix_text(p: Pick, book: Book) -> str:
     return f"[고칠 조항]\n{article(book, p.node)}\n[고칠 내용] {p.change or p.why}"
 
 
-async def _judge(out: Answer, prompt: str, ask: Ask, names: Names, effort: str) -> tuple[list[Pick], str]:
-    """벡터 방식의 첫 판정. 답의 모양이 아니거나 조항을 하나도 식별하지 못했으면 한 번 더 묻는다 — 온도 0 이어도 답은 물을 때마다 다르다."""
-    for last in (False, True):
-        out.calls += 1
-        raw = (await ask([prompt], effort))[0]
-        try:
-            return _read(raw, names)
-        except ValueError:
-            if last:
-                raise
-    raise AssertionError("닿지 않는다")
+async def _judge(out: Answer, prompts: Sequence[str], ask: Ask, names: Names, effort: str) -> tuple[list[Pick], str]:
+    """벡터 방식의 첫 판정 — 조항을 나눠 물은 답을 합친다. 답의 모양이 아니거나 조항을 하나도 식별하지 못했으면 한 번 더 묻는다: 온도 0 이어도 답은 물을 때마다 다르다."""
+    said: list = [None] * len(prompts)
+    for turn in range(2):
+        left = [i for i, x in enumerate(said) if x is None or (turn and isinstance(x, ValueError))]
+        out.calls += len(left)
+        for i, raw in zip(left, await ask([prompts[i] for i in left], effort) if left else [], strict=True):
+            try:
+                said[i] = _read(raw, names)
+            except Exception as e:
+                said[i] = e
+    return _joined(out, said, names)
+
+
+def _joined(out: Answer, said: list, names: Names) -> tuple[list[Pick], str]:
+    """나눠 판정한 답을 하나로 — 고칠 조항으로 고른 답이 확인할 조항으로 고른 답을 이긴다. 하나도 받지 못했으면 오류, 일부만 받지 못했으면 받은 것을 남기고 알린다."""
+    good, lost = [x for x in said if not isinstance(x, Exception)], [x for x in said if isinstance(x, Exception)]
+    if not good:
+        raise lost[0]
+    if lost:
+        out.error = f"조항 묶음 {len(said)}개 가운데 {len(lost)}개를 판정하지 못했습니다 — {_why(lost[0])}"
+    best: dict[str, Pick] = {}
+    for p in (p for x in good for p in x[0]):
+        if p.node not in best or (p.action == FIX and best[p.node].action != FIX):
+            best[p.node] = p
+    text = max(good, key=lambda x: (sum(p.action == FIX for p in x[0]), len(x[0]), bool(x[1])))[1]      # 묶음마다 온 답 가운데 고칠 조항을 가장 많이 고른 것
+    return sorted(best.values(), key=lambda p: (list(PICKS).index(p.action), names.at[p.node])), text
 
 
 async def _judge_next(out: Answer, looked: list[tuple[Pick, list[str]]], ask: Ask, names: Names, effort: str) -> int:
@@ -589,7 +596,7 @@ def _sql_result(got: N.Rows, words: list[str], book: Book) -> dict:
 
 
 # ── ② AI Vector Search ─────────────────────────────────────────────────────────
-async def vector(card: Card, book: Book, ask: Ask, find: Find, *, question: str = "", shown: int = SHOWN, effort: str = EFFORT, tell: Tell | None = None) -> Answer:
+async def vector(card: Card, book: Book, ask: Ask, find: Find, *, question: str = "", shown: int = SHOWN, chunk: int = SHOWN, effort: str = EFFORT, tell: Tell | None = None) -> Answer:
     out = Answer(VECTOR, card.node)
     clock, names = _Clock(out, tell), Names(book)
     try:
@@ -617,7 +624,8 @@ async def vector(card: Card, book: Book, ask: Ask, find: Find, *, question: str 
         if not given:
             raise ValueError("Vector Search에 등록된 내규가 없습니다")
         clock.begin("pick", "조항 판정")
-        out.picks, out.text = await _judge(out, _question(card, names.sort(given), names, question), ask, names, effort)
+        n = -(-len(given) // chunk)
+        out.picks, out.text = await _judge(out, [_question(card, names.sort(given[i::n]), names, question) for i in range(n)], ask, names, effort)
         clock.step("pick", "조항 판정", f"{len(given)}개 조 입력, {_tally(out.picks)}", how=HOW["pick_vector"], picks=_early(out, book), text=out.text)
         if fixes := [p for p in out.picks if p.action == FIX]:
             clock.begin("next", "연관 조항 검색")

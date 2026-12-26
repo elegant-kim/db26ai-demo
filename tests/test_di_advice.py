@@ -688,6 +688,15 @@ class TestLinked:
         w.out.by_node["d:G02_a5"] = V.Advice("d:G02_a5", rows=[V.Row("d:G02_a5_i1", "제5조제1호", "가", "나")])
         assert w._changed("d:G02_a5_i2") == [] and len(w._changed("d:G02_a5")) == 1
 
+    def test_a_changed_definition_reaches_what_leans_on_the_provision_using_the_word(self):
+        """기댄 조항(제4조)의 글은 그대로여도 그 조항이 쓰는 용어의 뜻을 고쳤으면 견준다 — 보이는 것은 고친 정의뿐이다."""
+        w = V.Writer(*material("sample"), lambda *a: None)
+        assert "d:G02_a6" not in {b.item.node for b in w._linked()}
+        w = V.Writer(*material("sample"), lambda *a: None)
+        w.out.by_node["d:R01_a40"] = V.Advice("d:R01_a40", rows=[V.Row("d:R01_a40_p1", "제40조제1항", "가", "나")])
+        [one] = [b for b in w._linked() if b.item.node == "d:G02_a6"]
+        assert w.out.linked["d:G02_a6"] == ["d:R01_a40"] and one.rest[0].upstream == "d:R01_a40_p1" and [(x.rel, x.to) for x in one.rest[0].path] == [("appliesMutatis", "d:G02_a4"), ("dependsOnDefinition", "d:R01_a40_p1")]
+
     def test_carried_over_only_with_what_it_was_compared_to(self):
         r, a, b, _ = material("sample")
         first = write(self.pen(), "sample")
